@@ -7,10 +7,14 @@ import {
 } from "../../core/world-semantics";
 import { TileType } from "../../types";
 import {
+  AUTOTILE_EAST,
+  AUTOTILE_NORTH,
+  AUTOTILE_WEST,
+} from "../../utils/autotile";
+import {
   hashWorldVisualCoordinate,
   ResolvedBuildingPart,
   ResolvedCliffMagnitude,
-  ResolvedFenceOrientation,
   WorldVisualState,
 } from "./world-visual-resolver";
 
@@ -69,6 +73,23 @@ describe("WorldVisualState", () => {
     );
   });
 
+  it("keeps a wall run connected through an open door and refreshes after removal", () => {
+    const plane = createWorldPlaneFromTiles(
+      [TileType.WALL, TileType.DOOR_CLOSED, TileType.WALL],
+      3,
+      1,
+    );
+    const visuals = plane.visuals;
+    if (!visuals) throw new Error("Expected production visual state");
+
+    expect([...visuals.layers.wallMask]).toEqual([2, 10, 8]);
+    plane.setTile(1, 0, TileType.DOOR_OPEN);
+    expect([...visuals.layers.wallMask]).toEqual([2, 10, 8]);
+    plane.setTile(1, 0, TileType.FLOOR);
+    expect(visuals.layers.wallMask[0]).toBe(0);
+    expect(visuals.layers.wallMask[2]).toBe(0);
+  });
+
   it("repairs adjacent building and fence presentation after edits", () => {
     const plane = createWorldPlaneFromTiles(
       [
@@ -94,26 +115,22 @@ describe("WorldVisualState", () => {
     expect(visuals.layers.buildingPart[plane.indexFor(1, 1)]).toBe(
       ResolvedBuildingPart.FACADE,
     );
-    expect(visuals.layers.fenceOrientation[plane.indexFor(0, 1)]).toBe(
-      ResolvedFenceOrientation.HORIZONTAL,
-    );
+    expect(visuals.layers.fenceMask[plane.indexFor(0, 1)]).toBe(0);
 
     plane.setTile(1, 1, TileType.FENCE);
 
     expect(visuals.layers.buildingPart[plane.indexFor(1, 0)]).toBe(
       ResolvedBuildingPart.FACADE,
     );
-    expect(visuals.layers.fenceOrientation[plane.indexFor(0, 1)]).toBe(
-      ResolvedFenceOrientation.HORIZONTAL,
-    );
-    expect(visuals.layers.fenceOrientation[plane.indexFor(1, 1)]).toBe(
-      ResolvedFenceOrientation.HORIZONTAL,
+    expect(visuals.layers.fenceMask[plane.indexFor(0, 1)]).toBe(AUTOTILE_EAST);
+    expect(visuals.layers.fenceMask[plane.indexFor(1, 1)]).toBe(
+      AUTOTILE_EAST | AUTOTILE_WEST,
     );
 
     plane.setTile(0, 0, TileType.FENCE);
 
-    expect(visuals.layers.fenceOrientation[plane.indexFor(0, 1)]).toBe(
-      ResolvedFenceOrientation.VERTICAL,
+    expect(visuals.layers.fenceMask[plane.indexFor(0, 1)]).toBe(
+      AUTOTILE_EAST | AUTOTILE_NORTH,
     );
   });
 });

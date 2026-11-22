@@ -130,3 +130,58 @@ test("keeps production sprite boards aligned and transparent", () => {
     assert.ok(visiblePixels > image.width * image.height * 0.05);
   }
 });
+
+test("wall caps and fascias meet across intact and damaged neighbors", () => {
+  const atlas = decodePNG(
+    readFileSync(join(root, "app/assets/img/sprites.png")),
+  );
+  const pixel = (row, mask, x, y) => {
+    const atlasX = (mask % 8) * 32 + x;
+    const atlasY = (row + (mask >> 3) * 2) * 32 + y;
+    const index = (atlasY * atlas.width + atlasX) * 4;
+    return atlas.data.subarray(index, index + 4);
+  };
+
+  for (const intact of [18, 30, 79]) {
+    for (let wear = 0; wear < 3; wear++) {
+      const damaged = intact + 4 * wear;
+      for (const [east, west] of [
+        [2, 8],
+        [3, 9],
+        [6, 12],
+        [7, 13],
+      ]) {
+        for (let y = 0; y < 64; y++) {
+          assert.deepEqual(
+            pixel(intact, east, 31, y),
+            pixel(damaged, west, 0, y),
+          );
+        }
+      }
+      // The next cap starts precisely one cell lower. Its top row should meet
+      // the last opaque row in the northern cap without an intervening face.
+      for (let x = 3; x < 29; x++) {
+        assert.equal(pixel(damaged, 4, x, 42)[3], 255);
+        assert.equal(pixel(damaged, 4, x, 43)[3], 0);
+        assert.equal(pixel(intact, 1, x, 11)[3], 255);
+        assert.equal(pixel(intact, 0, x, 63)[3], 255);
+      }
+    }
+  }
+});
+
+test("door art leaves a passage when open and retains the wall edges", () => {
+  const atlas = decodePNG(
+    readFileSync(join(root, "app/assets/img/sprites.png")),
+  );
+  const alpha = (row, mask, x, y) =>
+    atlas.data[((row * 32 + y) * atlas.width + mask * 32 + x) * 4 + 3];
+  for (const closed of [45, 51, 91]) {
+    assert.equal(alpha(closed, 10, 15, 54), 255);
+    assert.equal(alpha(closed + 2, 10, 15, 54), 0);
+    assert.equal(alpha(closed + 2, 10, 0, 54), 255);
+    assert.equal(alpha(closed + 2, 10, 31, 54), 255);
+    assert.equal(alpha(closed, 5, 15, 23), 255);
+    assert.equal(alpha(closed + 2, 5, 15, 23), 0);
+  }
+});

@@ -499,7 +499,7 @@ export class WorldMap {
       state.mapHeight,
     );
     context.fillStyle = "rgba(93, 226, 209, 0.12)";
-    context.strokeStyle = "#39ff6a";
+    context.strokeStyle = "#e8cb90";
     context.lineWidth = 1.5;
     for (const viewport of viewportRects) {
       const x = mapRect.x + viewport.x * mapRect.scale;

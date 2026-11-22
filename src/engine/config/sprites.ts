@@ -4,7 +4,7 @@
  * Uses Pixi.js for rendering with rich animation support
  */
 
-import { TileType, MonsterType, ItemType } from "../types";
+import { TileType, MonsterType, ItemType, WallSet } from "../types";
 
 // Sprite coordinate interface
 export interface SpriteCoordinate {
@@ -28,11 +28,15 @@ export interface SpriteFrame {
   shadow: SpriteShadowSize;
 }
 
+export type WallMaterial = WallSet | "stone";
+
 export type FacingDirection = "down" | "up" | "left" | "right";
 
 // Sprite sheet configuration
 export const SPRITE_SHEET_PATH = "assets/img/sprites.png";
 export const SPRITE_SIZE = 32;
+/** Height of the projected wall cap above its collision footprint. */
+export const WALL_RISE_PX = 21;
 
 const WALL_AUTOTILE_BASE_ROWS: Record<string, number> = {
   [TileType.WALL]: 18,
@@ -41,6 +45,9 @@ const WALL_AUTOTILE_BASE_ROWS: Record<string, number> = {
   wall_wood: 30,
   wall_wood_damaged_1: 34,
   wall_wood_damaged_2: 38,
+  wall_stone: 79,
+  wall_stone_damaged_1: 83,
+  wall_stone_damaged_2: 87,
 };
 
 const HOLE_AUTOTILE_ROW = 42;
@@ -63,6 +70,59 @@ export function wallAutotileCoordinate(
   };
 }
 
+/** Resolve a doorway in the adjoining wall's material and orientation. */
+export function doorAutotileCoordinate(
+  tile: TileType.DOOR_CLOSED | TileType.DOOR_OPEN | TileType.DOOR_LOCKED,
+  material: WallMaterial,
+  mask: number,
+): SpriteCoordinate {
+  const state =
+    tile === TileType.DOOR_CLOSED ? 0 : tile === TileType.DOOR_OPEN ? 1 : 2;
+  const baseRow = material === "stone" ? 91 : material === "wood" ? 51 : 45;
+  return { x: mask & 15, y: baseRow + state * 2 };
+}
+
+/** Resolve rails and posts from cardinal fence connectivity. */
+export function fenceAutotileCoordinate(mask: number): SpriteCoordinate {
+  return { x: mask & 15, y: 97 };
+}
+
+/** Resolve one of the 16 roof or facade edge combinations. */
+export function buildingAutotileCoordinate(
+  mask: number,
+  facade: boolean,
+): SpriteCoordinate {
+  return { x: mask & 15, y: facade ? 58 : 57 };
+}
+
+/** Pack the four cardinal bits shared by ground and elevation masks. */
+function cardinalBits(blobMask: number): number {
+  return (
+    (blobMask & 1) |
+    ((blobMask >> 1) & 2) |
+    ((blobMask >> 2) & 4) |
+    ((blobMask >> 3) & 8)
+  );
+}
+
+/** Resolve a path verge from the cached ground mask. */
+export function pathCoordinate(blobMask: number): SpriteCoordinate {
+  return { x: cardinalBits(blobMask), y: 75 };
+}
+
+/** Resolve the visible terrace faces from the cached elevation mask. */
+export function terraceCoordinate(
+  blobMask: number,
+  tall: boolean,
+): SpriteCoordinate {
+  return { x: cardinalBits(blobMask), y: tall ? 78 : 77 };
+}
+
+/** Resolve the shoreline from its normalized (cardinal and corner) mask. */
+export function shoreCoordinate(mask: number): SpriteCoordinate {
+  return { x: mask & 15, y: 59 + (mask >> 4) };
+}
+
 /**
  * Resolve one of the 16 cardinal-neighbor hole variants.
  */
@@ -79,6 +139,12 @@ export function holeAutotileCoordinate(mask: number): SpriteCoordinate {
  * Row 3: Items
  */
 export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
+  wall_lamp: { x: 0, y: 76 },
+  wall_vent: { x: 1, y: 76 },
+  roof_skylight: { x: 2, y: 76 },
+  roof_vent: { x: 3, y: 76 },
+  cave_floor: { x: 4, y: 76 },
+  workshop_floor: { x: 5, y: 76 },
   hoe: { x: 0, y: 43 },
   watering_can: { x: 1, y: 43 },
   corn_seed: { x: 2, y: 43 },
@@ -334,37 +400,37 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "medium",
+    shadow: "none",
   },
   wall_wood: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "medium",
+    shadow: "none",
   },
   wall_damaged_1: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "medium",
+    shadow: "none",
   },
   wall_damaged_2: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "small",
+    shadow: "none",
   },
   wall_wood_damaged_1: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "medium",
+    shadow: "none",
   },
   wall_wood_damaged_2: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "small",
+    shadow: "none",
   },
   grass_blades: {
     ...singleCellBillboard,
@@ -394,6 +460,19 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
     shadow: "medium",
   },
   building_roof: flatSprite,
+  building_facade: flatSprite,
+  roof_skylight: flatSprite,
+  roof_vent: flatSprite,
+  wall_lamp: { ...singleCellBillboard, shadow: "none" },
+  wall_vent: { ...singleCellBillboard, shadow: "none" },
+  shore: flatSprite,
+  terrace: flatSprite,
+  wall_stone: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
   [TileType.FENCE]: {
     ...singleCellBillboard,
     height: 2,
@@ -421,19 +500,19 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "small",
+    shadow: "none",
   },
   [TileType.DOOR_OPEN]: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "small",
+    shadow: "none",
   },
   [TileType.DOOR_LOCKED]: {
     ...singleCellBillboard,
     height: 2,
     renderHeight: 64,
-    shadow: "small",
+    shadow: "none",
   },
   [TileType.STAIRS_DOWN]: flatSprite,
   [TileType.STAIRS_UP]: flatSprite,

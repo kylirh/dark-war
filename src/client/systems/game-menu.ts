@@ -174,7 +174,7 @@ export class GameMenu {
       },
       body: `
         <div class="imb-about-layout">
-          <img src="assets/img/app-icon.png" class="imb-about-icon" alt="Dark War thunderbolt shield" />
+          <img src="assets/img/app-icon.png" class="imb-about-icon" alt="Dark War thunderbolt" />
           <div class="imb-about-text">
             <h2 class="imb-about-title">DARK WAR</h2>
             <p class="imb-about-version">Version 0.1.0 - 2026</p>

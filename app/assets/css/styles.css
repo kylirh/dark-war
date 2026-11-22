@@ -773,7 +773,7 @@ body.imb-modal-open #retro-window-chrome {
   height: 112px;
   flex: 0 0 112px;
   object-fit: contain;
-  image-rendering: auto;
+  image-rendering: pixelated;
   filter: drop-shadow(2px 2px 0 var(--chrome-shadow));
 }
 
@@ -1367,37 +1367,37 @@ body.imb-modal-open #retro-window-chrome {
 }
 
 :root {
-  --bg: #0f1013;
-  --panel: #141922;
-  --ink: #e6edf3;
-  --ink-dim: #a9b1bb;
+  --bg: #14232d;
+  --panel: #182e3b;
+  --ink: #f4ebd4;
+  --ink-dim: #b6c5bf;
   --border: rgba(255, 255, 255, 0.06);
   --primary: #18191b;
-  --secondary: #d9d9d9;
-  --tertiary: #707070;
-  --chrome-bg: #1e1e1e;
-  --chrome-title-bg: #1e1e1e;
-  --chrome-text: #d9d9d9;
-  --chrome-border: #050505;
-  --chrome-lowlight: #0a0a0a;
-  --chrome-mid: #3b3b3b;
-  --chrome-highlight: #707070;
-  --chrome-bright: #b0b0b0;
-  --chrome-shadow: #050505;
-  --chrome-stripe-light: #747474;
-  --chrome-stripe-dark: #151515;
-  --modal-bg: #111214;
-  --modal-bg-soft: #202123;
-  --modal-text: #eeeeee;
-  --modal-muted: #a9aaad;
-  --modal-accent: #66b7ff;
-  --modal-border: #050505;
-  --modal-line: #3d3e40;
+  --secondary: #f0e2be;
+  --tertiary: #587c7e;
+  --chrome-bg: #203842;
+  --chrome-title-bg: #203842;
+  --chrome-text: #f0e2be;
+  --chrome-border: #10242d;
+  --chrome-lowlight: #152a35;
+  --chrome-mid: #36545d;
+  --chrome-highlight: #587c7e;
+  --chrome-bright: #9dbdb1;
+  --chrome-shadow: #10242d;
+  --chrome-stripe-light: #648785;
+  --chrome-stripe-dark: #203640;
+  --modal-bg: #182e39;
+  --modal-bg-soft: #263f49;
+  --modal-text: #f7edd0;
+  --modal-muted: #afc5bd;
+  --modal-accent: #8ac9b4;
+  --modal-border: #10242d;
+  --modal-line: #46656b;
   --modal-scrim: rgba(0, 0, 0, 0.34);
   --scroll-track: #0b0d10;
   --scroll-track-mark: #20252a;
   --scroll-thumb: #3a424a;
-  --scroll-border: #050505;
+  --scroll-border: #10242d;
 }
 
 :root[data-theme="light"] {
@@ -1681,7 +1681,7 @@ body {
   min-width: 176px;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid rgba(57, 255, 106, 0.3);
+  border: 1px solid rgba(142, 198, 177, 0.3);
   border-radius: 13px;
   pointer-events: auto;
 }
@@ -1974,10 +1974,15 @@ body {
 .story-overlay {
   position: absolute;
   left: 8px;
-  right: 8px; /* viewport no longer scrolls — symmetric 8px inset */
+  right: 8px;
+  max-width: 580px;
   bottom: 8px;
   z-index: 50;
   pointer-events: none;
+}
+
+.story-overlay.expanded {
+  max-width: none;
 }
 
 .story-overlay.player-obscured {
@@ -1998,7 +2003,7 @@ body {
     box-shadow 0.38s ease;
 
   /* Semi-transparent glass with backdrop blur */
-  background: rgba(0, 11, 5, 0.52);
+  background: rgba(17, 37, 47, 0.74);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 
@@ -2006,15 +2011,15 @@ body {
   border-radius: 13px;
 
   /* Glass edge */
-  border: 1px solid rgba(57, 255, 106, 0.3);
+  border: 1px solid rgba(142, 198, 177, 0.3);
 
   /* Depth: outer glow + inner bevel */
   box-shadow:
     0 4px 32px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(57, 255, 106, 0.06),
-    0 -2px 16px rgba(57, 255, 106, 0.07),
-    inset 0 1px 0 rgba(57, 255, 106, 0.18),
-    inset 0 0 40px rgba(0, 18, 7, 0.48);
+    0 0 0 1px rgba(142, 198, 177, 0.06),
+    0 -2px 16px rgba(142, 198, 177, 0.07),
+    inset 0 1px 0 rgba(142, 198, 177, 0.18),
+    inset 0 0 40px rgba(15, 36, 46, 0.48);
 
   /* Pass clicks through the glass in normal mode */
   pointer-events: none;
@@ -2031,8 +2036,8 @@ body {
   border-radius: 13px 13px 0 0;
   background: linear-gradient(
     to bottom,
-    rgba(57, 255, 106, 0.07) 0%,
-    rgba(57, 255, 106, 0.02) 55%,
+    rgba(142, 198, 177, 0.07) 0%,
+    rgba(142, 198, 177, 0.02) 55%,
     transparent 100%
   );
   pointer-events: none;
@@ -2066,10 +2071,10 @@ body {
   z-index: 10;
   pointer-events: auto;
 
-  background: rgba(0, 18, 7, 0.8);
-  border: 1px solid rgba(57, 255, 106, 0.42);
+  background: rgba(15, 36, 46, 0.8);
+  border: 1px solid rgba(142, 198, 177, 0.42);
   border-radius: 4px;
-  color: rgba(57, 255, 106, 0.78);
+  color: rgba(142, 198, 177, 0.78);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -2080,8 +2085,8 @@ body {
     color 0.13s,
     box-shadow 0.13s;
   box-shadow:
-    0 0 6px rgba(57, 255, 106, 0.12),
-    inset 0 1px 0 rgba(57, 255, 106, 0.15);
+    0 0 6px rgba(142, 198, 177, 0.12),
+    inset 0 1px 0 rgba(142, 198, 177, 0.15);
 }
 
 /* Remove browser focus ring for mouse interactions, but show it for keyboard */
@@ -2090,16 +2095,16 @@ body {
 }
 
 .story-expand-tab:focus-visible {
-  outline: 2px solid rgba(57, 255, 106, 0.8);
+  outline: 2px solid rgba(142, 198, 177, 0.8);
   outline-offset: 2px;
 }
 
 .story-expand-tab:hover {
-  background: rgba(0, 32, 14, 0.92);
-  color: rgba(57, 255, 106, 1);
+  background: rgba(32, 70, 77, 0.92);
+  color: rgba(142, 198, 177, 1);
   box-shadow:
-    0 0 10px rgba(57, 255, 106, 0.28),
-    inset 0 1px 0 rgba(57, 255, 106, 0.2);
+    0 0 10px rgba(142, 198, 177, 0.28),
+    inset 0 1px 0 rgba(142, 198, 177, 0.2);
 }
 
 .story-tab-label {
@@ -2107,7 +2112,7 @@ body {
   font-size: 15px;
   font-weight: bold;
   line-height: 1;
-  text-shadow: 0 0 6px rgba(57, 255, 106, 0.7);
+  text-shadow: 0 0 6px rgba(142, 198, 177, 0.7);
   pointer-events: none;
   /* nudge the + / − to optical centre */
   margin-top: -1px;
@@ -2140,11 +2145,8 @@ body {
   line-height: 1.45;
   font-family: "Chicago_12", monospace;
   font-size: 13px;
-  color: #39ff6a;
-  text-shadow:
-    0 0 5px rgba(57, 255, 106, 0.75),
-    0 0 12px rgba(57, 255, 106, 0.35),
-    0 0 22px rgba(57, 255, 106, 0.12);
+  color: #eee6c9;
+  text-shadow: 1px 1px #0f242c;
 }
 
 /* ── Expanded mode ────────────────────────────────────────── */
@@ -2153,23 +2155,23 @@ body {
   overflow: hidden;
 
   /* Slightly more opaque than normal, still with blur */
-  background: rgba(0, 10, 4, 0.62);
+  background: rgba(15, 34, 45, 0.84);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 
   /* Larger rounded corners */
   border-radius: 16px;
 
-  border: 1px solid rgba(57, 255, 106, 0.28);
+  border: 1px solid rgba(142, 198, 177, 0.28);
 
   box-shadow:
     0 8px 48px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(57, 255, 106, 0.05),
-    0 -4px 24px rgba(57, 255, 106, 0.07),
-    inset 0 1px 0 rgba(57, 255, 106, 0.22),
-    inset 0 0 70px rgba(0, 18, 7, 0.52),
-    inset 2px 0 24px rgba(57, 255, 106, 0.015),
-    inset -2px 0 24px rgba(57, 255, 106, 0.015);
+    0 0 0 1px rgba(142, 198, 177, 0.05),
+    0 -4px 24px rgba(142, 198, 177, 0.07),
+    inset 0 1px 0 rgba(142, 198, 177, 0.22),
+    inset 0 0 70px rgba(15, 36, 46, 0.52),
+    inset 2px 0 24px rgba(142, 198, 177, 0.015),
+    inset -2px 0 24px rgba(142, 198, 177, 0.015);
 
   /* Accept scroll & click events */
   pointer-events: auto;
@@ -2181,8 +2183,8 @@ body {
   height: 18%;
   background: linear-gradient(
     to bottom,
-    rgba(57, 255, 106, 0.065) 0%,
-    rgba(57, 255, 106, 0.02) 55%,
+    rgba(142, 198, 177, 0.065) 0%,
+    rgba(142, 198, 177, 0.02) 55%,
     transparent 100%
   );
 }
@@ -2215,10 +2217,10 @@ body {
 }
 
 .story-overlay.expanded .story-scroll::-webkit-scrollbar-thumb {
-  background: rgba(57, 255, 106, 0.52);
+  background: rgba(142, 198, 177, 0.52);
   border-radius: 0;
   border: none;
-  box-shadow: 0 0 4px rgba(57, 255, 106, 0.28);
+  box-shadow: 0 0 4px rgba(142, 198, 177, 0.28);
 }
 
 .story-overlay.expanded .story-scroll::-webkit-scrollbar-button {
@@ -2430,8 +2432,8 @@ body {
   padding: 4px 5px;
 
   /* Retro sharp look — no blur, no rounded corners */
-  background: rgba(0, 0, 0, 0.78);
-  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(16, 38, 49, 0.92);
+  border: 2px solid #537a7b;
   box-shadow:
     inset 1px 1px 0 rgba(255, 255, 255, 0.1),
     inset -1px -1px 0 rgba(0, 0, 0, 0.5),
@@ -2468,11 +2470,11 @@ body {
 }
 
 .inv-slot.selected {
-  background: rgba(80, 160, 255, 0.2);
-  border-color: rgba(100, 180, 255, 0.8);
+  background: rgba(103, 161, 150, 0.22);
+  border-color: #e9c588;
   box-shadow:
-    0 0 0 1px rgba(100, 180, 255, 0.45),
-    inset 1px 1px 0 rgba(100, 180, 255, 0.2);
+    0 0 0 1px rgba(220, 196, 135, 0.35),
+    inset 1px 1px 0 rgba(220, 196, 135, 0.2);
 }
 
 .inv-slot.empty .inv-slot-icon {
@@ -2502,7 +2504,7 @@ body {
 }
 
 .inv-slot.selected .inv-slot-key {
-  color: rgba(140, 200, 255, 0.9);
+  color: #f0d7a4;
 }
 
 .inv-slot-icon {

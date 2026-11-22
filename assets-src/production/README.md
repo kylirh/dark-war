@@ -1,9 +1,15 @@
 # Production sprite boards
 
 These transparent boards are reviewed production inputs for
-`tools/gen-spritesheet.mjs`. The generator alpha-trims props and characters,
-nearest-neighbor samples them onto Dark War's 32-pixel grid, and uses quiet
-interior crops for seamless terrain fields. Runtime never loads these boards.
+`tools/gen-spritesheet.mjs`. The generator isolates each dominant silhouette, removes keyed magenta fringes,
+and nearest-neighbor samples the resulting props, characters, and equipment onto
+Dark War's grid. The artwork can cross an implied board-cell boundary without
+pulling pieces of another sprite into a frame. Runtime never loads these boards.
+
+The wall, floor, roof, shoreline, path, terrace, and boardwalk pixels are authored
+on the native grid in `tools/architecture-art.mjs` and `tools/landscape-art.mjs`.
+`npm run gen:visual-assets` rebuilds the complete gameplay atlas and verifies the
+Tiled metadata.
 
 ## Provenance
 

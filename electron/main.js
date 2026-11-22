@@ -86,7 +86,7 @@ function parseGameQueryFromArgs(argv) {
 
 const MIN_WINDOW_WIDTH = 960;
 const MIN_WINDOW_HEIGHT = 640;
-const GAME_WINDOW_BACKGROUND = "#0f1013";
+const GAME_WINDOW_BACKGROUND = "#14232d";
 const WINDOW_STATE_FILE = path.join(
   app.getPath("userData"),
   "window-state.json",

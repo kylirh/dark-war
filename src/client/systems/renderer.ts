@@ -21,6 +21,7 @@ import {
 } from "../../engine/types";
 import {
   SPRITE_SIZE,
+  WALL_RISE_PX,
   SPRITE_COORDS,
   FLOOR_VARIANTS,
   EXPLOSION_FRAMES,
@@ -28,21 +29,31 @@ import {
   MONSTER_WALK_FRAMES,
   MONSTER_IDLE_FRAMES,
   FacingDirection,
+  SpriteCoordinate,
+  WallMaterial,
   SpriteFrame,
   SpriteShadowSize,
   SPRITE_FRAMES,
+  buildingAutotileCoordinate,
+  doorAutotileCoordinate,
+  fenceAutotileCoordinate,
   holeAutotileCoordinate,
+  shoreCoordinate,
+  pathCoordinate,
+  terraceCoordinate,
   wallAutotileCoordinate,
 } from "../../engine/config/sprites";
 import { wrapValue, nearestWrappedImage } from "../../engine/utils/wrap";
-import { cardinalAutotileMask } from "../../engine/utils/autotile";
+import {
+  AUTOTILE_SOUTH,
+  cardinalAutotileMask,
+} from "../../engine/utils/autotile";
 import { getStateDamageAtIndex } from "../../engine/utils/state-tiles";
 import {
   hashWorldVisualCoordinate,
   mixWorldVisualHash,
   ResolvedBuildingPart,
   ResolvedCliffMagnitude,
-  ResolvedFenceOrientation,
 } from "../../engine/systems/terrain/world-visual-resolver";
 import {
   FixtureType,
@@ -178,7 +189,7 @@ export class Renderer {
       canvas,
       width: canvasWidth,
       height: canvasHeight,
-      backgroundColor: 0x4954aa,
+      backgroundColor: 0x14202d,
       antialias: false, // Disable antialiasing for sharp pixels
       roundPixels: true, // Ensure pixel-perfect rendering
     });
@@ -191,7 +202,7 @@ export class Renderer {
     this.stage.addChild(this.entityContainer);
     this.stage.addChild(this.worldCalloutContainer);
 
-    const spriteSheetUrl = "./assets/img/sprites.png?v=autotiles-1";
+    const spriteSheetUrl = "./assets/img/sprites.png?v=connected-architecture";
     try {
       this.spriteSheet = await Assets.load<Texture>(spriteSheetUrl);
       if (this.spriteSheet?.source) {
@@ -434,7 +445,7 @@ export class Renderer {
         target: this.stage,
         frame: new Rectangle(sourceX, sourceY, sourceWidth, sourceHeight),
         resolution: 1,
-        clearColor: 0x05070a,
+        clearColor: 0x14202d,
       });
       return this.canvasToPreviewDataUrl(extractedCanvas as HTMLCanvasElement);
     } catch {
@@ -451,7 +462,7 @@ export class Renderer {
     const context = preview.getContext("2d");
     if (!context) return null;
     context.imageSmoothingEnabled = false;
-    context.fillStyle = "#05070a";
+    context.fillStyle = "#14202d";
     context.fillRect(0, 0, preview.width, preview.height);
     context.drawImage(
       sourceCanvas,
@@ -482,7 +493,7 @@ export class Renderer {
     if (!context) return null;
 
     context.imageSmoothingEnabled = false;
-    context.fillStyle = "#05070a";
+    context.fillStyle = "#14202d";
     context.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
 
     const player = state.player;
@@ -592,6 +603,48 @@ export class Renderer {
     return this.canvasToPreviewDataUrl(sourceCanvas);
   }
 
+  private floorCoordinate(state: GameState): SpriteCoordinate {
+    if (state.worldSpaceId === "caves") return SPRITE_COORDS.cave_floor;
+    if (state.worldSpaceId === "settlement")
+      return SPRITE_COORDS.workshop_floor;
+    return FLOOR_VARIANTS[state.floorVariant] ?? SPRITE_COORDS[TileType.FLOOR];
+  }
+
+  private partitionFrame(
+    state: GameState,
+    tile:
+      | TileType.WALL
+      | TileType.DOOR_CLOSED
+      | TileType.DOOR_OPEN
+      | TileType.DOOR_LOCKED,
+    tileIndex: number,
+    damage: number,
+  ): { key: string | TileType; coord: SpriteCoordinate } {
+    const material: WallMaterial =
+      state.worldSpaceId === "caves"
+        ? "stone"
+        : state.worldSpaceId === "megacorp"
+          ? "concrete"
+          : state.wallSet;
+    const mask = state.worldPlane.visuals?.layers.wallMask[tileIndex] ?? 0;
+    if (tile !== TileType.WALL) {
+      return { key: tile, coord: doorAutotileCoordinate(tile, material, mask) };
+    }
+    const family = material === "concrete" ? "wall" : `wall_${material}`;
+    const stage =
+      damage >= WALL_DAMAGE_THRESHOLDS[1]
+        ? 2
+        : Number(damage >= WALL_DAMAGE_THRESHOLDS[0]);
+    const textureKey =
+      stage > 0
+        ? `${family}_damaged_${stage}`
+        : family === "wall"
+          ? TileType.WALL
+          : family;
+    const key = family === "wall_stone" ? family : textureKey;
+    return { key, coord: wallAutotileCoordinate(textureKey, mask) };
+  }
+
   private drawTilePreviewSprites(
     context: CanvasRenderingContext2D,
     tileType: TileType,
@@ -603,9 +656,7 @@ export class Renderer {
     screenY: number,
     alpha: number,
   ): void {
-    const floorVariant = state.floorVariant ?? 0;
-    const floorCoord =
-      FLOOR_VARIANTS[floorVariant] || SPRITE_COORDS[TileType.FLOOR];
+    const floorCoord = this.floorCoordinate(state);
     const damage = getStateDamageAtIndex(state, tileIndex);
     const fixture = state.worldPlane.layers.fixture[tileIndex] as FixtureType;
     const structure = state.worldPlane.layers.structure[
@@ -613,7 +664,8 @@ export class Renderer {
     ] as StructureType;
     let baseCoord: { x: number; y: number } | null = null;
     let overlayCoord: { x: number; y: number } | null = null;
-    let tileCoord: { x: number; y: number } | null = null;
+    let tileCoord: SpriteCoordinate | null = null;
+    let frameKey: string | TileType | undefined;
 
     if (tileType === TileType.FLOOR) {
       baseCoord = floorCoord;
@@ -669,55 +721,20 @@ export class Renderer {
     } else if (structure === StructureType.WORKSHOP_FOOTPRINT) {
       baseCoord = SPRITE_COORDS[TileType.GRASS];
     } else if (tileType === TileType.WALL) {
-      const isWood = state.wallSet === "wood";
-      const wallSpriteKey =
-        damage >= WALL_DAMAGE_THRESHOLDS[1]
-          ? isWood
-            ? "wall_wood_damaged_2"
-            : "wall_damaged_2"
-          : damage >= WALL_DAMAGE_THRESHOLDS[0]
-            ? isWood
-              ? "wall_wood_damaged_1"
-              : "wall_damaged_1"
-            : isWood
-              ? "wall_wood"
-              : TileType.WALL;
-      const wallMask =
-        state.worldPlane.visuals?.layers.wallMask[tileIndex] ??
-        cardinalAutotileMask(mapX, mapY, (x, y) => {
-          if (x < 0 || y < 0 || x >= state.mapWidth || y >= state.mapHeight) {
-            return false;
-          }
-          const neighbor = state.tiles.getTile(x, y);
-          return (
-            neighbor === TileType.WALL ||
-            neighbor === TileType.DOOR_CLOSED ||
-            neighbor === TileType.DOOR_OPEN ||
-            neighbor === TileType.DOOR_LOCKED
-          );
-        });
-      tileCoord = wallAutotileCoordinate(wallSpriteKey, wallMask);
+      const wall = this.partitionFrame(state, tileType, tileIndex, damage);
+      tileCoord = wall.coord;
+      frameKey = wall.key;
     } else if (tileType === TileType.BUILDING) {
-      const part =
-        state.worldPlane.visuals?.layers.buildingPart[tileIndex] ??
-        (state.tiles.getTile(mapX, mapY + 1) === TileType.BUILDING
-          ? ResolvedBuildingPart.ROOF
-          : ResolvedBuildingPart.FACADE);
-      tileCoord =
-        part === ResolvedBuildingPart.ROOF
-          ? SPRITE_COORDS.building_roof
-          : SPRITE_COORDS[TileType.BUILDING];
+      const mask =
+        state.worldPlane.visuals?.layers.buildingMask[tileIndex] ?? 0;
+      const facade =
+        state.worldPlane.visuals?.layers.buildingPart[tileIndex] !==
+        ResolvedBuildingPart.ROOF;
+      tileCoord = buildingAutotileCoordinate(mask, facade);
+      frameKey = facade ? "building_facade" : "building_roof";
     } else if (tileType === TileType.FENCE) {
-      const orientation =
-        state.worldPlane.visuals?.layers.fenceOrientation[tileIndex] ??
-        (state.tiles.getTile(mapX, mapY - 1) === TileType.FENCE ||
-        state.tiles.getTile(mapX, mapY + 1) === TileType.FENCE
-          ? ResolvedFenceOrientation.VERTICAL
-          : ResolvedFenceOrientation.HORIZONTAL);
-      tileCoord =
-        orientation === ResolvedFenceOrientation.VERTICAL
-          ? SPRITE_COORDS.fence_vertical
-          : SPRITE_COORDS.fence_horizontal;
+      const mask = state.worldPlane.visuals?.layers.fenceMask[tileIndex] ?? 0;
+      tileCoord = fenceAutotileCoordinate(mask);
     } else if (tileType !== TileType.FLOOR && tileType !== TileType.HOLE) {
       tileCoord = SPRITE_COORDS[tileType];
     }
@@ -742,22 +759,30 @@ export class Renderer {
       );
     }
     if (tileCoord) {
+      const isDoor =
+        tileType === TileType.DOOR_CLOSED ||
+        tileType === TileType.DOOR_OPEN ||
+        tileType === TileType.DOOR_LOCKED;
+      if (isDoor)
+        tileCoord = this.partitionFrame(
+          state,
+          tileType,
+          tileIndex,
+          damage,
+        ).coord;
       const isFlatTile =
+        tileType === TileType.BUILDING ||
         tileType === TileType.STAIRS_UP ||
         (tileType === TileType.STAIRS_DOWN && state.levelKind !== "outside");
       const verticalKey =
-        structure === StructureType.WORKSHOP
+        frameKey ??
+        (structure === StructureType.WORKSHOP
           ? "prototype_workshop"
-          : tileType === TileType.WALL
-            ? state.wallSet === "wood"
-              ? "wall_wood"
-              : TileType.WALL
-            : fixture === FixtureType.CAVE_MOUTH
-              ? "prototype_cave_mouth"
-              : state.levelKind === "outside" &&
-                  tileType === TileType.STAIRS_DOWN
-                ? "megacorp_entrance"
-                : tileType;
+          : fixture === FixtureType.CAVE_MOUTH
+            ? "prototype_cave_mouth"
+            : state.levelKind === "outside" && tileType === TileType.STAIRS_DOWN
+              ? "megacorp_entrance"
+              : tileType);
       this.drawPreviewSprite(
         context,
         tileCoord,
@@ -1016,7 +1041,7 @@ export class Renderer {
       large: 0.32,
       huge: 0.36,
     };
-    context.fillStyle = `rgba(0, 0, 0, ${alphaBySize[size]})`;
+    context.fillStyle = `rgba(15, 35, 50, ${alphaBySize[size]})`;
     context.beginPath();
     context.ellipse(32, 18, 25, 8, 0, 0, Math.PI * 2);
     context.fill();
@@ -1069,8 +1094,8 @@ export class Renderer {
 
     const gradient = context.createRadialGradient(48, 48, 4, 48, 48, 48);
     gradient.addColorStop(0, color);
-    gradient.addColorStop(0.4, color.replace("0.28", "0.12"));
-    gradient.addColorStop(1, color.replace("0.28", "0"));
+    gradient.addColorStop(0.4, color.replace(/, [\d.]+\)$/, ", 0.12)"));
+    gradient.addColorStop(1, color.replace(/, [\d.]+\)$/, ", 0)"));
     context.fillStyle = gradient;
     context.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -1218,11 +1243,11 @@ export class Renderer {
     if (this.shakeIntensity < 0.3) this.shakeIntensity = 0;
     this.stage.x =
       this.shakeIntensity > 0
-        ? (Math.random() - 0.5) * this.shakeIntensity * this.scale
+        ? Math.round((Math.random() - 0.5) * this.shakeIntensity * this.scale)
         : 0;
     this.stage.y =
       this.shakeIntensity > 0
-        ? (Math.random() - 0.5) * this.shakeIntensity * this.scale
+        ? Math.round((Math.random() - 0.5) * this.shakeIntensity * this.scale)
         : 0;
 
     // ----- Camera (windowed; wrap-aware on the toroidal outside world) -----
@@ -1293,6 +1318,10 @@ export class Renderer {
       camLeft = this.clampCamera(camLeft, worldW, viewW);
       camTop = this.clampCamera(camTop, worldH, viewH);
     }
+    // Snap the shared origin in device pixels. Adjacent sprites must sample
+    // opposite sides of the same edge even while the camera is interpolating.
+    camLeft = Math.round(camLeft * this.scale) / this.scale;
+    camTop = Math.round(camTop * this.scale) / this.scale;
     // Remember the window origin so the mouse tracker can map canvas → world.
     this.camLeftWorld = camLeft;
     this.camTopWorld = camTop;
@@ -1309,6 +1338,7 @@ export class Renderer {
     const startRow = Math.floor(camTop / CELL_CONFIG.h) - 1;
     const endRow = Math.floor((camTop + viewH) / CELL_CONFIG.h) + 1;
 
+    const floorCoord = this.floorCoordinate(state);
     const worldVisualLayers = state.worldPlane.visuals?.layers;
 
     const tileAtWindow = (x: number, y: number): TileType | null => {
@@ -1379,9 +1409,6 @@ export class Renderer {
         const tileBaselineY = screenY + CELL_CONFIG.h;
         const tileSortY = tileY * CELL_CONFIG.h + CELL_CONFIG.h;
 
-        const floorVariant = state.floorVariant ?? 0;
-        const floorCoord =
-          FLOOR_VARIANTS[floorVariant] || SPRITE_COORDS[TileType.FLOOR];
         const damage = getStateDamageAtIndex(state, tileIndex);
 
         const applyFovAlpha = (sprite: Sprite): void => {
@@ -1414,12 +1441,13 @@ export class Renderer {
           if (!coord) return;
           const frame = this.resolveFrame(coord, key);
           const sortY = tileSortY + frame.depthOffset + depthOffset;
-          if (glow) {
+          if (glow && isVisible) {
             this.addGlow(
               this.entityContainer,
               glow.color,
               tileBaselineX,
-              tileBaselineY - frame.renderHeight * 0.55,
+              tileBaselineY -
+                frame.renderHeight * (key === "wall_lamp" ? 0.16 : 0.55),
               sortY,
               glow.scale,
             );
@@ -1552,17 +1580,10 @@ export class Renderer {
           );
           if (productionStructure === StructureType.BRIDGE_HORIZONTAL) {
             renderGround("prototype_bridge_horizontal");
-          } else if (productionGround === GroundType.WATER_RIVER) {
-            const riverMask = worldVisualLayers?.riverMask[tileIndex] ?? 0;
-            const flow = this.acquireGraphics();
-            if ((riverMask & 5) !== 0) {
-              flow.rect(screenX + 14, screenY + 5, 3, 22);
-            } else {
-              flow.rect(screenX + 5, screenY + 14, 22, 3);
-            }
-            flow.fill({ color: 0xb8f3cf, alpha: isVisible ? 0.45 : 0.14 });
-            flow.zIndex = tileSortY + 0.05;
-            this.entityContainer.addChild(flow);
+          } else {
+            const shoreMask = worldVisualLayers?.shoreMask[tileIndex] ?? 255;
+            if (shoreMask !== 255)
+              renderGround("shore", shoreCoordinate(shoreMask));
           }
         } else if (tileType === TileType.FLOOR) {
           renderGround(TileType.FLOOR, floorCoord);
@@ -1580,19 +1601,29 @@ export class Renderer {
             );
           renderGround("hole", holeAutotileCoordinate(holeMask));
         } else if (tileType === TileType.GRASS) {
+          const meadow = mixWorldVisualHash(coordinateHash, 3) % 19;
           renderGround(
-            mixWorldVisualHash(coordinateHash, 3) % 17 === 0
+            meadow === 0
               ? "grass_flowers"
-              : TileType.GRASS,
+              : meadow < 6
+                ? "prototype_grass_alt"
+                : TileType.GRASS,
           );
-          renderDepthTile("grass_blades");
+          if (mixWorldVisualHash(coordinateHash, 7) % 13 === 0)
+            renderDepthTile("grass_blades");
+        } else if (tileType === TileType.PARK_PATH) {
+          renderGround(
+            TileType.PARK_PATH,
+            pathCoordinate(worldVisualLayers?.groundMask[tileIndex] ?? 255),
+          );
         } else if (tileType === TileType.WEEDS) {
           renderGround(
             mixWorldVisualHash(coordinateHash, 4) % 4 === 0
               ? "weeds_dense"
               : TileType.WEEDS,
           );
-          renderDepthTile("weeds_blades");
+          if (mixWorldVisualHash(coordinateHash, 8) % 5 === 0)
+            renderDepthTile("weeds_blades");
         } else if (tileType === TileType.ASPHALT) {
           renderGround(
             mixWorldVisualHash(coordinateHash, 5) % 9 === 0
@@ -1638,7 +1669,13 @@ export class Renderer {
             tileType === TileType.DOOR_OPEN ||
             tileType === TileType.DOOR_LOCKED
           ) {
-            renderDepthTile(tileType);
+            const door = this.partitionFrame(
+              state,
+              tileType,
+              tileIndex,
+              damage,
+            );
+            renderDepthTile(door.key, door.coord);
           } else {
             renderGround(tileType);
           }
@@ -1648,34 +1685,24 @@ export class Renderer {
         } else if (productionStructure === StructureType.WORKSHOP_FOOTPRINT) {
           renderGround(TileType.GRASS);
         } else if (tileType === TileType.WALL) {
-          const isWood = state.wallSet === "wood";
-          const wallSpriteKey =
-            damage >= WALL_DAMAGE_THRESHOLDS[1]
-              ? isWood
-                ? "wall_wood_damaged_2"
-                : "wall_damaged_2"
-              : damage >= WALL_DAMAGE_THRESHOLDS[0]
-                ? isWood
-                  ? "wall_wood_damaged_1"
-                  : "wall_damaged_1"
-                : isWood
-                  ? "wall_wood"
-                  : TileType.WALL;
-          const wallMask =
-            worldVisualLayers?.wallMask[tileIndex] ??
-            cardinalAutotileMask(tileX, tileY, (x, y) => {
-              const neighbor = tileAtWindow(x, y);
-              return (
-                neighbor === TileType.WALL ||
-                neighbor === TileType.DOOR_CLOSED ||
-                neighbor === TileType.DOOR_OPEN ||
-                neighbor === TileType.DOOR_LOCKED
-              );
-            });
-          renderDepthTile(
-            wallSpriteKey,
-            wallAutotileCoordinate(wallSpriteKey, wallMask),
-          );
+          const wall = this.partitionFrame(state, tileType, tileIndex, damage);
+          renderDepthTile(wall.key, wall.coord);
+          if (
+            state.worldSpaceId === "megacorp" &&
+            damage === 0 &&
+            ((worldVisualLayers?.wallMask[tileIndex] ?? 0) & AUTOTILE_SOUTH) ===
+              0
+          ) {
+            const fitting = mixWorldVisualHash(coordinateHash, 27) % 11;
+            if (fitting === 0) {
+              renderDecoration("wall_lamp", 0.1, {
+                color: "rgba(255, 193, 107, 0.22)",
+                scale: 0.86,
+              });
+            } else if (fitting === 1) {
+              renderDecoration("wall_vent", 0.1);
+            }
+          }
         } else if (tileType === TileType.HOLOWALL) {
           renderGround(TileType.FLOOR, floorCoord);
           renderDepthTile(TileType.HOLOWALL);
@@ -1686,29 +1713,29 @@ export class Renderer {
           tileType === TileType.RUBBLE
         ) {
           if (tileType === TileType.BUILDING) {
-            const part =
-              worldVisualLayers?.buildingPart[tileIndex] ??
-              (tileAtWindow(tileX, tileY + 1) === TileType.BUILDING
-                ? ResolvedBuildingPart.ROOF
-                : ResolvedBuildingPart.FACADE);
-            if (part === ResolvedBuildingPart.ROOF) {
-              renderGround("building_roof");
-            } else {
-              renderDepthTile(TileType.BUILDING);
+            const mask = worldVisualLayers?.buildingMask[tileIndex] ?? 0;
+            const facade =
+              worldVisualLayers?.buildingPart[tileIndex] !==
+              ResolvedBuildingPart.ROOF;
+            renderGround(
+              facade ? "building_facade" : "building_roof",
+              buildingAutotileCoordinate(mask, facade),
+            );
+            if (mask === 15) {
+              const detail = mixWorldVisualHash(coordinateHash, 41) % 31;
+              if (detail === 0) renderGround("roof_skylight");
+              else if (detail === 1) renderGround("roof_vent");
             }
           } else if (tileType === TileType.FENCE) {
-            const orientation =
-              worldVisualLayers?.fenceOrientation[tileIndex] ??
-              (tileAtWindow(tileX, tileY - 1) === TileType.FENCE ||
-              tileAtWindow(tileX, tileY + 1) === TileType.FENCE
-                ? ResolvedFenceOrientation.VERTICAL
-                : ResolvedFenceOrientation.HORIZONTAL);
-            renderDepthTile(
-              orientation === ResolvedFenceOrientation.VERTICAL
-                ? "fence_vertical"
-                : "fence_horizontal",
-            );
+            renderGround(TileType.GRASS);
+            const mask = worldVisualLayers?.fenceMask[tileIndex] ?? 0;
+            renderDepthTile(TileType.FENCE, fenceAutotileCoordinate(mask));
           } else {
+            if (tileType === TileType.TREE || state.levelKind === "outside") {
+              renderGround(TileType.GRASS);
+            } else {
+              renderGround(TileType.FLOOR, floorCoord);
+            }
             renderDepthTile(tileType);
           }
         } else {
@@ -1755,48 +1782,12 @@ export class Renderer {
           }
         }
 
-        if (
-          isProductionWater &&
-          productionStructure !== StructureType.BRIDGE_HORIZONTAL
-        ) {
-          const mask = worldVisualLayers?.shoreMask[tileIndex] ?? 0;
-          const shore = this.acquireGraphics();
-          if (!(mask & TRANSITION_NORTH)) shore.rect(screenX, screenY, 32, 4);
-          if (!(mask & TRANSITION_EAST))
-            shore.rect(screenX + 28, screenY, 4, 32);
-          if (!(mask & TRANSITION_SOUTH))
-            shore.rect(screenX, screenY + 28, 32, 4);
-          if (!(mask & TRANSITION_WEST)) shore.rect(screenX, screenY, 4, 32);
-          shore.fill({
-            color:
-              productionGround === GroundType.WATER_DEEP ? 0x5de2d1 : 0xb8f3cf,
-            alpha: isVisible ? 0.9 : 0.28,
-          });
-          shore.zIndex = tileSortY + 0.1;
-          this.entityContainer.addChild(shore);
-        }
-
         const lowerMask = worldVisualLayers?.lowerElevationMask[tileIndex] ?? 0;
-        if (lowerMask !== 0) {
-          const magnitude = worldVisualLayers?.cliffMagnitude[tileIndex] ?? 0;
-          const cliff = this.acquireGraphics();
-          const faceDepth = magnitude === ResolvedCliffMagnitude.TALL ? 12 : 7;
-          if (lowerMask & ELEVATION_NORTH) cliff.rect(screenX, screenY, 32, 3);
-          if (lowerMask & ELEVATION_EAST)
-            cliff.rect(screenX + 29, screenY, 3, 32);
-          if (lowerMask & ELEVATION_SOUTH)
-            cliff.rect(screenX, screenY + 32 - faceDepth, 32, faceDepth);
-          if (lowerMask & ELEVATION_WEST) cliff.rect(screenX, screenY, 3, 32);
-          cliff.fill({
-            color:
-              magnitude === ResolvedCliffMagnitude.TALL ? 0x6c4f62 : 0x9a6b57,
-            alpha: isVisible ? 0.95 : 0.32,
-          });
-          cliff
-            .rect(screenX + 2, screenY + 29 - faceDepth, 28, 2)
-            .fill({ color: 0xd48b62, alpha: isVisible ? 0.8 : 0.25 });
-          cliff.zIndex = tileSortY + 0.2;
-          this.entityContainer.addChild(cliff);
+        if (lowerMask & 0x55) {
+          const tall =
+            worldVisualLayers?.cliffMagnitude[tileIndex] ===
+            ResolvedCliffMagnitude.TALL;
+          renderGround("terrace", terraceCoordinate(lowerMask, tall));
         }
       }
     }
@@ -2160,6 +2151,39 @@ export class Renderer {
       );
       if (hasHitFlash) {
         sprite.tint = 0xff3333;
+      }
+
+      if (
+        entity.kind === EntityKind.PLAYER &&
+        entity.id === player.id &&
+        !forceDead
+      ) {
+        const frontY = entity.gridY + 1;
+        const frontIndex =
+          entity.gridX + wrapValue(frontY, state.mapHeight) * state.mapWidth;
+        const frontWall = tileAtWindow(entity.gridX, frontY) === TileType.WALL;
+        const wallOverlapsPlayer =
+          (entity.worldY % CELL_CONFIG.h) + CELL_CONFIG.h / 2 + WALL_RISE_PX >
+          CELL_CONFIG.h;
+        if (
+          frontWall &&
+          wallOverlapsPlayer &&
+          (!usingShadowFov || explored.has(frontIndex))
+        ) {
+          // Let the player track their character behind the cutaway wall.
+          // Keep the normal depth-sorted sprite so unobstructed pixels stay solid.
+          const silhouette = this.createSpriteFromFrame(
+            frame,
+            screenX,
+            baselineY,
+          );
+          if (silhouette) {
+            silhouette.alpha = 0.56;
+            silhouette.tint = 0xbfe4dd;
+            silhouette.zIndex = sortY + CELL_CONFIG.h * 2;
+            this.entityContainer.addChild(silhouette);
+          }
+        }
       }
 
       this.entityContainer.addChild(sprite);

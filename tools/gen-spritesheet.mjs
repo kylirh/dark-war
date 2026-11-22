@@ -11,6 +11,30 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { decodePNG, encodePNG } from "./png.mjs";
+import {
+  drawConnectedDoor,
+  drawConnectedWall,
+  drawFacilityFloor,
+  drawFacilityStairs,
+  drawInteriorFloor,
+  drawWallFixture,
+} from "./architecture-art.mjs";
+
+import {
+  drawBoardwalk,
+  drawFence,
+  drawGround,
+  drawParkPath,
+  drawRoof,
+  drawRoofDetail,
+  drawShore,
+  drawTerrace,
+  drawTuft,
+} from "./landscape-art.mjs";
+
+import { extractProductionCells, productionCell } from "./production-board.mjs";
+
+import { darkWarIcon } from "./branding-art.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ENVIRONMENT_BOARD = join(
@@ -38,10 +62,16 @@ const OUT = join(HERE, "..", "app", "assets", "img", "sprites.png");
 
 const TILE = 32;
 const COLS = 16;
-const OUT_ROWS = 45;
-const environmentBoard = decodePNG(readFileSync(ENVIRONMENT_BOARD));
-const characterBoard = decodePNG(readFileSync(CHARACTER_BOARD));
-const supplementalBoard = decodePNG(readFileSync(SUPPLEMENTAL_BOARD));
+const OUT_ROWS = 99;
+const environmentBoard = extractProductionCells(
+  decodePNG(readFileSync(ENVIRONMENT_BOARD)),
+);
+const characterBoard = extractProductionCells(
+  decodePNG(readFileSync(CHARACTER_BOARD)),
+);
+const supplementalBoard = extractProductionCells(
+  decodePNG(readFileSync(SUPPLEMENTAL_BOARD)),
+);
 const W = COLS * TILE;
 const H = OUT_ROWS * TILE;
 const data = new Uint8Array(W * H * 4);
@@ -198,6 +228,10 @@ function frame(col, row, cellsW = 1, cellsH = 1) {
     data[i + 2] = out[2];
     data[i + 3] = out[3];
   };
+  const erase = (x, y) => {
+    const i = ((oy + y) * W + ox + x) * 4;
+    data.fill(0, i, i + 4);
+  };
   const clear = () => {
     for (let y = 0; y < fh; y++) {
       for (let x = 0; x < fw; x++) {
@@ -272,6 +306,7 @@ function frame(col, row, cellsW = 1, cellsH = 1) {
   if (firstUse) clear();
   return {
     put,
+    erase,
     clear,
     rect,
     outlineRect,
@@ -283,13 +318,6 @@ function frame(col, row, cellsW = 1, cellsH = 1) {
     fw,
     fh,
   };
-}
-
-function tile(col, row, base, accent, seed) {
-  const c = frame(col, row);
-  c.rect(0, 0, 32, 32, base);
-  c.noise([accent, [base[0] - 8, base[1] - 8, base[2] - 8]], 0.14, seed);
-  return c;
 }
 
 function drawProductionCell(
@@ -305,205 +333,61 @@ function drawProductionCell(
   const c = frame(col, row, cellsW, cellsH);
   if (options.clear !== false) c.clear();
 
-  const sourceCellW = Math.floor(source.width / 6);
-  const sourceCellH = Math.floor(source.height / 4);
-  const cellX = sourceCol * sourceCellW;
-  const cellY = sourceRow * sourceCellH;
-  let minX = cellX;
-  let minY = cellY;
-  let maxX = cellX + sourceCellW - 1;
-  let maxY = cellY + sourceCellH - 1;
-
-  if (options.crop) {
-    const [left, top, right, bottom] = options.crop;
-    minX = cellX + Math.round(sourceCellW * left);
-    minY = cellY + Math.round(sourceCellH * top);
-    maxX = cellX + Math.round(sourceCellW * right) - 1;
-    maxY = cellY + Math.round(sourceCellH * bottom) - 1;
-  } else {
-    minX = cellX + sourceCellW;
-    minY = cellY + sourceCellH;
-    maxX = cellX - 1;
-    maxY = cellY - 1;
-    for (let y = cellY; y < cellY + sourceCellH; y++) {
-      for (let x = cellX; x < cellX + sourceCellW; x++) {
-        const index = (y * source.width + x) * 4;
-        if (source.data[index + 3] <= 24) continue;
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-      }
-    }
-  }
-  if (maxX < minX || maxY < minY) return;
-
+  const { minX, minY, maxX, maxY } = productionCell(
+    source,
+    sourceCol,
+    sourceRow,
+  );
   const spriteW = maxX - minX + 1;
   const spriteH = maxY - minY + 1;
   const targetW = cellsW * TILE;
   const targetH = cellsH * TILE;
   const padding = options.padding ?? 1;
-  const drawScale =
-    options.fill === true
-      ? null
-      : Math.min(
-          (targetW - padding * 2) / spriteW,
-          (targetH - padding * 2) / spriteH,
-        );
-  const drawW =
-    options.fill === true
-      ? targetW
-      : Math.max(1, Math.round(spriteW * drawScale));
-  const drawH =
-    options.fill === true
-      ? targetH
-      : Math.max(1, Math.round(spriteH * drawScale));
+  const drawScale = Math.min(
+    (targetW - padding * 2) / spriteW,
+    (targetH - padding * 2) / spriteH,
+  );
+  const drawW = Math.max(1, Math.round(spriteW * drawScale));
+  const drawH = Math.max(1, Math.round(spriteH * drawScale));
   const baseX =
     Math.floor((targetW - drawW) / 2) + Math.round(options.offsetX ?? 0);
   const baseY =
-    Math.floor((targetH - drawH) / 2) + Math.round(options.offsetY ?? 0);
+    (options.grounded
+      ? targetH - drawH - padding
+      : Math.floor((targetH - drawH) / 2)) + Math.round(options.offsetY ?? 0);
 
   for (let y = 0; y < drawH; y++) {
     for (let x = 0; x < drawW; x++) {
       const sourceX = minX + Math.floor((x / drawW) * spriteW);
       const sourceY = minY + Math.floor((y / drawH) * spriteH);
       const index = (sourceY * source.width + sourceX) * 4;
-      if (source.data[index + 3] <= 24) continue;
+      if (!source.foreground[index / 4]) continue;
       c.put(baseX + x, baseY + y, [
         source.data[index],
         source.data[index + 1],
         source.data[index + 2],
-        source.data[index + 3],
+        255,
       ]);
     }
   }
 }
 
-function drawProductionTile(col, row, sourceCol, sourceRow, variant = 0) {
-  const crops = [
-    [0.27, 0.25, 0.91, 0.89],
-    [0.16, 0.28, 0.8, 0.92],
-    [0.32, 0.14, 0.96, 0.78],
-  ];
-  drawProductionCell(col, row, environmentBoard, sourceCol, sourceRow, {
-    clear: false,
-    crop: crops[variant % crops.length],
-    fill: true,
-    padding: 0,
-  });
-}
+// Persistent marks are restrained and readable on either indoor floor.
+const floorScar = frame(13, 0);
+const fracture = [24, 42, 61, 178];
+floorScar.line(5, 23, 12, 17, fracture);
+floorScar.line(12, 17, 19, 18, fracture);
+floorScar.line(19, 18, 26, 11, fracture);
+floorScar.line(12, 17, 10, 11, fracture);
+floorScar.line(19, 18, 24, 24, fracture);
+floorScar.rect(20, 18, 5, 1, [146, 143, 124, 160]);
 
-// ----- terrain ----------------------------------------------------------------
-tile(1, 0, [34, 36, 40], [55, 58, 64], 2); // dungeon floor
-tile(8, 0, [38, 39, 43], [62, 64, 70], 8);
-tile(9, 0, [31, 33, 37], [50, 54, 60], 9);
-tile(13, 0, [44, 39, 36], [117, 87, 62], 13).rect(
-  5,
-  7,
-  22,
-  18,
-  [80, 55, 42, 160],
-);
-tile(14, 0, [13, 15, 19], [32, 37, 44], 14).ellipse(
-  16,
-  16,
-  11,
-  8,
-  [4, 5, 7, 230],
-);
-tile(0, 4, C.road0, C.road1, 40).rect(0, 14, 32, 2, C.road2);
-tile(1, 4, C.sidewalk0, C.sidewalk1, 41).rect(0, 15, 32, 1, [91, 95, 91]);
-tile(2, 4, C.grass0, C.grass1, 42).noise([C.grass2, C.grass3], 0.08, 43);
-tile(3, 4, C.weed0, C.weed1, 44).noise([C.grass2, C.grass3], 0.16, 45);
-tile(4, 4, [74, 64, 45], [119, 100, 66], 46).rect(0, 15, 32, 2, [97, 82, 55]);
-tile(8, 4, [65, 58, 53], [114, 103, 91], 47);
-const crackedRoad = tile(9, 9, C.road0, C.road1, 111);
-crackedRoad.line(4, 19, 13, 13, C.ink);
-crackedRoad.line(13, 13, 19, 17, C.ink);
-crackedRoad.line(19, 17, 29, 10, C.ink);
-crackedRoad.rect(0, 14, 32, 2, C.road2);
-const crackedSidewalk = tile(10, 9, C.sidewalk0, C.sidewalk1, 112);
-crackedSidewalk.line(3, 9, 13, 17, [40, 43, 43]);
-crackedSidewalk.line(13, 17, 24, 14, [40, 43, 43]);
-crackedSidewalk.line(16, 0, 16, 32, [91, 95, 91]);
-crackedSidewalk.line(0, 16, 32, 16, [91, 95, 91]);
-const flowers = tile(11, 9, C.grass0, C.grass1, 113);
-flowers.noise([C.grass2, C.grass3], 0.1, 114);
-for (const [x, y, color] of [
-  [7, 11, C.yellow2],
-  [18, 8, C.purple2],
-  [24, 19, C.red2],
-  [12, 23, C.cyan2],
-]) {
-  flowers.disc(x, y, 1, color);
-}
-const denseWeeds = tile(12, 9, C.weed0, C.weed1, 115);
-for (let x = 1; x < 32; x += 2)
-  denseWeeds.line(x, 31, x + ((x % 5) - 2), 5 + (x % 17), C.grass2);
+// Fallback ground for inventory previews.
+frame(14, 0).ellipse(16, 16, 11, 8, [18, 29, 45]);
 const blood = frame(15, 9);
 blood.ellipse(17, 18, 10, 5, [106, 18, 20, 150]);
 blood.disc(8, 21, 2, [106, 18, 20, 130]);
 blood.disc(25, 15, 2, [106, 18, 20, 120]);
-
-function tallWall(col, row, fill, mid, hi, crack = 0) {
-  const c = frame(col, row, 1, 2);
-  c.outlineRect(1, 12, 30, 50, fill);
-  c.rect(3, 14, 26, 10, hi);
-  c.rect(3, 25, 26, 34, mid);
-  c.rect(3, 58, 26, 3, [28, 30, 35]);
-  for (let y = 28; y < 58; y += 9) c.line(3, y, 28, y, [38, 40, 47]);
-  for (let x = 8; x < 28; x += 9) c.line(x, 24, x - 2, 60, [42, 44, 50]);
-  if (crack > 0) {
-    c.thickLine(21, 23, 15, 38, C.ink, 1);
-    c.line(15, 38, 22, 48, C.ink);
-  }
-  if (crack > 1) {
-    c.rect(5, 47, 10, 12, [30, 31, 35]);
-    c.line(18, 30, 27, 39, C.ink);
-  }
-}
-tallWall(0, 8, C.concrete0, C.concrete1, C.concrete2, 0);
-tallWall(1, 8, C.wood0, C.wood1, C.wood2, 0);
-tallWall(2, 8, C.concrete0, C.concrete1, C.concrete2, 1);
-tallWall(3, 8, C.concrete0, C.concrete1, C.concrete2, 2);
-tallWall(4, 8, C.wood0, C.wood1, C.wood2, 1);
-tallWall(5, 8, C.wood0, C.wood1, C.wood2, 2);
-function door(col, row, locked = false, open = false) {
-  const c = frame(col, row, 1, 2);
-  c.outlineRect(4, 16, 24, 46, open ? [38, 30, 24] : C.wood1);
-  if (!open) {
-    c.rect(7, 20, 18, 34, C.wood0);
-    c.rect(13, 20, 2, 34, C.wood2);
-    c.disc(23, 39, 2, locked ? C.red2 : C.gold1);
-    if (locked) c.rect(18, 30, 8, 8, C.steel2);
-  }
-}
-door(6, 8, false, false);
-door(7, 8, false, true);
-door(8, 8, true, false);
-frame(4, 0).rect(8, 8, 16, 18, C.green1);
-frame(5, 0).rect(8, 6, 16, 20, C.green2);
-
-const grassBlades = frame(9, 8);
-for (let x = 2; x < 31; x += 3)
-  grassBlades.line(x, 31, x + (x % 2 ? 3 : -2), 12 + (x % 7), C.grass2);
-grassBlades.noise([C.grass3], 0.05, 90);
-const weedBlades = frame(10, 8);
-for (let x = 1; x < 32; x += 2)
-  weedBlades.line(x, 31, x + ((x % 3) - 1) * 4, 8 + (x % 13), C.weed1);
-weedBlades.noise([C.grass2, C.grass3], 0.08, 91);
-
-const tree = frame(0, 10, 2, 3);
-tree.ellipse(32, 38, 27, 25, [18, 61, 32]);
-tree.ellipse(21, 32, 17, 16, C.green0);
-tree.ellipse(42, 26, 18, 17, C.green1);
-tree.ellipse(46, 45, 18, 17, C.grass1);
-tree.ellipse(24, 48, 19, 15, C.grass1);
-tree.rect(28, 55, 8, 34, C.wood0);
-tree.rect(32, 57, 3, 30, C.wood2);
-tree.thickLine(31, 65, 16, 91, C.wood0, 2);
-tree.thickLine(34, 65, 48, 91, C.wood0, 2);
-tree.noise([C.grass2, C.grass3], 0.05, 100);
 
 const building = frame(2, 10, 1, 2);
 building.outlineRect(1, 8, 30, 54, [57, 65, 82]);
@@ -512,35 +396,6 @@ building.rect(6, 27, 7, 9, [38, 62, 94]);
 building.rect(19, 27, 7, 9, [38, 62, 94]);
 building.rect(8, 45, 16, 17, [32, 35, 43]);
 building.rect(14, 45, 2, 17, [93, 102, 122]);
-const roof = tile(5, 10, [38, 43, 56], [63, 71, 89], 120);
-roof.rect(0, 0, 32, 4, [84, 95, 118]);
-roof.rect(4, 8, 10, 8, [29, 34, 46]);
-roof.rect(19, 17, 8, 6, [29, 34, 46]);
-
-const fence = frame(3, 10, 1, 2);
-for (let x = 4; x <= 26; x += 7) fence.outlineRect(x, 28, 4, 34, C.steel1);
-fence.rect(2, 38, 28, 5, C.steel0);
-fence.rect(2, 51, 28, 5, C.steel0);
-fence.noise([C.rust], 0.08, 102);
-const fenceH = frame(6, 10, 1, 2);
-for (let x = 4; x <= 26; x += 8) fenceH.outlineRect(x, 30, 4, 30, C.steel1);
-fenceH.rect(2, 42, 28, 5, C.steel0);
-fenceH.rect(2, 53, 28, 5, C.steel0);
-fenceH.noise([C.rust], 0.06, 122);
-const fenceV = frame(7, 10, 1, 2);
-fenceV.outlineRect(13, 14, 5, 48, C.steel1);
-fenceV.rect(6, 22, 20, 4, C.steel0);
-fenceV.rect(6, 38, 20, 4, C.steel0);
-fenceV.rect(6, 54, 20, 4, C.steel0);
-fenceV.noise([C.rust], 0.06, 123);
-
-const entrance = frame(4, 10, 1, 2);
-entrance.outlineRect(1, 9, 30, 53, [43, 57, 92]);
-entrance.rect(3, 11, 26, 10, C.blue1);
-entrance.rect(6, 24, 20, 6, C.blue2);
-entrance.rect(9, 37, 14, 25, [17, 24, 42]);
-entrance.rect(12, 41, 8, 21, [28, 41, 76]);
-entrance.put(23, 48, C.gold2);
 const streetlight = frame(8, 10, 1, 2);
 streetlight.rect(15, 15, 3, 45, C.steel0);
 streetlight.rect(11, 14, 12, 3, C.steel1);
@@ -597,10 +452,37 @@ rat.ellipse(24, 16, 5, 5, [105, 59, 54]);
 rat.line(6, 22, 1, 19, [160, 95, 83]);
 rat.put(25, 15, C.red2);
 frame(2, 2).thickLine(4, 16, 27, 16, C.gold2, 1);
-for (let i = 0; i < 3; i++) {
-  const e = frame(3 + i, 2);
-  e.disc(16, 16, 6 + i * 4, [248, 178 - i * 30, 48, 220 - i * 35]);
-  e.noise([[255, 240, 110], C.red2], 0.25, 50 + i);
+// Flash, expansion, and drifting embers are separate chunky silhouettes.
+{
+  const flash = frame(3, 2);
+  const gold = [246, 178, 91];
+  const cream = [255, 231, 159];
+  const clay = [214, 115, 93];
+  flash.rect(12, 5, 7, 22, gold);
+  flash.rect(5, 12, 22, 8, gold);
+  flash.rect(10, 10, 12, 12, cream);
+  flash.rect(14, 8, 4, 16, cream);
+  flash.rect(4, 8, 4, 2, gold);
+  flash.rect(25, 23, 3, 2, clay);
+
+  const burst = frame(4, 2);
+  burst.ellipse(15, 17, 11, 10, clay);
+  burst.ellipse(11, 13, 7, 8, gold);
+  burst.ellipse(21, 14, 7, 8, gold);
+  burst.ellipse(15, 21, 8, 7, [235, 149, 91]);
+  burst.rect(10, 9, 7, 4, cream);
+  burst.rect(17, 13, 9, 4, cream);
+  burst.rect(4, 26, 4, 2, gold);
+  burst.rect(24, 5, 4, 2, cream);
+
+  const embers = frame(5, 2);
+  embers.ellipse(17, 17, 10, 7, [108, 101, 132, 130]);
+  embers.ellipse(12, 12, 6, 6, [159, 128, 135, 118]);
+  embers.ellipse(23, 13, 5, 7, [143, 113, 131, 105]);
+  embers.rect(4, 22, 4, 2, clay);
+  embers.rect(26, 23, 3, 2, gold);
+  embers.rect(22, 7, 3, 2, clay);
+  embers.rect(8, 7, 2, 2, gold);
 }
 humanoid(6, 2, [69, 128, 74], [53, 61, 44], [111, 196, 89]);
 humanoid(7, 2, [79, 150, 83], [53, 61, 44], [111, 196, 89]);
@@ -935,125 +817,6 @@ function tinyIcon(col, row, draw) {
   draw(c);
 }
 
-function drawBaseRegion(
-  c,
-  sourceCol,
-  sourceRow,
-  sourceX,
-  sourceY,
-  sourceW,
-  sourceH,
-  destX,
-  destY,
-  destW,
-  destH,
-  shade = 1,
-) {
-  const isWood = sourceCol >= 10 && sourceCol <= 12;
-  const materialCol = isWood ? 0 : 5;
-  const materialRow = isWood ? 2 : 1;
-  const sourceCellW = Math.floor(environmentBoard.width / 6);
-  const sourceCellH = Math.floor(environmentBoard.height / 4);
-  const atlasX = materialCol * sourceCellW + Math.round(sourceCellW * 0.25);
-  const atlasY = materialRow * sourceCellH + Math.round(sourceCellH * 0.2);
-  const materialW = Math.round(sourceCellW * 0.62);
-  const materialH = Math.round(sourceCellH * 0.64);
-  for (let y = 0; y < destH; y++) {
-    for (let x = 0; x < destW; x++) {
-      const sx =
-        atlasX + Math.min(materialW - 1, Math.floor((x / destW) * materialW));
-      const sy =
-        atlasY + Math.min(materialH - 1, Math.floor((y / destH) * materialH));
-      const i = (sy * environmentBoard.width + sx) * 4;
-      const alpha = environmentBoard.data[i + 3];
-      if (alpha <= 24) continue;
-      c.put(destX + x, destY + y, [
-        Math.round(environmentBoard.data[i] * shade),
-        Math.round(environmentBoard.data[i + 1] * shade),
-        Math.round(environmentBoard.data[i + 2] * shade),
-        alpha,
-      ]);
-    }
-  }
-}
-
-function extrudedWall(col, row, sourceCol, sourceRow, options = {}) {
-  const c = frame(col, row, 1, 2);
-  c.clear();
-
-  const mask = options.mask ?? 0;
-  const connectsNorth = (mask & 1) !== 0;
-  const connectsEast = (mask & 2) !== 0;
-  const connectsSouth = (mask & 4) !== 0;
-  const connectsWest = (mask & 8) !== 0;
-  const faceShade = options.faceShade ?? 0.72;
-  const sideShade = options.sideShade ?? 0.48;
-  const topY = connectsNorth ? 0 : (options.topY ?? 5);
-  const topHeight = connectsNorth ? 0 : (options.topHeight ?? 13);
-  const faceY = topY + topHeight;
-  const faceHeight = 63 - faceY;
-  const outerLeft = connectsWest ? 0 : 1;
-  const outerRight = connectsEast ? 32 : 31;
-  const contentLeft = connectsWest ? 0 : 2;
-  const contentRight = connectsEast ? 32 : 30;
-
-  c.rect(
-    outerLeft,
-    connectsNorth ? 0 : topY + 2,
-    outerRight - outerLeft,
-    connectsNorth ? 63 : 58 - topY,
-    C.ink,
-  );
-  if (!connectsNorth) {
-    drawBaseRegion(
-      c,
-      sourceCol,
-      sourceRow,
-      0,
-      0,
-      32,
-      32,
-      contentLeft,
-      topY,
-      contentRight - contentLeft,
-      topHeight,
-      1.08,
-    );
-  }
-  drawBaseRegion(
-    c,
-    sourceCol,
-    sourceRow,
-    0,
-    0,
-    32,
-    32,
-    contentLeft,
-    faceY,
-    contentRight - contentLeft,
-    faceHeight,
-    faceShade,
-  );
-
-  if (!connectsNorth) {
-    c.line(contentLeft, faceY, contentRight - 1, faceY, C.white);
-    c.line(contentLeft, faceY + 1, contentRight - 1, faceY + 1, C.concrete0);
-  }
-  if (!connectsSouth) {
-    c.line(contentLeft, 62, contentRight - 1, 62, C.black);
-  }
-  if (!connectsWest) {
-    c.rect(2, faceY, 3, faceHeight, [
-      Math.round(C.ink2[0] * sideShade),
-      Math.round(C.ink2[1] * sideShade),
-      Math.round(C.ink2[2] * sideShade),
-    ]);
-  }
-  if (!connectsEast) {
-    c.rect(27, faceY, 3, faceHeight, C.ink2);
-  }
-}
-
 function connectedHole(col, row, mask) {
   const c = frame(col, row);
   c.clear();
@@ -1095,57 +858,25 @@ function connectedHole(col, row, mask) {
   }
 }
 
-function extrudedDoor(col, row, sourceCol, sourceRow, options = {}) {
-  const c = frame(col, row, 1, 2);
-  c.clear();
-
-  drawBaseRegion(c, 0, 0, 0, 0, 32, 32, 1, 5, 30, 13, 1.05);
-  c.rect(1, 17, 30, 46, C.ink);
-  drawBaseRegion(c, sourceCol, sourceRow, 0, 0, 32, 32, 4, 18, 24, 44, 0.82);
-  c.line(4, 18, 27, 18, C.white);
-  c.rect(1, 18, 3, 44, [10, 11, 14]);
-  c.rect(28, 18, 3, 44, [10, 11, 14]);
-  c.line(4, 62, 27, 62, C.black);
-
-  if (options.locked) {
-    c.rect(19, 39, 6, 7, C.ink);
-    c.rect(20, 40, 4, 5, C.steel2);
-    c.put(22, 42, C.red2);
+for (const [materialIndex, material] of ["concrete", "wood"].entries()) {
+  for (let damage = 0; damage < 3; damage++) {
+    const variant = materialIndex * 3 + damage;
+    const baseColumn =
+      materialIndex === 0 ? [0, 2, 3][damage] : [1, 4, 5][damage];
+    drawConnectedWall(frame(baseColumn, 8, 1, 2), material, 0, damage);
+    for (let mask = 0; mask < 16; mask++) {
+      const row = 18 + variant * 4 + Math.floor(mask / 8) * 2;
+      drawConnectedWall(frame(mask % 8, row, 1, 2), material, mask, damage);
+    }
   }
-}
-
-// 2.5D structural sprites now reuse original textures instead of switching to
-// the chunky procedural look.
-extrudedWall(0, 8, 0, 0);
-extrudedWall(1, 8, 10, 0, { faceShade: 0.76 });
-extrudedWall(2, 8, 6, 0);
-extrudedWall(3, 8, 7, 0);
-extrudedWall(4, 8, 11, 0, { faceShade: 0.76 });
-extrudedWall(5, 8, 12, 0, { faceShade: 0.76 });
-extrudedDoor(6, 8, 2, 0);
-extrudedDoor(7, 8, 3, 0);
-extrudedDoor(8, 8, 2, 0, { locked: true });
-
-const wallAutotileFamilies = [
-  { row: 18, sourceCol: 0, sourceRow: 0, faceShade: 0.72 },
-  { row: 22, sourceCol: 6, sourceRow: 0, faceShade: 0.72 },
-  { row: 26, sourceCol: 7, sourceRow: 0, faceShade: 0.72 },
-  { row: 30, sourceCol: 10, sourceRow: 0, faceShade: 0.76 },
-  { row: 34, sourceCol: 11, sourceRow: 0, faceShade: 0.76 },
-  { row: 38, sourceCol: 12, sourceRow: 0, faceShade: 0.76 },
-];
-for (const family of wallAutotileFamilies) {
-  for (let mask = 0; mask < 16; mask++) {
-    extrudedWall(
-      mask % 8,
-      family.row + Math.floor(mask / 8) * 2,
-      family.sourceCol,
-      family.sourceRow,
-      {
-        faceShade: family.faceShade,
-        mask,
-      },
-    );
+  for (const [stateIndex, state] of ["closed", "open", "locked"].entries()) {
+    const row = 45 + (materialIndex * 3 + stateIndex) * 2;
+    for (let mask = 0; mask < 16; mask++) {
+      drawConnectedDoor(frame(mask, row, 1, 2), material, mask, state);
+    }
+    if (materialIndex === 0) {
+      drawConnectedDoor(frame(6 + stateIndex, 8, 1, 2), material, 0, state);
+    }
   }
 }
 for (let mask = 0; mask < 16; mask++) {
@@ -1492,85 +1223,125 @@ tinyIcon(13, 16, (c) => {
   c.rect(20, 15, 4, 9, [100, 205, 235, 40]);
 });
 
-// Production environment family. Tile samples use their quiet central cluster
-// so opposite edges remain seamless; props use alpha-trimmed authored bounds.
-drawProductionTile(1, 0, 3, 0);
-drawProductionCell(4, 0, environmentBoard, 3, 2, { padding: 1 });
-drawProductionCell(5, 0, environmentBoard, 3, 2, { padding: 1 });
-drawProductionTile(8, 0, 3, 0, 1);
-drawProductionTile(9, 0, 3, 0, 2);
-drawProductionTile(0, 4, 4, 0);
-drawProductionTile(1, 4, 5, 0);
-drawProductionTile(2, 4, 0, 0);
-drawProductionTile(3, 4, 1, 0);
-drawProductionTile(4, 4, 2, 0);
-drawProductionTile(9, 9, 4, 0, 1);
-drawProductionTile(10, 9, 5, 0, 1);
-drawProductionTile(11, 9, 1, 0, 1);
-drawProductionTile(12, 9, 1, 0, 2);
-drawProductionTile(0, 17, 0, 0);
-drawProductionTile(1, 17, 1, 0);
-drawProductionTile(2, 17, 2, 0);
-drawProductionTile(3, 17, 3, 0);
-drawProductionTile(4, 17, 0, 1);
-drawProductionTile(5, 17, 1, 1);
-drawProductionTile(12, 17, 0, 0, 1);
-drawProductionTile(13, 17, 2, 0, 1);
-drawProductionTile(14, 17, 3, 0, 1);
-drawProductionTile(15, 17, 0, 1, 1);
+// Native terrain fills share colors at their edges. Board sampling is reserved
+// for individually bounded props and actors.
+for (const [col, row, material, variant] of [
+  [0, 4, "road", 0],
+  [1, 4, "paving", 0],
+  [2, 4, "grass", 0],
+  [3, 4, "weeds", 1],
+  [4, 4, "soil", 0],
+  [9, 9, "road", 1],
+  [10, 9, "paving", 1],
+  [11, 9, "grass", 2],
+  [12, 9, "weeds", 2],
+  [0, 17, "grass", 0],
+  [1, 17, "grass", 2],
+  [2, 17, "soil", 0],
+  [3, 17, "paving", 0],
+  [4, 17, "water", 0],
+  [5, 17, "deepWater", 0],
+  [12, 17, "grass", 1],
+  [13, 17, "soil", 1],
+  [14, 17, "paving", 1],
+  [15, 17, "water", 1],
+]) {
+  drawGround(frame(col, row), material, variant);
+}
+for (const [variant, col] of [1, 8, 9].entries()) {
+  drawFacilityFloor(frame(col, 0), variant);
+}
+drawInteriorFloor(frame(4, 76), true);
+drawInteriorFloor(frame(5, 76), false);
+drawFacilityStairs(frame(4, 0), false);
+drawFacilityStairs(frame(5, 0), true);
+drawWallFixture(frame(0, 76), true);
+drawWallFixture(frame(1, 76), false);
+drawRoofDetail(frame(2, 76), 0);
+drawRoofDetail(frame(3, 76), 1);
+for (let mask = 0; mask < 16; mask++) {
+  drawFence(frame(mask, 97, 1, 2), mask);
+  drawTerrace(frame(mask, 77), mask, false);
+  drawTerrace(frame(mask, 78), mask, true);
+  for (let damage = 0; damage < 3; damage++) {
+    drawConnectedWall(
+      frame(mask % 8, 79 + damage * 4 + Math.floor(mask / 8) * 2, 1, 2),
+      "stone",
+      mask,
+      damage,
+    );
+  }
+  drawRoof(frame(mask, 57), mask, false);
+  drawRoof(frame(mask, 58), mask, true);
+  drawParkPath(frame(mask, 75), mask);
+}
+for (const [stateIndex, state] of ["closed", "open", "locked"].entries()) {
+  for (let mask = 0; mask < 16; mask++) {
+    drawConnectedDoor(
+      frame(mask, 91 + stateIndex * 2, 1, 2),
+      "stone",
+      mask,
+      state,
+    );
+  }
+}
+for (let mask = 0; mask < 255; mask++) {
+  // The renderer only visits canonical blob masks.
+  if (mask & 2 && (mask & 5) !== 5) continue;
+  if (mask & 8 && (mask & 20) !== 20) continue;
+  if (mask & 32 && (mask & 80) !== 80) continue;
+  if (mask & 128 && (mask & 65) !== 65) continue;
+  drawShore(frame(mask % 16, 59 + Math.floor(mask / 16)), mask);
+}
+drawTuft(frame(9, 8), false);
+drawTuft(frame(10, 8), true);
+drawFence(frame(3, 10, 1, 2), 0);
+drawFence(frame(6, 10, 1, 2), 10);
+drawFence(frame(7, 10, 1, 2), 5);
+drawRoof(frame(5, 10), 15, false);
+drawBoardwalk(frame(8, 18));
 
-drawProductionCell(6, 8, environmentBoard, 1, 2, {
-  cellsH: 2,
-  padding: 1,
-});
-drawProductionCell(7, 8, environmentBoard, 2, 2, {
-  cellsH: 2,
-  padding: 1,
-});
-drawProductionCell(8, 8, environmentBoard, 1, 2, {
-  cellsH: 2,
-  padding: 1,
-});
 drawProductionCell(0, 10, environmentBoard, 5, 2, {
   cellsW: 2,
   cellsH: 3,
   padding: 2,
+  grounded: true,
 });
-drawProductionCell(2, 10, environmentBoard, 5, 1, {
-  cellsH: 2,
-  padding: 1,
-});
-drawProductionCell(5, 10, environmentBoard, 0, 2, { padding: 0 });
 drawProductionCell(4, 10, environmentBoard, 1, 2, {
   cellsH: 2,
   padding: 1,
+  grounded: true,
 });
 drawProductionCell(8, 10, environmentBoard, 0, 3, {
   cellsH: 2,
   padding: 2,
+  grounded: true,
 });
 drawProductionCell(9, 10, environmentBoard, 1, 3, { padding: 1 });
 drawProductionCell(10, 10, environmentBoard, 2, 3, { padding: 2 });
 drawProductionCell(11, 10, environmentBoard, 3, 3, { padding: 2 });
-drawProductionCell(8, 18, environmentBoard, 2, 1, { padding: 0 });
 drawProductionCell(9, 18, environmentBoard, 3, 2, { padding: 0 });
 drawProductionCell(10, 18, environmentBoard, 4, 3, { padding: 0 });
-drawProductionCell(11, 18, environmentBoard, 5, 3, { padding: 4 });
+drawProductionCell(11, 18, characterBoard, 5, 3, { padding: 3 });
 drawProductionCell(8, 20, environmentBoard, 5, 3, {
   cellsW: 3,
   cellsH: 3,
   padding: 2,
+  grounded: true,
 });
 drawProductionCell(11, 20, environmentBoard, 4, 2, {
   cellsW: 2,
   cellsH: 2,
   padding: 1,
+  grounded: true,
 });
 drawProductionCell(13, 20, environmentBoard, 5, 2, {
   cellsW: 2,
   cellsH: 3,
   padding: 2,
+  grounded: true,
 });
+drawProductionCell(8, 4, supplementalBoard, 4, 3, { padding: 3 });
 
 // Production character family. Repeated identity frames receive tiny offsets
 // only where the source board intentionally supplies one pose.
@@ -1917,15 +1688,6 @@ for (let i = 0; i < data.length; i += 4) {
   data[i + 2] = replacement[2];
 }
 
-// The existing atlas also contains reviewed manual edits. Refresh only
-// the cultivation rows when iterating on this set.
-if (process.argv.includes("--farming-only")) {
-  const existing = decodePNG(readFileSync(OUT));
-  if (existing.width !== W || existing.height < 43 * TILE) {
-    throw new Error("Unexpected base sprite atlas size");
-  }
-  const baseBytes = W * 43 * TILE * 4;
-  data.set(existing.data.subarray(0, baseBytes));
-}
+writeFileSync(join(dirname(OUT), "favicon.png"), darkWarIcon());
 writeFileSync(OUT, encodePNG(W, H, data));
 console.log(`spritesheet: ${W}x${H}, generated 2.5D atlas -> ${OUT}`);

@@ -21,12 +21,6 @@ export enum ResolvedBuildingPart {
   ROOF,
 }
 
-export enum ResolvedFenceOrientation {
-  NONE,
-  HORIZONTAL,
-  VERTICAL,
-}
-
 export interface WorldVisualLayers {
   readonly coordinateHash: Uint32Array;
   readonly groundMask: Uint8Array;
@@ -37,8 +31,9 @@ export interface WorldVisualLayers {
   readonly lowerElevationMask: Uint8Array;
   readonly higherElevationMask: Uint8Array;
   readonly cliffMagnitude: Uint8Array;
+  readonly buildingMask: Uint8Array;
   readonly buildingPart: Uint8Array;
-  readonly fenceOrientation: Uint8Array;
+  readonly fenceMask: Uint8Array;
 }
 
 export interface WorldVisualResolverOptions {
@@ -78,8 +73,9 @@ function allocateVisualLayers(cellCount: number): WorldVisualLayers {
     lowerElevationMask: new Uint8Array(cellCount),
     higherElevationMask: new Uint8Array(cellCount),
     cliffMagnitude: new Uint8Array(cellCount),
+    buildingMask: new Uint8Array(cellCount),
     buildingPart: new Uint8Array(cellCount),
-    fenceOrientation: new Uint8Array(cellCount),
+    fenceMask: new Uint8Array(cellCount),
   };
 }
 
@@ -211,19 +207,29 @@ export class WorldVisualState {
           : ResolvedCliffMagnitude.NONE;
 
     const tile = tileAt(x, y);
+    this.layers.buildingMask[index] =
+      tile === TileType.BUILDING
+        ? cardinalAutotileMask(
+            x,
+            y,
+            (sampleX, sampleY) =>
+              tileAt(sampleX, sampleY) === TileType.BUILDING,
+          )
+        : 0;
     this.layers.buildingPart[index] =
       tile === TileType.BUILDING
         ? tileAt(x, y + 1) === TileType.BUILDING
           ? ResolvedBuildingPart.ROOF
           : ResolvedBuildingPart.FACADE
         : ResolvedBuildingPart.NONE;
-    this.layers.fenceOrientation[index] =
+    this.layers.fenceMask[index] =
       tile === TileType.FENCE
-        ? tileAt(x, y - 1) === TileType.FENCE ||
-          tileAt(x, y + 1) === TileType.FENCE
-          ? ResolvedFenceOrientation.VERTICAL
-          : ResolvedFenceOrientation.HORIZONTAL
-        : ResolvedFenceOrientation.NONE;
+        ? cardinalAutotileMask(
+            x,
+            y,
+            (sampleX, sampleY) => tileAt(sampleX, sampleY) === TileType.FENCE,
+          )
+        : 0;
   }
 
   private normalizeCoordinate(x: number, y: number): [number, number] | null {
