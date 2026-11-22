@@ -161,6 +161,17 @@ address, prefab instance identity, and marker id. The ledger persists on active
 and sleeping planes, so death, recruitment, migration, or absence cannot cause a
 marker to spawn the actor again.
 
+## Workshop arcade
+
+Everett’s Arcade occupies the southeast corner of the Park Workshop interior.
+The cabinet shares the environmental interaction path: an adjacent, visible
+interaction opens a private view, and closing it returns input to the world.
+Protocol 18 carries the cabinet activity on that view. The offline simulation
+pauses while playing, and online the cabinet remains a local activity while
+the shared world runs. Cabinet puzzles never award world items or change player
+progression. Browser and Electron retain each sector’s best score in their
+local profile storage across saves and reloads. Active runs reset on exit.
+
 ## Player-facing alerts
 
 Short transient player messages belong to the client presentation layer. The

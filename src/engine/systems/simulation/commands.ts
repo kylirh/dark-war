@@ -1764,9 +1764,13 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
   const data = cmd.data as { type: "INTERACT"; x: number; y: number };
   const tile = state.tiles.getTile(data.x, data.y);
 
-  // Talk to an interactable actor at the targeted tile (or adjacent to us).
+  // An explicit target takes priority over talk fallback to an adjacent actor.
+  const sign = findReadableSign(state, actor, data.x, data.y);
   const talkTarget = findTalkTarget(state, actor, data.x, data.y);
-  if (talkTarget) {
+  if (
+    talkTarget &&
+    (!sign || (talkTarget.gridX === sign.x && talkTarget.gridY === sign.y))
+  ) {
     // Actors with an authored dialogue open the full conversation panel;
     // others just say a one-off line.
     if (actor.kind === EntityKind.PLAYER && hasDialogue(talkTarget)) {
@@ -1777,7 +1781,6 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
     return;
   }
 
-  const sign = findReadableSign(state, actor, data.x, data.y);
   if (sign) {
     pushEvent(state, {
       type: EventType.SIGN_READ,

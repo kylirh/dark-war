@@ -146,6 +146,22 @@ export const DIALOGUE_DEFS: Record<string, DialogueDef> = {
       },
     },
   },
+  "settler.arcade-keeper": {
+    entry: "greeting",
+    nodes: {
+      greeting: {
+        text: "Tansy taps the gold marquee. “It used to map the park’s lights. Everett made it into a game while we waited for the real lights to come back.”",
+        choices: [
+          { id: "rules", label: "How do I play?", next: "rules" },
+          { id: "leave", label: "I’ll give it a try." },
+        ],
+      },
+      rules: {
+        text: "“Turn the copper relays until sunlight reaches every beacon. Every turn drains the battery. The right route lights up as you build it. Try all three sectors if you’re feeling clever.”",
+        choices: [{ id: "done", label: "I’m ready." }],
+      },
+    },
+  },
   "wildlife.snagglepuss": {
     entry: "approach",
     nodes: {

@@ -283,6 +283,7 @@ export interface SignView {
   text: string;
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
+  activity?: "beacon-relay";
 }
 
 export interface BaseEntity {

@@ -3347,3 +3347,224 @@ body {
   margin-right: 8px;
   cursor: pointer;
 }
+
+.relay-cabinet {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  --cabinet-edge: #6da29a;
+  --cabinet-ink: #f8e8bd;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  padding: 0;
+  overflow-y: auto;
+  color: var(--cabinet-ink);
+  background: #173744;
+  border: 2px solid var(--cabinet-edge);
+  box-shadow: 0 0 0 3px #122633, 0 14px 42px #0b1b27b3;
+  font-family: "Chicago_12", monospace;
+}
+
+.relay-cabinet::backdrop {
+  background: #10202bd6;
+}
+
+.relay-marquee {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  color: #1b3543;
+  background: #ecc47d;
+  box-shadow: inset 0 -4px #a76c61;
+}
+
+.relay-marquee p,
+.relay-marquee h2 {
+  margin: 0;
+}
+
+.relay-marquee p {
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.relay-marquee h2 {
+  font-size: clamp(20px, 5vw, 30px);
+}
+
+.relay-screen {
+  background: #102632;
+  padding: 12px 16px 4px;
+  border-bottom: 1px solid #375c67;
+}
+
+.relay-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.relay-toolbar p {
+  margin: 0;
+  color: #c3ded0;
+}
+
+.relay-toolbar select {
+  color: var(--cabinet-ink);
+  background: #254a56;
+  border: 1px solid var(--cabinet-edge);
+  font: inherit;
+  padding: 4px;
+}
+
+.relay-board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: min(100%, 320px);
+  margin: 0 auto;
+  box-shadow: 0 0 0 1px #48757c;
+  background: #17323e;
+}
+
+.relay-tile,
+.relay-tile:disabled {
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #1a3947;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: clamp(12px, 3vw, 24px);
+  color: #91b7b5;
+  background: #284d59;
+  --relay-wire: #668d92;
+}
+
+.relay-tile[data-kind="blank"] {
+  visibility: hidden;
+}
+
+.relay-tile[data-kind="relay"]:hover {
+  background: #426972;
+  cursor: pointer;
+}
+
+.relay-tile[data-powered="true"] {
+  --relay-wire: #f2cb82;
+  color: #ffebae;
+  background: #315861;
+}
+
+.relay-tile[data-kind="beacon"][data-powered="true"] .relay-center {
+  box-shadow: 0 0 12px #f2cb8260;
+}
+
+.relay-tile[data-kind="source"] .relay-center {
+  color: #ffdf8c;
+}
+
+.relay-port {
+  position: absolute;
+  display: block;
+  background: var(--relay-wire);
+  pointer-events: none;
+}
+
+.relay-north, .relay-south {
+  width: 12%;
+  height: 50%;
+  left: 44%;
+}
+.relay-north { top: -1px; }
+.relay-south { bottom: -1px; }
+.relay-west, .relay-east {
+  width: 50%;
+  height: 12%;
+  top: 44%;
+}
+.relay-west { left: -1px; }
+.relay-east { right: -1px; }
+
+.relay-center {
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  width: 50%;
+  aspect-ratio: 1;
+  line-height: 1;
+  background: #254654;
+  border: 2px solid var(--relay-wire);
+}
+
+.relay-tile[data-kind="relay"] .relay-center {
+  width: 18%;
+  border: none;
+  background: var(--relay-wire);
+}
+
+.relay-tile:focus-visible,
+.relay-button:focus-visible,
+.relay-toolbar select:focus-visible {
+  outline: 2px solid #ffdd91;
+  outline-offset: -3px;
+  z-index: 2;
+}
+
+.relay-status {
+  color: #ffdd91;
+  min-height: 16px;
+  font-size: 12px;
+  margin: 12px 0 6px;
+  text-align: center;
+}
+
+.relay-controls {
+  padding: 8px 16px 12px;
+}
+
+.relay-controls p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0 0 9px;
+}
+
+.relay-controls div {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.relay-button {
+  border: 1px solid #719c94;
+  padding: 6px 10px;
+  background: #294b58;
+  color: #fff0c6;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.relay-button:hover {
+  background: #396473;
+}
+
+.relay-button.relay-primary {
+  background: #a2c19b;
+  color: #19343b;
+}
+
+.relay-button[hidden] {
+  display: none;
+}

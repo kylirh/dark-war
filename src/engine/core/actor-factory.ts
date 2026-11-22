@@ -45,6 +45,8 @@ function configureBuilder(
   gridX: number,
   gridY: number,
   phaseOffset: number,
+  address: WorldAddress = { spaceId: "outside", planeId: "surface" },
+  workRadius = 12,
 ): void {
   builder.peaceful = true;
   builder.interactable = { affordances: ["talk"] };
@@ -56,12 +58,12 @@ function configureBuilder(
   builder.occupation = {
     type: "builder",
     home: {
-      worldSpaceId: "outside",
-      worldPlaneId: "surface",
+      worldSpaceId: address.spaceId,
+      worldPlaneId: address.planeId,
       x: gridX,
       y: gridY,
     },
-    workRadius: 12,
+    workRadius,
     schedule: {
       workTicks: BUILDER_WORK_TICKS,
       restTicks: BUILDER_REST_TICKS,
@@ -110,4 +112,21 @@ export function createParkBuilder(
   builder.social = { defId: "settler.park-builder" };
   configureBuilder(builder, gridX, gridY, 600);
   return builder;
+}
+
+/** The peaceful caretaker of the workshop arcade. */
+export function createArcadeKeeper(): MonsterEntity {
+  const keeper = new MonsterEntity(18, 12, MonsterType.WORKSHOP_BUILDER, 0);
+  keeper.id = "npc:settlement/park-workshop:arcade-keeper";
+  keeper.name = "Tansy";
+  keeper.social = { defId: "settler.arcade-keeper" };
+  configureBuilder(
+    keeper,
+    18,
+    12,
+    144,
+    { spaceId: "settlement", planeId: "park-workshop" },
+    2,
+  );
+  return keeper;
 }

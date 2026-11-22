@@ -62,6 +62,13 @@ export const SOCIAL_DEFS: Record<string, SocialDef> = {
       "Bram: “If you find scrap out there, bring it back. Nothing's waste anymore.”",
     ],
   },
+  "settler.arcade-keeper": {
+    name: "Tansy, arcade keeper",
+    faction: "settlers",
+    portraitKey: "arcade_keeper",
+    dialogueId: "settler.arcade-keeper",
+    greeting: ["Tansy: “The next round’s on the house.”"],
+  },
   "wildlife.snagglepuss": {
     name: "Snagglepuss",
     faction: "wildlife",

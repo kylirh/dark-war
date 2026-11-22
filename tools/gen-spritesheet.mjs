@@ -1253,6 +1253,36 @@ for (const [variant, col] of [1, 8, 9].entries()) {
 }
 drawInteriorFloor(frame(4, 76), true);
 drawInteriorFloor(frame(5, 76), false);
+const arcadeCabinet = frame(6, 76);
+arcadeCabinet.rect(6, 6, 19, 26, [41, 69, 84]);
+arcadeCabinet.rect(5, 3, 20, 5, [233, 187, 111]);
+arcadeCabinet.rect(8, 4, 13, 1, [249, 225, 155]);
+arcadeCabinet.rect(7, 8, 16, 14, [88, 124, 128]);
+arcadeCabinet.rect(9, 10, 12, 9, [35, 69, 83]);
+arcadeCabinet.rect(11, 14, 7, 2, [117, 208, 167]);
+arcadeCabinet.rect(15, 12, 2, 6, [117, 208, 167]);
+arcadeCabinet.rect(15, 14, 3, 2, [242, 215, 133]);
+arcadeCabinet.rect(5, 21, 20, 5, [170, 110, 87]);
+arcadeCabinet.rect(8, 21, 13, 2, [222, 154, 104]);
+arcadeCabinet.put(19, 22, [255, 222, 148]);
+arcadeCabinet.rect(8, 26, 12, 5, [57, 102, 113]);
+arcadeCabinet.rect(10, 27, 7, 1, [111, 169, 154]);
+drawProductionCell(7, 76, supplementalBoard, 5, 1, {
+  padding: 1,
+  grounded: true,
+});
+for (let y = 0; y < 2; y++) {
+  for (let x = 0; x < 3; x++) {
+    const mat = frame(8 + y * 3 + x, 76);
+    mat.rect(0, 0, 32, 32, [59, 96, 109]);
+    mat.rect(0, y === 0 ? 3 : 27, 32, 2, [136, 157, 139]);
+    if (x !== 1)
+      mat.rect(x === 0 ? 3 : 27, y === 0 ? 3 : 0, 2, 29, [136, 157, 139]);
+    mat.rect(11, y === 0 ? 14 : 13, 10, 2, [84, 125, 128]);
+    mat.rect(15, y === 0 ? 10 : 9, 2, 10, [84, 125, 128]);
+  }
+}
+
 drawFacilityStairs(frame(4, 0), false);
 drawFacilityStairs(frame(5, 0), true);
 drawWallFixture(frame(0, 76), true);

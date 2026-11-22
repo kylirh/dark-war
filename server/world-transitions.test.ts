@@ -215,6 +215,48 @@ describe("authoritative world transitions", () => {
   );
 });
 
+it("opens the arcade privately without freezing the shared workshop", async () => {
+  const host = await start();
+  const guest = await join("Guest");
+  const surface = worlds.get("outside/surface")!;
+  await travel(host, surface, "outside/surface:park-workshop", "DESCEND");
+  await travel(guest, surface, "outside/surface:park-workshop", "DESCEND");
+
+  const workshop = worlds.get("settlement/park-workshop")!;
+  const state = workshop.getState();
+  const cabinet = state.signs.find(
+    (sign) => sign.definitionId === "settlement.beacon-relay",
+  )!;
+  const hostPlayer = workshop.getPlayerById((await snapshot(host)).player.id)!;
+  setPositionFromGrid(hostPlayer, cabinet.x, cabinet.y + 1);
+  const index = cabinet.x + cabinet.y * state.mapWidth;
+  await vi.waitFor(() =>
+    expect(state.visibilityByPlayer.get(hostPlayer.id)?.has(index)).toBe(true),
+  );
+  send(host, {
+    type: "action",
+    seq: 2,
+    action: { type: "INTERACT", dx: 0, dy: -1 },
+  });
+
+  await vi.waitFor(async () => {
+    const hostView = await snapshot(host);
+    expect(hostView.activeSign?.activity).toBe("beacon-relay");
+  });
+  const guestView = await snapshot(guest);
+  expect(guestView.signs).toContainEqual(cabinet);
+  expect(guestView.activeSign).toBeUndefined();
+  const tick = state.sim.nowTick;
+  await vi.waitFor(() => expect(state.sim.nowTick).toBeGreaterThan(tick));
+
+  send(host, { type: "action", seq: 3, action: { type: "SIGN_CLOSE" } });
+  await vi.waitFor(async () =>
+    expect((await snapshot(host)).activeSign).toBeUndefined(),
+  );
+  guest.close();
+  host.close();
+});
+
 it("honors an authored hole destination in the authoritative host", async () => {
   const host = await start();
   const source = worlds.get("outside/surface")!;

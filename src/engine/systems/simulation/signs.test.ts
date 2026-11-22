@@ -5,6 +5,7 @@ import { CommandType, EventType, SignPlacement } from "../../types";
 import { processEventQueue } from "./events";
 import { resolveCommand } from "./commands";
 import { RNG } from "../../utils/rng";
+import { setPositionFromGrid } from "../../utils/helpers";
 
 function readAt(game: Game, x: number, y: number): void {
   const state = game.getState();
@@ -120,6 +121,50 @@ describe("environmental signs", () => {
     expect(firstSnapshot.activeSign?.id).not.toBe(
       secondSnapshot.activeSign?.id,
     );
+  });
+
+  it("opens the authored arcade only from the workshop and saves the cabinet, not the run", () => {
+    const game = new Game({ mode: "offline" });
+    game.reset(0);
+    const surface = game.getState();
+    expect(
+      surface.signs.some(
+        (sign) => signViewFor(sign)?.activity === "beacon-relay",
+      ),
+    ).toBe(false);
+    surface.pendingPortalId = "outside/surface:park-workshop";
+    game.descend();
+
+    const workshop = game.getState();
+    const cabinet = workshop.signs.find(
+      (sign) => signViewFor(sign)?.activity === "beacon-relay",
+    );
+    if (!cabinet) throw new Error("Expected Everett’s cabinet");
+    expect(
+      workshop.entities.some(
+        (entity) => entity.id === "npc:settlement/park-workshop:arcade-keeper",
+      ),
+    ).toBe(true);
+    readAt(game, cabinet.x, cabinet.y);
+    expect(game.getSignView()).toBeUndefined();
+
+    setPositionFromGrid(workshop.player, cabinet.x + 1, cabinet.y);
+    workshop.visible.add(cabinet.x + cabinet.y * workshop.mapWidth);
+    readAt(game, cabinet.x, cabinet.y);
+    expect(game.getSignView()?.activity).toBe("beacon-relay");
+
+    const restored = new Game({ mode: "offline" });
+    restored.deserialize(game.serialize());
+    expect(restored.getSignView()).toBeUndefined();
+    expect(restored.getState().signs).toContainEqual(cabinet);
+    expect(
+      restored
+        .getState()
+        .entities.filter(
+          (entity) =>
+            entity.id === "npc:settlement/park-workshop:arcade-keeper",
+        ),
+    ).toHaveLength(1);
   });
 
   it("rejects duplicate or unknown placements before they enter state", () => {

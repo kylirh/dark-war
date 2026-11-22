@@ -167,7 +167,14 @@ export function createWorkshopInterior(): AuthoredWorldPlaneData {
     stairsDown: start,
     stairsUp: start,
     worldPlane,
-    signs: [],
+    signs: [
+      {
+        id: "settlement/park-workshop:beacon-relay",
+        definitionId: "settlement.beacon-relay",
+        x: 16,
+        y: 12,
+      },
+    ],
     portals: [
       {
         id: "settlement/park-workshop:exit",

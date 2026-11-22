@@ -4,6 +4,8 @@ import {
 } from "../engine/systems/simulation/farming";
 import { CommandPrompt } from "./systems/command-prompt";
 import { DevelopmentCommands } from "./systems/development-commands";
+import { wrapDelta } from "../engine/utils/wrap";
+import { findReadableSign } from "../engine/systems/simulation/signs";
 import { FrameProfiler } from "./systems/frame-profiler";
 import { Game } from "../engine/core/game";
 import { GameLoop } from "../engine/core/game-loop";
@@ -102,6 +104,7 @@ import {
 import { CalloutComposer, PlayerCalloutKind } from "./systems/callout-composer";
 import { WorldCalloutManager } from "./systems/world-callout-manager";
 import { DialoguePanel, DialoguePanelHandlers } from "./systems/dialogue-panel";
+import { ArcadePanel } from "./systems/arcade-panel";
 import { SignReader, SignReaderHandlers } from "./systems/sign-reader";
 
 /**
@@ -312,6 +315,7 @@ class DarkWar {
   private ui: UI;
   private dialoguePanel: DialoguePanel;
   private signReader: SignReader;
+  private arcadePanel: ArcadePanel;
   private commandPrompt: CommandPrompt;
   private readonly frameProfiler = new FrameProfiler();
   private readonly dialogueHandlers: DialoguePanelHandlers = {
@@ -564,6 +568,7 @@ class DarkWar {
     this.ui = new UI();
     this.dialoguePanel = new DialoguePanel();
     this.signReader = new SignReader();
+    this.arcadePanel = new ArcadePanel();
     this.commandPrompt = new CommandPrompt(
       this.createDevelopmentCommands(),
       () => this.inputHandler?.resetKeys(),
@@ -1363,6 +1368,20 @@ class DarkWar {
       this.clearAutoMoveTargets();
     }
 
+    const sign = findReadableSign(state, state.player, tileX, tileY);
+    if (sign) {
+      const dx =
+        state.levelKind === "outside"
+          ? wrapDelta(state.player.gridX, tileX, state.mapWidth)
+          : tileX - state.player.gridX;
+      const dy =
+        state.levelKind === "outside"
+          ? wrapDelta(state.player.gridY, tileY, state.mapHeight)
+          : tileY - state.player.gridY;
+      this.handleInteract(dx, dy);
+      return;
+    }
+
     const hasItemOnTile =
       wantsPickup &&
       state.entities.some(
@@ -1762,7 +1781,8 @@ class DarkWar {
       this.game.getConversationView() !== undefined ||
       this.dialoguePanel?.isOpen() === true ||
       this.game.getSignView() !== undefined ||
-      this.signReader?.isOpen() === true
+      this.signReader?.isOpen() === true ||
+      this.arcadePanel?.isOpen() === true
     );
   }
 
@@ -1787,7 +1807,14 @@ class DarkWar {
   /** Keep the sign reader and world input ownership synchronized. */
   private syncSignReader(): void {
     const view = this.game.getSignView();
-    this.signReader.update(view, this.signReaderHandlers);
+    const arcade = view?.activity === "beacon-relay" ? view : undefined;
+    if (arcade && this.isLocalPlayerDead()) {
+      this.signReaderHandlers.onClose();
+      this.arcadePanel.update(undefined, this.signReaderHandlers.onClose);
+      return;
+    }
+    this.signReader.update(arcade ? undefined : view, this.signReaderHandlers);
+    this.arcadePanel.update(arcade, this.signReaderHandlers.onClose);
     const isOpen = view !== undefined;
 
     if (isOpen && !this.signReaderWasOpen) {
@@ -3085,6 +3112,7 @@ class DarkWar {
     this.gameMenu.dispose();
     this.dialoguePanel.dispose();
     this.signReader.dispose();
+    this.arcadePanel.dispose();
     this.commandPrompt.dispose();
     this.inputHandler.dispose();
     this.mouseTracker.destroy();

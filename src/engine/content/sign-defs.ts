@@ -7,6 +7,7 @@ export interface SignDefinition {
   readonly text: string;
   /** Semantic artwork family consumed by presentation, never gameplay. */
   readonly artKey: string;
+  readonly activity?: SignView["activity"];
 }
 
 export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
@@ -17,8 +18,14 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
   },
   "settlement.workshop-notice": {
     title: "Workshop Notice",
-    text: "Community repair shop: tools, seeds, and sensible advice inside. If a machine is making a worrying noise, bring it here before it becomes an exciting noise.",
+    text: "Community repair shop: tools, seeds, and sensible advice inside. Visit Everett’s Arcade in the southeast corner inside. Look for the gold marquee.",
     artKey: "workshop-notice",
+  },
+  "settlement.beacon-relay": {
+    title: "Everett’s Arcade",
+    text: "A salvaged cabinet hums. Its little garden is waiting for daylight.",
+    artKey: "arcade_cabinet",
+    activity: "beacon-relay",
   },
 };
 
@@ -33,6 +40,7 @@ export function signViewFor(
     title: definition.title,
     text: definition.text,
     artKey: definition.artKey,
+    ...(definition.activity ? { activity: definition.activity } : {}),
   };
 }
 
