@@ -1,5 +1,28 @@
-import { defineConfig } from "vite";
-import { resolve } from "path";
+import { defineConfig, normalizePath, type Plugin } from "vite";
+import { relative, resolve } from "path";
+
+/** Reload linked stylesheets served from publicDir using Vite's live CSS updates. */
+function publicStylesheetUpdates(): Plugin {
+  return {
+    name: "dark-war-public-stylesheet-updates",
+    apply: "serve",
+    hotUpdate({ file, timestamp, type, server }) {
+      if (this.environment.name !== "client" || type !== "update") return;
+
+      const path = normalizePath(relative(server.config.publicDir, file));
+      if (!/^assets\/css\/[^/]+\.css$/.test(path)) return;
+
+      const url = `/${path}`;
+      this.environment.hot.send({
+        type: "update",
+        updates: [
+          { type: "css-update", path: url, acceptedPath: url, timestamp },
+        ],
+      });
+      return [];
+    },
+  };
+}
 
 export default defineConfig(({ command }) => ({
   // Root index.html (this file) is the Vite dev entry point.
@@ -13,6 +36,7 @@ export default defineConfig(({ command }) => ({
   // correctly without any changes to TypeScript or CSS source.
   // In build: false — we don't want Vite copying app/ into app/.
   publicDir: command === "serve" ? "app" : false,
+  plugins: [publicStylesheetUpdates()],
 
   server: {
     port: 5174,
