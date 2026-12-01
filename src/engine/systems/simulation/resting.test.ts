@@ -112,6 +112,67 @@ describe("player resting", () => {
     expect(hasRestThreat(state, player)).toBe(false);
   });
 
+  it.each(["offline", "online"] as const)(
+    "heals beside a neutral utility bot, a friendly dog, and a won-over Snagglepuss in %s play",
+    (mode) => {
+      const game = emptyGame(mode);
+      const state = game.getState();
+      const { player } = state;
+      player.hp = player.hpMax - 1;
+      const dog = new MonsterEntity(
+        player.gridX,
+        player.gridY + 1,
+        MonsterType.WILD_DOG,
+        1,
+      );
+      dog.friendly = true;
+      dog.ownerId = player.id;
+      state.entityManager.spawn(dog);
+      state.entityManager.spawn(
+        new MonsterEntity(
+          player.gridX + 1,
+          player.gridY,
+          MonsterType.UTILITY_BOT,
+          1,
+        ),
+      );
+      const snagg = state.entityManager.spawn(
+        new MonsterEntity(
+          player.gridX - 1,
+          player.gridY,
+          MonsterType.SNAGGLEPUSS,
+          1,
+        ),
+      );
+      state.relationships.adjust(player.id, snagg.id, { affinity: 70 });
+
+      wait(game);
+      expect(player.resting).toBe(true);
+      for (let i = 0; i < REST_HEAL_INTERVAL_TICKS; i++)
+        stepSimulationTick(state);
+      expect(player.hp).toBe(player.hpMax);
+    },
+  );
+
+  it("still treats a utility bot retaliating against this player as a threat", () => {
+    const game = emptyGame();
+    const state = game.getState();
+    const { player } = state;
+    const bot = state.entityManager.spawn(
+      new MonsterEntity(
+        player.gridX + 1,
+        player.gridY,
+        MonsterType.UTILITY_BOT,
+        1,
+      ),
+    );
+    bot.alertLevel = 50;
+    bot.lastAttackerId = "different-actor";
+    expect(hasRestThreat(state, player)).toBe(false);
+    bot.lastAttackerId = player.id;
+    expect(hasRestThreat(state, player)).toBe(true);
+  });
+
   it("heals over simulated time and wakes at full health", () => {
     const game = emptyGame();
     const state = game.getState();

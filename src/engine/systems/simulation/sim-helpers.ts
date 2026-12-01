@@ -1,4 +1,8 @@
 import {
+  isSnagglepussCompanion,
+  playerHasWonOverSnagglepuss,
+} from "./snagglepuss-social";
+import {
   GameState,
   Command,
   CommandType,
@@ -57,12 +61,22 @@ export function hasRestThreat(state: GameState, player: Player): boolean {
   return state.entities.some((entity) => {
     if (
       entity.kind !== EntityKind.MONSTER ||
-      (entity as Monster).hp <= 0 ||
-      (entity as Monster).friendly ||
-      (entity.type === MonsterType.TRI_CORNE && entity.peaceful)
-    ) {
+      entity.hp <= 0 ||
+      entity.friendly ||
+      entity.peaceful
+    )
       return false;
-    }
+    if (
+      entity.type === MonsterType.UTILITY_BOT &&
+      ((entity.alertLevel ?? 0) <= 0 || entity.lastAttackerId !== player.id)
+    )
+      return false;
+    if (
+      entity.type === MonsterType.SNAGGLEPUSS &&
+      (isSnagglepussCompanion(state, entity) ||
+        playerHasWonOverSnagglepuss(state, player.id, entity.id))
+    )
+      return false;
 
     const dx = wraps
       ? wrapDelta(player.worldX, entity.worldX, worldW)
