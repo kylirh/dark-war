@@ -276,9 +276,16 @@ describe("Game serialize/deserialize round-trip", () => {
     });
 
     expect(game.serialize().alerts).toEqual([]);
-    expect(game.serializeForPlayer(state.player.id).alerts).toEqual([
-      state.pendingAlerts[0],
-    ]);
+    expect(
+      game
+        .serializeForPlayer(state.player.id)
+        .alerts.map(({ message }) => message),
+    ).toEqual(["You descend into level 1.", "A private status update."]);
+    expect(
+      game
+        .serializeForPlayer("another-player")
+        .alerts.map(({ message }) => message),
+    ).toEqual(["You descend into level 1."]);
 
     const restored = new Game({ mode: "online" });
     restored.deserialize(game.serializeForPlayer(state.player.id));

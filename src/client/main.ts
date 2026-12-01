@@ -539,7 +539,7 @@ class DarkWar {
 
     this.worldMap = new WorldMap({
       onPanToWorld: (worldX, worldY) => {
-        if (this.isLocalPlayerDead()) return;
+        if (this.isLocalPlayerDead() || this.isDialogueActive()) return;
         this.renderer.panCameraToWorld(worldX, worldY);
         this.render();
       },
@@ -1765,6 +1765,7 @@ class DarkWar {
   private render(): void {
     this.frameProfiler.frame(performance.now());
     const state = this.game.getState();
+    if (!this.isOnlineMode()) this.consumePendingAlerts(state);
     const isDead = this.isLocalPlayerDead();
 
     if (state.player.resting && !isDead) {
@@ -1812,14 +1813,7 @@ class DarkWar {
       this.renderer.getCameraTopLeft(),
       this.renderer.getViewWorldSize(),
     );
-    this.ui.updateAll(
-      state.player,
-      state.depth,
-      state.story,
-      state.sim,
-      this.currentThreatLevel,
-      state.options.godMode,
-    );
+    this.ui.updateStats(state.player);
     this.inventoryBar.update(state.player);
     this.hudLayout.update(this.renderer.getPlayerScreenRect(state));
     if (this.characterModal.isOpen()) {

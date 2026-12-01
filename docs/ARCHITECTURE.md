@@ -232,14 +232,16 @@ local profile storage across saves and reloads. Active runs reset on exit.
 ## Player-facing alerts
 
 Short transient player messages belong to the client presentation layer. The
-DOM alert overlay in `src/client/systems/alert-manager.ts` sits 16 pixels above
-the collapsed story log, passes pointer input through to the game canvas, and
+DOM alert overlay in `src/client/systems/alert-manager.ts` sits in the
+lower-left corner, passes pointer input through to the game canvas, and
 uses wall-clock durations (five seconds by default). It retains at most six
 messages in oldest-to-newest order; a new message evicts the oldest, and every
 dismissal receives a short stepped fade. Simulation systems queue ephemeral
 `pendingAlerts` with optional per-player audiences; online snapshots include
 only the local player's alerts, while deserialization and saves discard the
-queue so alerts never become durable story history.
+queue. Narrative events retain the engine's story history and announce each
+new entry through the same alert queue. The docked slash command panel shows
+only command input and output.
 
 ## Authoring boundary
 

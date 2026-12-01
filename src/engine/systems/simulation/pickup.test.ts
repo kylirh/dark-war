@@ -14,6 +14,7 @@ import { SoundEffect } from "../../content/sound-effects";
 
 function pickUp(game: Game, type: ItemType, amount?: number) {
   const state = game.getState();
+  state.pendingAlerts.length = 0;
   const player = state.player;
   const item = new ItemEntity(player.gridX, player.gridY, type, amount);
   item.worldX = player.worldX;
@@ -154,6 +155,7 @@ describe("picking up new items lands them in the inventory", () => {
     expect(state.story).toContain(
       "CTDM installed. Danger now triggers time dilation.",
     );
+    expect(state.pendingAlerts.at(-1)?.message).toBe(state.story[0]);
 
     pickUp(game, ItemType.MATTER_MANIPULATOR);
     expect(state.story).toContain(

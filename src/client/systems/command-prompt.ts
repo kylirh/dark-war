@@ -4,9 +4,10 @@ import { captureFocusOpener, restoreFocus } from "./focus-restore";
 import { matchesBinding } from "./preferences";
 
 export class CommandPrompt {
-  private readonly root = document.createElement("div");
+  private readonly root = document.createElement("section");
   private readonly input = document.createElement("input");
   private readonly output = document.createElement("pre");
+  private readonly expand = document.createElement("button");
   private readonly history: string[] = [];
   private historyIndex = 0;
   private draft = "";
@@ -17,31 +18,45 @@ export class CommandPrompt {
     private readonly commands: DevelopmentCommands,
     private readonly onClose: () => void,
   ) {
-    this.root.className = "development-command-prompt";
+    this.root.className = "command-panel";
     this.root.hidden = true;
     this.root.setAttribute("role", "dialog");
     this.root.setAttribute("aria-modal", "true");
     this.root.setAttribute("aria-label", "Development commands");
-    const title = document.createElement("h2");
-    title.textContent = "Development commands";
-    const help = document.createElement("p");
-    help.textContent =
-      "Try /help. Submit to run; Back / Cancel to close. Menu Up / Down recalls commands. Complete Command Name completes names. You can also use the buttons below.";
+
+    const controls = document.createElement("div");
+    controls.className = "command-panel-controls";
+    this.expand.type = "button";
+    this.expand.setAttribute("aria-controls", "command-panel-output");
+    this.expand.onclick = () =>
+      this.setExpanded(!this.root.classList.contains("expanded"));
+    this.setExpanded(false);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "command-panel-close";
+    close.textContent = "X";
+    close.setAttribute("aria-label", "Close command panel");
+    close.onclick = () => this.close();
+    controls.append(this.expand, close);
+
+    this.output.id = "command-panel-output";
+    this.output.tabIndex = 0;
     this.output.setAttribute("role", "log");
+    this.output.setAttribute("aria-label", "Command output");
     this.output.setAttribute("aria-live", "polite");
     this.input.setAttribute("aria-label", "Command");
     this.input.placeholder = "/help";
     this.input.autocomplete = "off";
     this.input.maxLength = 512;
     this.input.spellcheck = false;
-    const run = document.createElement("button");
-    run.textContent = "Run";
-    run.onclick = () => void this.submit();
-    const close = document.createElement("button");
-    close.textContent = "Close";
-    close.onclick = () => this.close();
-    this.root.append(title, help, this.output, this.input, run, close);
-    document.body.append(this.root);
+
+    this.root.append(controls, this.output, this.input);
+    this.root.addEventListener("transitionend", (event) => {
+      if (event.target === this.root && event.propertyName === "height") {
+        this.scrollOutputToEnd();
+      }
+    });
+    document.querySelector(".game-area")!.append(this.root);
     window.addEventListener("keydown", this.onKeyDown, true);
     this.root.addEventListener("keyup", (event) => event.stopPropagation());
     this.root.addEventListener("pointerdown", (event) =>
@@ -55,6 +70,7 @@ export class CommandPrompt {
     this.root.hidden = false;
     this.input.value = "/";
     this.historyIndex = this.history.length;
+    this.scrollOutputToEnd();
     this.input.focus();
   }
 
@@ -66,6 +82,7 @@ export class CommandPrompt {
   /** Close and release focus without replaying any typed movement keys. */
   public close(): void {
     this.root.hidden = true;
+    this.setExpanded(false);
     this.onClose();
     restoreFocus(this.opener);
   }
@@ -76,14 +93,34 @@ export class CommandPrompt {
     this.root.remove();
   }
 
+  private setExpanded(expanded: boolean): void {
+    this.root.classList.toggle("expanded", expanded);
+    this.expand.setAttribute("aria-expanded", String(expanded));
+    this.expand.setAttribute(
+      "aria-label",
+      expanded ? "Restore panel size" : "Maximize panel",
+    );
+    this.expand.textContent = expanded ? "−" : "+";
+    if (expanded) this.scrollOutputToEnd();
+  }
+
+  private scrollOutputToEnd(): void {
+    this.output.scrollTop = this.output.scrollHeight;
+  }
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (!this.isOpen()) return;
     event.stopImmediatePropagation();
-    if (event.isComposing) return;
-    if (matchesBinding(event, "gameMenu")) {
+    if (
+      event.key === "Escape" ||
+      (!event.isComposing && matchesBinding(event, "gameMenu"))
+    ) {
       event.preventDefault();
       this.close();
-    } else if (matchesBinding(event, "confirm")) {
+      return;
+    }
+    if (event.isComposing) return;
+    if (event.target === this.input && matchesBinding(event, "confirm")) {
       event.preventDefault();
       void this.submit();
     } else if (
@@ -111,15 +148,19 @@ export class CommandPrompt {
         event.preventDefault();
         this.input.value = `/${choices[0]} `;
       }
-    } else if (event.key === "Tab") {
+    }
+    if (event.key === "Tab" && !event.defaultPrevented) {
       const focusable = Array.from(
-        this.root.querySelectorAll<HTMLElement>("input, button"),
+        this.root.querySelectorAll<HTMLElement>("input, button, [tabindex]"),
       );
+      const index = focusable.indexOf(document.activeElement as HTMLElement);
       const next =
-        (focusable.indexOf(document.activeElement as HTMLElement) +
-          (event.shiftKey ? -1 : 1) +
-          focusable.length) %
-        focusable.length;
+        index === -1
+          ? event.shiftKey
+            ? focusable.length - 1
+            : 0
+          : (index + (event.shiftKey ? -1 : 1) + focusable.length) %
+            focusable.length;
       event.preventDefault();
       focusable[next].focus();
     }
@@ -137,13 +178,16 @@ export class CommandPrompt {
     this.input.value = "/";
     try {
       const result = await this.commands.execute(line);
-      this.output.textContent =
-        `${this.output.textContent}\n${line}\n${result}`.slice(-20000);
+      const previous = this.output.textContent ?? "";
+      const entry = `${line}\n${result}`;
+      this.output.textContent = (
+        previous ? `${previous}\n${entry}` : entry
+      ).slice(-20000);
     } catch (error) {
       this.output.textContent += `\nCommand failed: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       this.busy = false;
-      this.output.scrollTop = this.output.scrollHeight;
+      this.scrollOutputToEnd();
       if (this.isOpen()) this.input.focus();
     }
   }

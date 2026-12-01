@@ -27,6 +27,7 @@ function startAtDepthOne() {
   const game = new Game({ mode: "offline" });
   game.reset(1);
   const state = game.getState();
+  state.pendingAlerts.length = 0;
   return { game, state, player: state.player };
 }
 

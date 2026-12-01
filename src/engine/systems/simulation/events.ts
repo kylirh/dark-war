@@ -27,7 +27,7 @@ import { RNG } from "../../utils/rng";
 import { SoundEffect } from "../../content/sound-effects";
 import { setStateTileAtIndex } from "../../utils/state-tiles";
 import { emitPlayerAlert } from "../../utils/player-alerts";
-import { addStoryMessage } from "../../utils/story";
+import { publishStoryMessage } from "../../utils/story";
 import {
   equippedMonsterWeaponItem,
   isAdaptiveWeaponMonster,
@@ -772,7 +772,7 @@ function teleportMonsterNearby(state: GameState, monster: Monster): void {
 
 function processMessageEvent(state: GameState, event: GameEvent): void {
   const data = event.data as { type: "MESSAGE"; message: string };
-  addStoryMessage(state.story, data.message);
+  publishStoryMessage(state, data.message);
 }
 
 function processDoorOpenEvent(state: GameState, event: GameEvent): void {

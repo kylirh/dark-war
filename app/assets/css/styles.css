@@ -327,11 +327,9 @@ body.game-window-active .resize-handle {
 }
 
 .retro-traffic-lights {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
@@ -362,7 +360,7 @@ body.game-window-active .resize-handle {
 .retro-window-button::before {
   content: "";
   position: absolute;
-  inset: 5px;
+  inset: 0;
   box-shadow:
     inset 2px 2px 0 rgba(255, 255, 255, 0.28),
     inset -2px -2px 0 rgba(0, 0, 0, 0.48);
@@ -433,17 +431,14 @@ body.game-window-active .resize-handle {
     var(--chrome-stripe-dark) 2px,
     var(--chrome-stripe-dark) 5px
   );
-  box-shadow:
-    inset 0 2px 0 var(--chrome-border),
-    inset 0 -2px 0 var(--chrome-border);
 }
 
 .retro-window-title {
-  padding: 0 10px;
+  padding: 0 8px;
   background: var(--chrome-title-bg);
   color: var(--chrome-text);
   font-family: "Chicago_12", sans-serif;
-  font-size: 18px;
+  font-size: 24px;
   line-height: 1;
   text-align: center;
   white-space: nowrap;
@@ -1666,7 +1661,7 @@ body {
 .world-map {
   position: absolute;
   right: 12px;
-  bottom: 104px;
+  bottom: 12px;
   z-index: 65;
   width: min(27vw, 260px);
   min-width: 176px;
@@ -1675,11 +1670,6 @@ body {
   border: 1px solid rgba(142, 198, 177, 0.3);
   border-radius: 13px;
   pointer-events: auto;
-}
-
-.world-map.world-map-top {
-  top: 12px;
-  bottom: auto;
 }
 
 .world-map-canvas {
@@ -1700,7 +1690,7 @@ body {
 @media (max-width: 560px) {
   .world-map {
     right: 8px;
-    bottom: 108px;
+    bottom: 8px;
     width: min(47vw, 220px);
     min-width: 150px;
   }
@@ -1809,7 +1799,7 @@ body {
 
 .hp-overlay.hud-bottom {
   top: auto;
-  bottom: var(--hud-bottom-offset, 104px);
+  bottom: 8px;
 }
 
 .hp-bar-outer {
@@ -1885,24 +1875,24 @@ body {
   opacity: 1;
 }
 
-/* ============================================================
-   Story Overlay — floating CRT terminal over game canvas
-   ============================================================ */
-
-/* ── Ephemeral player alerts — 16px above the collapsed story log ── */
+/* Fading messages over the lower-left corner of the world. */
 .alert-overlay {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 112px; /* 8px story inset + 88px panel + 16px breathing room */
+  bottom: 12px;
   z-index: 55;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  max-height: calc(100% - 128px);
+  max-height: calc(100% - 24px);
   overflow: visible;
   pointer-events: none;
+}
+
+.game-area:has(.hp-overlay.hud-bottom) .alert-overlay {
+  bottom: 54px;
 }
 
 .alert-message {
@@ -1959,265 +1949,6 @@ body {
   .alert-message-dismissing {
     opacity: 0;
   }
-}
-
-/* ── Overlay: always same width, inset from scrollbars ────── */
-.story-overlay {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  max-width: 580px;
-  bottom: 8px;
-  z-index: 50;
-  pointer-events: none;
-}
-
-.story-overlay.expanded {
-  max-width: none;
-}
-
-.story-overlay.player-obscured {
-  visibility: hidden;
-}
-
-/* ── Glass panel — same width in both modes ─────────────────
-   Normal mode:  short strip at the bottom
-   Expanded mode: JS sets height to fill from 8px-top to 30px-bottom
-   ─────────────────────────────────────────────────────────── */
-.story-panel {
-  position: relative;
-  height: 88px;
-  overflow: hidden;
-  transition:
-    height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-    border-radius 0.38s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.38s ease;
-
-  /* Semi-transparent glass with backdrop blur */
-  background: rgba(17, 37, 47, 0.74);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-
-  /* Fully rounded — free-floating glass pane */
-  border-radius: 13px;
-
-  /* Glass edge */
-  border: 1px solid rgba(142, 198, 177, 0.3);
-
-  /* Depth: outer glow + inner bevel */
-  box-shadow:
-    0 4px 32px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(142, 198, 177, 0.06),
-    0 -2px 16px rgba(142, 198, 177, 0.07),
-    inset 0 1px 0 rgba(142, 198, 177, 0.18),
-    inset 0 0 40px rgba(15, 36, 46, 0.48);
-
-  /* Pass clicks through the glass in normal mode */
-  pointer-events: none;
-}
-
-/* Top glass sheen */
-.story-panel::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 40%;
-  border-radius: 13px 13px 0 0;
-  background: linear-gradient(
-    to bottom,
-    rgba(142, 198, 177, 0.07) 0%,
-    rgba(142, 198, 177, 0.02) 55%,
-    transparent 100%
-  );
-  pointer-events: none;
-  z-index: 3;
-}
-
-/* Scanlines */
-.story-panel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 3px,
-    rgba(0, 0, 0, 0.07) 3px,
-    rgba(0, 0, 0, 0.07) 4px
-  );
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* ── Expand button: top-right corner of the glass pane ────── */
-.story-expand-tab {
-  position: absolute;
-  top: 7px;
-  right: 9px;
-  width: 20px;
-  height: 20px;
-  z-index: 10;
-  pointer-events: auto;
-
-  background: rgba(15, 36, 46, 0.8);
-  border: 1px solid rgba(142, 198, 177, 0.42);
-  border-radius: 4px;
-  color: rgba(142, 198, 177, 0.78);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  transition:
-    background 0.13s,
-    color 0.13s,
-    box-shadow 0.13s;
-  box-shadow:
-    0 0 6px rgba(142, 198, 177, 0.12),
-    inset 0 1px 0 rgba(142, 198, 177, 0.15);
-}
-
-/* Remove browser focus ring for mouse interactions, but show it for keyboard */
-.story-expand-tab:focus:not(:focus-visible) {
-  outline: none;
-}
-
-.story-expand-tab:focus-visible {
-  outline: 2px solid rgba(142, 198, 177, 0.8);
-  outline-offset: 2px;
-}
-
-.story-expand-tab:hover {
-  background: rgba(32, 70, 77, 0.92);
-  color: rgba(142, 198, 177, 1);
-  box-shadow:
-    0 0 10px rgba(142, 198, 177, 0.28),
-    inset 0 1px 0 rgba(142, 198, 177, 0.2);
-}
-
-.story-tab-label {
-  font-family: monospace;
-  font-size: 15px;
-  font-weight: bold;
-  line-height: 1;
-  text-shadow: 0 0 6px rgba(142, 198, 177, 0.7);
-  pointer-events: none;
-  /* nudge the + / − to optical centre */
-  margin-top: -1px;
-}
-
-/* ── Scroll container (both modes) ───────────────────────── */
-.story-scroll {
-  height: 100%;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  padding: 8px;
-}
-
-/* Always hide scrollbar in base mode (re-shown in expanded mode below) */
-.story-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-/* ── Story messages list ──────────────────────────────────── */
-.story-messages {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  margin-top: auto; /* anchor text to bottom */
-}
-
-.story-messages li {
-  padding: 2px 0;
-  line-height: 1.45;
-  font-family: "Chicago_12", monospace;
-  font-size: 13px;
-  color: #eee6c9;
-  text-shadow: 1px 1px #0f242c;
-}
-
-/* ── Expanded mode ────────────────────────────────────────── */
-.story-overlay.expanded .story-panel {
-  /* height is set by JS to fill from 8px-top to bottom of overlay */
-  overflow: hidden;
-
-  /* Slightly more opaque than normal, still with blur */
-  background: rgba(15, 34, 45, 0.84);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-
-  /* Larger rounded corners */
-  border-radius: 16px;
-
-  border: 1px solid rgba(142, 198, 177, 0.28);
-
-  box-shadow:
-    0 8px 48px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(142, 198, 177, 0.05),
-    0 -4px 24px rgba(142, 198, 177, 0.07),
-    inset 0 1px 0 rgba(142, 198, 177, 0.22),
-    inset 0 0 70px rgba(15, 36, 46, 0.52),
-    inset 2px 0 24px rgba(142, 198, 177, 0.015),
-    inset -2px 0 24px rgba(142, 198, 177, 0.015);
-
-  /* Accept scroll & click events */
-  pointer-events: auto;
-}
-
-/* Expanded: wider sheen covers more of the taller panel */
-.story-overlay.expanded .story-panel::before {
-  border-radius: 16px 16px 0 0;
-  height: 18%;
-  background: linear-gradient(
-    to bottom,
-    rgba(142, 198, 177, 0.065) 0%,
-    rgba(142, 198, 177, 0.02) 55%,
-    transparent 100%
-  );
-}
-
-/* Expanded: scroll area — flex column, text anchored bottom */
-.story-overlay.expanded .story-scroll {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  display: flex;
-  flex-direction: column;
-  /* 36px top clears the expand button (20px) + 7px offset + 8px margin;
-     sides and bottom are 8px as requested */
-  padding: 36px 8px 8px 8px;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-/* Custom CRT green scrollbar — visible only when expanded */
-.story-overlay.expanded .story-scroll::-webkit-scrollbar {
-  display: block;
-  width: 5px;
-  background: transparent;
-}
-
-.story-overlay.expanded .story-scroll::-webkit-scrollbar-track {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
-
-.story-overlay.expanded .story-scroll::-webkit-scrollbar-thumb {
-  background: rgba(142, 198, 177, 0.52);
-  border-radius: 0;
-  border: none;
-  box-shadow: 0 0 4px rgba(142, 198, 177, 0.28);
-}
-
-.story-overlay.expanded .story-scroll::-webkit-scrollbar-button {
-  display: none;
-  height: 0;
-  width: 0;
 }
 
 /* ── Multiplayer menu styles ───────────────────────────────────────────────── */
@@ -2436,7 +2167,7 @@ body {
 
 .inventory-bar.hud-bottom {
   top: auto;
-  bottom: var(--hud-bottom-offset, 104px);
+  bottom: 8px;
 }
 
 .inv-slot {
@@ -3293,55 +3024,193 @@ body {
   }
 }
 
-/* Development commands own focus while the world remains visible. */
-.development-command-prompt {
-  position: fixed;
-  z-index: 10000;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  width: min(760px, calc(100vw - 40px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
+/* The message log's CRT glass, docked along the bottom of the game area. */
+.command-panel {
+  --command-panel-inset: 16px;
+  --command-panel-available-height: calc(100% - 2 * var(--command-panel-inset));
+  position: absolute;
+  z-index: 100;
+  inset: auto var(--command-panel-inset) var(--command-panel-inset);
+  height: min(235px, 75%, var(--command-panel-available-height));
   box-sizing: border-box;
-  padding: 20px;
-  border: 2px solid #8cd5bc;
-  border-radius: 10px;
-  color: #f0f7ef;
-  background: #203b39;
-  box-shadow: 0 8px 40px #172a3270;
-  font:
-    15px/1.5 system-ui,
-    sans-serif;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 32px 8px 8px;
+  overflow: hidden;
+  background: rgba(17, 37, 47, 0.74);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(142, 198, 177, 0.3);
+  border-radius: 13px;
+  box-shadow:
+    0 4px 32px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(142, 198, 177, 0.06),
+    0 -2px 16px rgba(142, 198, 177, 0.07),
+    inset 0 1px 0 rgba(142, 198, 177, 0.18),
+    inset 0 0 40px rgba(15, 36, 46, 0.48);
+  transition:
+    height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    border-radius 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.38s ease;
+  color: #eee6c9;
+  font: 14px/1.45 "Chicago_12", monospace;
+  text-shadow: 1px 1px #0f242c;
 }
-.development-command-prompt[hidden] {
+
+.command-panel[hidden] {
   display: none;
 }
-.development-command-prompt h2 {
-  margin: 0;
-  font-size: 20px;
+
+.command-panel.expanded {
+  height: var(--command-panel-available-height);
+  background: rgba(15, 34, 45, 0.84);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-color: rgba(142, 198, 177, 0.28);
+  border-radius: 16px;
+  box-shadow:
+    0 8px 48px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(142, 198, 177, 0.05),
+    0 -4px 24px rgba(142, 198, 177, 0.07),
+    inset 0 1px 0 rgba(142, 198, 177, 0.22),
+    inset 0 0 70px rgba(15, 36, 46, 0.52),
+    inset 2px 0 24px rgba(142, 198, 177, 0.015),
+    inset -2px 0 24px rgba(142, 198, 177, 0.015);
 }
-.development-command-prompt pre {
-  max-height: 40vh;
+
+.command-panel::before,
+.command-panel::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.command-panel::before {
+  inset: 0 0 auto;
+  height: 40%;
+  background: linear-gradient(
+    to bottom,
+    rgba(142, 198, 177, 0.07),
+    rgba(142, 198, 177, 0.02) 55%,
+    transparent
+  );
+  z-index: 3;
+}
+
+.command-panel.expanded::before {
+  height: 18%;
+}
+
+.command-panel::after {
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 3px,
+    rgba(0, 0, 0, 0.07) 3px 4px
+  );
+  z-index: 2;
+}
+
+.command-panel-controls {
+  position: absolute;
+  z-index: 4;
+  top: 7px;
+  right: 9px;
+  display: flex;
+  gap: 5px;
+}
+
+.command-panel-controls button {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  padding: 0;
+  background: rgba(15, 36, 46, 0.8);
+  border: 1px solid rgba(142, 198, 177, 0.42);
+  border-radius: 4px;
+  color: rgba(142, 198, 177, 0.78);
+  font: bold 15px/1 monospace;
+  text-shadow: 0 0 6px rgba(142, 198, 177, 0.7);
+  cursor: pointer;
+  transition:
+    background 0.13s,
+    color 0.13s,
+    box-shadow 0.13s;
+  box-shadow:
+    0 0 6px rgba(142, 198, 177, 0.12),
+    inset 0 1px 0 rgba(142, 198, 177, 0.15);
+}
+
+.command-panel-controls .command-panel-close {
+  font-size: 11px;
+}
+
+.command-panel-controls button:hover {
+  background: rgba(32, 70, 77, 0.92);
+  color: #8ec6b1;
+  box-shadow:
+    0 0 10px rgba(142, 198, 177, 0.28),
+    inset 0 1px 0 rgba(142, 198, 177, 0.2);
+}
+
+.command-panel-controls button:focus-visible {
+  outline: 2px solid rgba(142, 198, 177, 0.8);
+  outline-offset: 2px;
+}
+
+.command-panel pre,
+.command-panel input {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+}
+
+.command-panel input {
+  appearance: none;
+  outline: none;
+}
+
+.command-panel pre {
+  align-self: end;
+  max-height: 100%;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 14px/1.6 monospace;
+  overscroll-behavior: contain;
 }
-.development-command-prompt input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px;
-  margin-bottom: 10px;
-  color: #f0f7ef;
-  background: #142e30;
-  border: 1px solid #8cd5bc;
-  font: 16px monospace;
+
+.command-panel pre::-webkit-scrollbar {
+  display: none;
 }
-.development-command-prompt button {
-  padding: 6px 18px;
-  margin-right: 8px;
-  cursor: pointer;
+
+.command-panel.expanded pre::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+  background: transparent;
+}
+
+.command-panel.expanded pre::-webkit-scrollbar-thumb {
+  background: rgba(142, 198, 177, 0.52);
+  box-shadow: 0 0 4px rgba(142, 198, 177, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .command-panel,
+  .command-panel-controls button {
+    transition: none;
+  }
 }
 
 .relay-cabinet {

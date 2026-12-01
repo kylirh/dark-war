@@ -58,7 +58,7 @@ import { ExplosiveEntity } from "../entities/explosive-entity";
 import { BulletEntity } from "../entities/bullet-entity";
 import { RNG, RandomNumberGenerator } from "../utils/rng";
 import { dist, setPositionFromGrid, setTileFor } from "../utils/helpers";
-import { addStoryMessage } from "../utils/story";
+import { publishStoryMessage } from "../utils/story";
 import { computeFOV, computeFOVFrom } from "../systems/fov";
 import { isTileOccupiedByActor } from "../systems/simulation/sim-helpers";
 import { GameEntity } from "../entities/game-entity";
@@ -546,7 +546,7 @@ export class Game {
   }
 
   public addStory(message: string): void {
-    addStoryMessage(this.state.story, message);
+    publishStoryMessage(this.state, message);
   }
 
   /**

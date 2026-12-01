@@ -278,11 +278,10 @@ Release over empty space to toss the item or stack nearby, or release over Trash
 to destroy it. The hotbar shows Trash while dragging. Right-click a tossed item
 or press Pick Up (`G` by default) near it to collect it again.
 
-**Development commands:** Press `/`, type a command, and confirm (Enter by default).
-The prompt owns keyboard and mouse world actions while open; the world continues
-running. Use `/help` or `/help command` for usage. Menu Up/Down recall history;
-Complete Command Name (Tab by default) completes a unique command name.
-Invalid commands and arguments show feedback without changing game state.
+**Development commands:** Press `/` to open the panel along the bottom of the
+game. Use `/help` for commands, Enter to run, Up/Down to recall previous
+commands, and Tab to complete a unique name. Expand with **+** and dismiss
+with Escape. Gameplay messages appear briefly in the lower-left corner.
 
 - `/godmode [on|off|toggle]` — invulnerability; server-authoritative online.
 - `/fog [on|off|toggle]` — fog of war; `off` reveals the level (offline only).
