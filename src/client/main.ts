@@ -1,3 +1,6 @@
+import { InventoryDiscard } from "./systems/inventory-drag";
+import { canTalkTo } from "../engine/systems/simulation/social";
+import { ITEM_DEFS } from "../engine/content/item-defs";
 import {
   getWaterTarget,
   inCropReach,
@@ -11,7 +14,8 @@ import { Game } from "../engine/core/game";
 import { GameLoop } from "../engine/core/game-loop";
 import { isDebug, setDebug, toggleDebug } from "../engine/utils/debug";
 import { GameEntity } from "../engine/entities/game-entity";
-import { InputCallbacks, InputHandler, MOVEMENT_SPEED } from "./systems/input";
+import { InputCallbacks, InputHandler } from "./systems/input";
+import { PLAYER_BASE_SPEED } from "../engine/utils/player-stats";
 import { MouseTracker } from "./systems/mouse-tracker";
 import { Music } from "./systems/music";
 import { Physics } from "../engine/systems/physics";
@@ -56,8 +60,11 @@ import {
   CommandData,
   CommandType,
   EntityKind,
+  GameState,
+  INVENTORY_TOTAL_SLOTS,
   INVENTORY_BAR_SIZE,
   ItemType,
+  MonsterType,
   MultiplayerMode,
   PlayerAlert,
   Player,
@@ -69,13 +76,20 @@ import {
   WeaponType,
   WorldCallout,
 } from "../engine/types";
-import { getWeaponForSlot } from "../engine/utils/inventory";
+import {
+  getWeaponForSlot,
+  swapInventorySlots,
+} from "../engine/utils/inventory";
 import {
   isPlaceableItem,
   minedItemForTile,
 } from "../engine/content/block-defs";
 import { itemName } from "../engine/content/item-defs";
-import { idxFor, inBoundsFor } from "../engine/utils/helpers";
+import {
+  EIGHT_WAY_DIRECTIONS,
+  idxFor,
+  inBoundsFor,
+} from "../engine/utils/helpers";
 
 function weaponToItemType(weapon: WeaponType): ItemType | null {
   switch (weapon) {
@@ -93,7 +107,10 @@ import {
   MultiplayerConfig,
   getMultiplayerConfigFromUrl,
 } from "../engine/utils/multiplayer";
-import { findPathToClosestReachable } from "../engine/utils/pathfinding";
+import {
+  findPath,
+  findPathToClosestReachable,
+} from "../engine/utils/pathfinding";
 import { nearestWrappedImage, wrapValue } from "../engine/utils/wrap";
 import { MultiplayerClient } from "../net/multiplayer-client";
 import { NetworkAction } from "../net/protocol";
@@ -123,8 +140,12 @@ import { SignReader, SignReaderHandlers } from "./systems/sign-reader";
  * - Entity-Component pattern with continuous coordinates
  */
 
-/** The delay between clicks to count as double-click */
-const DOUBLE_CLICK_DELAY_MS = 320;
+type ClickInteraction = {
+  kind: "sign" | "npc" | "fixture" | "pickup";
+  gridX: number;
+  gridY: number;
+  id?: string;
+};
 
 /** Delay before the initial or reset camera recenter runs. */
 const INITIAL_CAMERA_CENTER_DELAY_MS = 700;
@@ -337,9 +358,8 @@ class DarkWar {
   private playerActedThisTick: boolean = false;
   private autoMovePath: [number, number][] | null = null;
   private autoMovePathIndex: number = 0;
-  private autoMoveDoorTarget: { gridX: number; gridY: number } | null = null;
+  private autoMoveInteraction: ClickInteraction | null = null;
   private autoMoveHarvestTarget: { gridX: number; gridY: number } | null = null;
-  private autoMovePickupTarget: { gridX: number; gridY: number } | null = null;
   private autoMoveHoleTarget: { gridX: number; gridY: number } | null = null;
   private autoMoveStairsTarget: {
     gridX: number;
@@ -350,10 +370,6 @@ class DarkWar {
   private lastWheelTime: number = 0; // Track last weapon cycle time
   private wheelDeltaAccumulator: number = 0; // Accumulate wheel delta
   private lastPlayerHp?: number;
-  private lastRightClickTime: number = 0;
-  private lastRightClickTile: { gridX: number; gridY: number } | null = null;
-  private pendingRightClickTimer: number | null = null;
-  private pendingRightClickTile: { gridX: number; gridY: number } | null = null;
   private multiplayerMode: MultiplayerMode;
   private multiplayerConfig: MultiplayerConfig;
   private multiplayerClient: MultiplayerClient | null = null;
@@ -394,6 +410,11 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
+    onCraft: (recipeId) => {
+      const action = { type: "CRAFT", recipeId } as const;
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.CRAFT, action);
+    },
     onClose: () => {
       this.game.clearSignView();
       if (this.isOnlineMode()) {
@@ -413,6 +434,14 @@ class DarkWar {
     // Left button starts press-drag mining while the Matter Manipulator is on.
     if (event.button !== 0 || !this.isMatterManipulatorActive()) return;
     event.preventDefault();
+    if (event.shiftKey) {
+      const world = this.mouseTracker.worldFromClientPoint(
+        event.clientX,
+        event.clientY,
+      );
+      this.handlePlaceBlock(world.x, world.y);
+      return;
+    }
     this.mmMouseDown = true;
     this.mmLastMinedIdx = null;
     this.tryMineAtCursor();
@@ -426,65 +455,12 @@ class DarkWar {
     event.preventDefault();
     if (this.isDialogueActive()) return;
 
-    const canvas = this.gameCanvas;
-    if (!canvas) {
-      return;
-    }
-
-    const state = this.game.getState();
-    // Convert the click to world coords via the live windowed camera, then to a
-    // tile. On the toroidal outside world, wrap the tile into the map.
     const world = this.mouseTracker.worldFromClientPoint(
       event.clientX,
       event.clientY,
     );
-    const tilePos = this.cursorTileFromWorld(world.x, world.y);
-    if (!tilePos) {
-      return;
-    }
-    const { tileX, tileY } = tilePos;
-
-    // With the Matter Manipulator equipped, right-click places a wall block
-    // instead of issuing a click-to-move order.
-    if (
-      !this.isOnlineMode() &&
-      state.player.hasMatterManipulator &&
-      state.player.matterManipulatorActive
-    ) {
-      this.handlePlaceBlock(world.x, world.y);
-      return;
-    }
-
-    const now = performance.now();
-    const isSameTileAsLastClick =
-      this.lastRightClickTile &&
-      this.lastRightClickTile.gridX === tileX &&
-      this.lastRightClickTile.gridY === tileY;
-    const isDoubleRightClick =
-      isSameTileAsLastClick &&
-      now - this.lastRightClickTime <= DOUBLE_CLICK_DELAY_MS;
-    this.lastRightClickTime = now;
-    this.lastRightClickTile = { gridX: tileX, gridY: tileY };
-
-    if (this.pendingRightClickTimer !== null) {
-      window.clearTimeout(this.pendingRightClickTimer);
-      this.pendingRightClickTimer = null;
-      this.pendingRightClickTile = null;
-    }
-
-    if (isDoubleRightClick) {
-      this.triggerRightClickMove(tileX, tileY, true);
-      return;
-    }
-
-    this.pendingRightClickTile = { gridX: tileX, gridY: tileY };
-    this.pendingRightClickTimer = window.setTimeout(() => {
-      const pendingTile = this.pendingRightClickTile;
-      this.pendingRightClickTimer = null;
-      this.pendingRightClickTile = null;
-      if (!pendingTile) return;
-      this.triggerRightClickMove(pendingTile.gridX, pendingTile.gridY, false);
-    }, DOUBLE_CLICK_DELAY_MS);
+    const tile = this.cursorTileFromWorld(world.x, world.y);
+    if (tile) this.triggerRightClickMove(tile.tileX, tile.tileY);
   };
   private readonly onCanvasWheel = (event: WheelEvent): void => {
     event.preventDefault();
@@ -588,18 +564,30 @@ class DarkWar {
       // players must start multiplayer from the main menu.
     });
     this.characterModal.onClose = () => this.handleCharacterModalClose();
-    this.characterModal.onWeaponChanged = () => {
+    const swap = (from: number, to: number): void =>
+      this.handleInventorySwap(from, to);
+    this.inventoryBar.onInventorySwap = swap;
+    this.characterModal.onInventorySwap = swap;
+    this.inventoryBar.onInventoryDiscard = this.handleInventoryDiscard;
+    this.characterModal.onInventoryDiscard = this.handleInventoryDiscard;
+    this.characterModal.onEquipmentChange = (slot, inventoryIndex) => {
+      const action = { type: "EQUIPMENT", slot, inventoryIndex } as const;
+      if (this.isOnlineMode()) {
+        this.dispatchOnlineAction(action);
+        return;
+      }
       const state = this.game.getState();
-      const player = state.player;
-      player.weapon = getWeaponForSlot(
-        player.inventorySlots[player.selectedBarSlot],
-      );
-    };
-    this.characterModal.onInventorySwap = (from, to) => {
-      // Online the server owns the inventory; mirror the local reorder to it so
-      // it sticks instead of being overwritten by the next snapshot.
-      if (this.isOnlineMode())
-        this.getReadyOnlineClient()?.swapInventory(from, to);
+      resolveCommand(state, {
+        id: crypto.randomUUID(),
+        tick: state.sim.nowTick,
+        actorId: state.player.id,
+        type: CommandType.EQUIPMENT,
+        data: action,
+        priority: 0,
+        source: "PLAYER",
+      });
+      this.consumePendingAlerts(state);
+      this.characterModal.renderInventory(state.player);
     };
     this.characterModal.onNewGame = () => this.handleNewGame();
     this.characterModal.onSave = () => this.handleSave();
@@ -1355,104 +1343,90 @@ class DarkWar {
     window.addEventListener("mouseup", this.onWindowMouseUp);
   }
 
-  private triggerRightClickMove(
-    tileX: number,
-    tileY: number,
-    wantsPickup: boolean,
-  ): void {
+  private triggerRightClickMove(tileX: number, tileY: number): void {
     const state = this.game.getState();
+    if (this.isLocalPlayerDead()) return;
+    this.stopAutoMove(state);
 
-    if (this.autoMovePath) {
-      this.stopAutoMove(state);
-    } else {
-      this.clearAutoMoveTargets();
+    const index = idxFor(tileX, tileY, state.mapWidth);
+    const visible = !state.options.fov || state.visible.has(index);
+    const npc =
+      visible &&
+      state.entities.find(
+        (entity) =>
+          entity.id !== state.player.id &&
+          entity.gridX === tileX &&
+          entity.gridY === tileY &&
+          canTalkTo(entity),
+      );
+    const sign =
+      (visible || state.explored.has(index)) &&
+      state.signs.find(
+        (candidate) => candidate.x === tileX && candidate.y === tileY,
+      );
+    const item =
+      visible &&
+      state.entityManager.items.find(
+        (entity) =>
+          entity.gridX === tileX &&
+          entity.gridY === tileY &&
+          (entity.type === ItemType.VENDING_MACHINE ||
+            ITEM_DEFS[entity.type]?.collectible !== false),
+      );
+    const target = { gridX: tileX, gridY: tileY };
+
+    if (npc) {
+      this.approachInteraction(state, { ...target, kind: "npc", id: npc.id });
+      return;
     }
-
-    const sign = findReadableSign(state, state.player, tileX, tileY);
     if (sign) {
-      const dx =
-        state.levelKind === "outside"
-          ? wrapDelta(state.player.gridX, tileX, state.mapWidth)
-          : tileX - state.player.gridX;
-      const dy =
-        state.levelKind === "outside"
-          ? wrapDelta(state.player.gridY, tileY, state.mapHeight)
-          : tileY - state.player.gridY;
-      this.handleInteract(dx, dy);
+      this.approachInteraction(state, { ...target, kind: "sign", id: sign.id });
       return;
     }
 
-    const hasItemOnTile =
-      wantsPickup &&
-      state.entities.some(
-        (entity) =>
-          entity.kind === EntityKind.ITEM &&
-          entity.gridX === tileX &&
-          entity.gridY === tileY,
-      );
-    const shouldPickupOnArrive = wantsPickup && hasItemOnTile;
-
     const tileType = state.tiles.getTile(tileX, tileY);
+    const isDoor =
+      tileType === TileType.DOOR_CLOSED ||
+      tileType === TileType.DOOR_OPEN ||
+      tileType === TileType.DOOR_LOCKED;
+    if (isDoor || (item && item.type === ItemType.VENDING_MACHINE)) {
+      this.approachInteraction(state, { ...target, kind: "fixture" });
+      return;
+    }
 
-    const hasCrop = Boolean(
-      state.worldPlane.plots.get(idxFor(tileX, tileY, state.mapWidth))?.crop,
-    );
+    const hasCrop = Boolean(state.worldPlane.plots.get(index)?.crop);
     if (hasCrop && inCropReach(state, state.player, tileX, tileY)) {
       this.handleHarvest(tileX, tileY);
       return;
     }
 
     const isHole = tileType === TileType.HOLE;
-    const isStairsDown = tileType === TileType.STAIRS_DOWN;
-    const isStairsUp = tileType === TileType.STAIRS_UP;
+    const stairs =
+      tileType === TileType.STAIRS_DOWN
+        ? "down"
+        : tileType === TileType.STAIRS_UP
+          ? "up"
+          : null;
+    if (state.player.gridX === tileX && state.player.gridY === tileY) {
+      if (isHole) {
+        this.executeHoleJump(tileX, tileY);
+        return;
+      }
+      if (stairs) {
+        if (stairs === "down") this.handleDescend();
+        else this.handleAscend();
+        return;
+      }
+    }
 
-    if (
-      isHole &&
-      state.player.gridX === tileX &&
-      state.player.gridY === tileY
-    ) {
-      this.executeHoleJump(tileX, tileY);
+    if (item && !isHole && !stairs && !hasCrop) {
+      this.approachInteraction(state, {
+        ...target,
+        kind: "pickup",
+        id: item.id,
+      });
       return;
     }
-
-    if (isStairsDown || isStairsUp) {
-      this.clearAutoMoveTargets();
-
-      if (state.player.gridX === tileX && state.player.gridY === tileY) {
-        if (isStairsDown) {
-          this.handleDescend();
-        } else {
-          this.handleAscend();
-        }
-        return;
-      }
-
-      this.autoMoveStairsTarget = {
-        gridX: tileX,
-        gridY: tileY,
-        direction: isStairsDown ? "down" : "up",
-      };
-    } else {
-      this.autoMoveStairsTarget = null;
-    }
-
-    const isDoor =
-      tileType === TileType.DOOR_CLOSED ||
-      tileType === TileType.DOOR_OPEN ||
-      tileType === TileType.DOOR_LOCKED;
-
-    if (isDoor) {
-      this.autoMovePickupTarget = null;
-      const dx = tileX - state.player.gridX;
-      const dy = tileY - state.player.gridY;
-
-      if (Math.abs(dx) + Math.abs(dy) === 1) {
-        this.handleInteract(dx, dy);
-        return;
-      }
-    }
-
-    // Find path to clicked tile (or closest reachable)
     const path = findPathToClosestReachable(
       state.player.gridX,
       state.player.gridY,
@@ -1463,26 +1437,83 @@ class DarkWar {
       state.entities,
       state.levelKind === "outside",
     );
+    if (!path || path.length <= 1) return;
+    this.startAutoMove(state, path);
+    if (hasCrop) this.autoMoveHarvestTarget = target;
+    if (isHole) this.autoMoveHoleTarget = target;
+    if (stairs) this.autoMoveStairsTarget = { ...target, direction: stairs };
+  }
 
-    if (path && path.length > 1) {
-      // Store path for auto-movement; index starts at 1 to skip current position
-      this.autoMovePath = path;
-      this.autoMovePathIndex = 1;
-      this.autoMoveHarvestTarget = hasCrop
-        ? { gridX: tileX, gridY: tileY }
-        : null;
-      this.autoMoveDoorTarget = isDoor ? { gridX: tileX, gridY: tileY } : null;
-      this.autoMovePickupTarget =
-        !this.autoMoveStairsTarget && shouldPickupOnArrive
-          ? { gridX: tileX, gridY: tileY }
-          : null;
-      this.autoMoveHoleTarget = isHole ? { gridX: tileX, gridY: tileY } : null;
-      // Speed up to real-time during click-to-move
-      state.sim.targetTimeScale = REAL_TIME_SCALE;
-      this.renderer.requestPlayerCameraFollow(state.player);
-    } else {
-      this.autoMoveStairsTarget = null;
+  private approachInteraction(
+    state: GameState,
+    target: ClickInteraction,
+  ): void {
+    const { player, tiles, mapWidth, mapHeight } = state;
+    const { gridX, gridY, kind, id } = target;
+    const wraps = state.levelKind === "outside";
+    const dx = wraps
+      ? wrapDelta(player.gridX, gridX, mapWidth)
+      : gridX - player.gridX;
+    const dy = wraps
+      ? wrapDelta(player.gridY, gridY, mapHeight)
+      : gridY - player.gridY;
+    const inReach =
+      kind === "fixture"
+        ? Math.abs(dx) + Math.abs(dy) === 1
+        : Math.max(Math.abs(dx), Math.abs(dy)) <= 1;
+    if (
+      kind !== "pickup" &&
+      inReach &&
+      (kind !== "sign" || findReadableSign(state, player, gridX, gridY))
+    ) {
+      this.handleInteractAt(gridX, gridY, id);
+      return;
     }
+
+    let path: [number, number][] | null = null;
+    const offsets = kind === "pickup" ? [[0, 0]] : EIGHT_WAY_DIRECTIONS;
+    for (const [ox, oy] of offsets) {
+      if (kind === "fixture" && Math.abs(ox) + Math.abs(oy) !== 1) continue;
+      const x = wraps ? wrapValue(gridX + ox, mapWidth) : gridX + ox;
+      const y = wraps ? wrapValue(gridY + oy, mapHeight) : gridY + oy;
+      if (
+        !tiles.passable(x, y) ||
+        tiles.getTile(x, y) === TileType.HOLE ||
+        state.entities.some(
+          (entity) =>
+            entity.kind === EntityKind.MONSTER &&
+            entity.gridX === x &&
+            entity.gridY === y,
+        )
+      )
+        continue;
+      const route = findPath(
+        player.gridX,
+        player.gridY,
+        x,
+        y,
+        tiles,
+        state.explored,
+        state.entities,
+        wraps,
+      );
+      if (
+        route &&
+        (!path || route.length < path.length) &&
+        (route.length > 1 || kind === "pickup")
+      )
+        path = route;
+    }
+    if (!path) return;
+    this.autoMoveInteraction = target;
+    this.startAutoMove(state, path);
+  }
+
+  private startAutoMove(state: GameState, path: [number, number][]): void {
+    this.autoMovePath = path;
+    this.autoMovePathIndex = path.length > 1 ? 1 : 0;
+    state.sim.targetTimeScale = REAL_TIME_SCALE;
+    this.renderer.requestPlayerCameraFollow(state.player);
   }
 
   /**
@@ -1808,12 +1839,17 @@ class DarkWar {
   private syncSignReader(): void {
     const view = this.game.getSignView();
     const arcade = view?.activity === "beacon-relay" ? view : undefined;
-    if (arcade && this.isLocalPlayerDead()) {
+    if (view?.activity && this.isLocalPlayerDead()) {
       this.signReaderHandlers.onClose();
       this.arcadePanel.update(undefined, this.signReaderHandlers.onClose);
+      this.signReader.update(undefined, this.signReaderHandlers);
       return;
     }
-    this.signReader.update(arcade ? undefined : view, this.signReaderHandlers);
+    this.signReader.update(
+      arcade ? undefined : view,
+      this.signReaderHandlers,
+      this.game.getState().player,
+    );
     this.arcadePanel.update(arcade, this.signReaderHandlers.onClose);
     const isOpen = view !== undefined;
 
@@ -1930,17 +1966,11 @@ class DarkWar {
     this.autoMovePath = null;
     this.autoMovePathIndex = 0;
     this.clearAutoMoveTargets();
-    if (this.pendingRightClickTimer !== null) {
-      window.clearTimeout(this.pendingRightClickTimer);
-      this.pendingRightClickTimer = null;
-    }
-    this.pendingRightClickTile = null;
   }
 
   private clearAutoMoveTargets(): void {
     this.autoMoveHarvestTarget = null;
-    this.autoMoveDoorTarget = null;
-    this.autoMovePickupTarget = null;
+    this.autoMoveInteraction = null;
     this.autoMoveHoleTarget = null;
     this.autoMoveStairsTarget = null;
   }
@@ -1980,6 +2010,23 @@ class DarkWar {
       return;
     }
 
+    const interaction = this.autoMoveInteraction;
+    if (interaction?.kind === "npc" && interaction.id) {
+      const npc = state.entityManager.getById(interaction.id);
+      if (!npc || !canTalkTo(npc)) {
+        this.stopAutoMove(state);
+        return;
+      }
+      if (npc.gridX !== interaction.gridX || npc.gridY !== interaction.gridY) {
+        this.stopAutoMove(state);
+        this.approachInteraction(state, {
+          ...interaction,
+          gridX: npc.gridX,
+          gridY: npc.gridY,
+        });
+        return;
+      }
+    }
     const player = state.player;
     const wraps = state.levelKind === "outside";
     const worldWidth = state.mapWidth * CELL_CONFIG.w;
@@ -2019,9 +2066,8 @@ class DarkWar {
         !this.autoMovePath ||
         this.autoMovePathIndex >= this.autoMovePath.length
       ) {
-        const doorTarget = this.autoMoveDoorTarget;
+        const interactionTarget = this.autoMoveInteraction;
         const harvestTarget = this.autoMoveHarvestTarget;
-        const pickupTarget = this.autoMovePickupTarget;
         const holeTarget = this.autoMoveHoleTarget;
         const stairsTarget = this.autoMoveStairsTarget;
         this.clearAutoMoveTargets();
@@ -2030,20 +2076,14 @@ class DarkWar {
         this.autoMovePath = null;
         let queuedHoleJump = false;
 
-        if (doorTarget) {
-          const doorDx = doorTarget.gridX - player.gridX;
-          const doorDy = doorTarget.gridY - player.gridY;
-          if (Math.abs(doorDx) + Math.abs(doorDy) === 1) {
-            this.handleInteract(doorDx, doorDy);
+        if (interactionTarget) {
+          if (this.isOnlineMode()) this.setOnlineMoveIntent(0, 0);
+          if (interactionTarget.kind === "pickup") {
+            this.handlePickup(interactionTarget.id);
+          } else {
+            this.approachInteraction(state, interactionTarget);
           }
-        }
-
-        if (
-          pickupTarget &&
-          pickupTarget.gridX === player.gridX &&
-          pickupTarget.gridY === player.gridY
-        ) {
-          this.handlePickup();
+          return;
         }
 
         if (
@@ -2086,7 +2126,7 @@ class DarkWar {
     }
 
     // Slow down when approaching waypoint to prevent overshooting
-    const speed = MOVEMENT_SPEED;
+    const speed = PLAYER_BASE_SPEED;
     const approachDistance = 16; // Start slowing within half a tile
     const speedMultiplier = Math.min(1, distance / approachDistance);
 
@@ -2134,6 +2174,11 @@ class DarkWar {
         player.weapon === WeaponType.SMG ||
         player.weapon === WeaponType.SHOTGUN;
       const usesLaser = player.weapon === WeaponType.LASER;
+      const emitsLaser =
+        usesLaser ||
+        (player.weapon === WeaponType.PISTOL &&
+          player.inventorySlots[player.selectedBarSlot]?.rarity ===
+            "legendary");
       const hasWeaponAmmo =
         player.weapon === WeaponType.SHOTGUN
           ? player.ammo >= 4
@@ -2150,7 +2195,7 @@ class DarkWar {
           SoundEffect.SHOTGUN_BLAST_2,
           SoundEffect.SHOTGUN_BLAST_3,
         ];
-        const predictedSound = usesLaser
+        const predictedSound = emitsLaser
           ? laserSounds[Math.floor(Math.random() * laserSounds.length)]
           : player.weapon === WeaponType.SMG
             ? Math.random() < 0.5
@@ -2230,6 +2275,64 @@ class DarkWar {
       .findIndex((s) => getWeaponForSlot(s) === weapon);
     if (barSlot >= 0) this.handleSelectInventorySlot(barSlot);
   }
+
+  private handleInventorySwap(from: number, to: number): void {
+    if (
+      from === to ||
+      !Number.isInteger(to) ||
+      to < 0 ||
+      to >= INVENTORY_TOTAL_SLOTS ||
+      this.isDialogueActive() ||
+      this.isLocalPlayerDead()
+    )
+      return;
+    const { player } = this.game.getState();
+    swapInventorySlots(player, from, to);
+    player.weapon = getWeaponForSlot(
+      player.inventorySlots[player.selectedBarSlot],
+    );
+    if (this.isOnlineMode())
+      this.getReadyOnlineClient()?.swapInventory(from, to);
+    this.inventoryBar.update(player);
+    this.characterModal.renderInventory(player);
+  }
+
+  private readonly handleInventoryDiscard: InventoryDiscard = (
+    item,
+    destination,
+  ) => {
+    if (this.isDialogueActive() || this.isLocalPlayerDead()) return;
+    if (
+      item.type === ItemType.CTDM ||
+      item.type === ItemType.MATTER_MANIPULATOR
+    ) {
+      this.ui.showAlert("Installed devices stay with your character.");
+      return;
+    }
+    const action = {
+      type: "DISCARD_ITEM",
+      inventoryIndex: item.index,
+      itemType: item.type,
+      rarity: item.rarity,
+      destination,
+    } as const;
+    if (this.isOnlineMode()) {
+      this.dispatchOnlineAction(action);
+      return;
+    }
+    const state = this.game.getState();
+    resolveCommand(state, {
+      id: crypto.randomUUID(),
+      tick: state.sim.nowTick,
+      actorId: state.player.id,
+      type: CommandType.DISCARD_ITEM,
+      data: action,
+      priority: 0,
+      source: "PLAYER",
+    });
+    this.inventoryBar.update(state.player);
+    this.characterModal.renderInventory(state.player);
+  };
 
   private handleSelectInventorySlot(slotIndex: number): void {
     if (slotIndex < 0 || slotIndex >= INVENTORY_BAR_SIZE) return;
@@ -2407,6 +2510,21 @@ class DarkWar {
     });
   }
 
+  private handleInteractAt(x: number, y: number, targetId?: string): void {
+    this.cancelAutoMove();
+    if (this.isOnlineMode()) {
+      this.dispatchOnlineAction({ type: "INTERACT_AT", x, y, targetId });
+      return;
+    }
+    this.runOfflinePlayerCommand(CommandType.INTERACT, {
+      type: "INTERACT",
+      x,
+      y,
+      targetId,
+      exact: true,
+    });
+  }
+
   private handleHarvest(tileX: number, tileY: number): void {
     if (this.isLocalPlayerDead()) return;
     const action = { type: "HARVEST", tileX, tileY } as const;
@@ -2415,7 +2533,7 @@ class DarkWar {
   }
 
   /** Pick up items at the player's location. */
-  private handlePickup(): void {
+  private handlePickup(itemId?: string): void {
     // Don't allow actions if player is dead
     if (this.isLocalPlayerDead()) {
       return;
@@ -2424,11 +2542,14 @@ class DarkWar {
     this.cancelAutoMove();
 
     if (this.isOnlineMode()) {
-      this.dispatchOnlineAction({ type: "PICKUP" });
+      this.dispatchOnlineAction({ type: "PICKUP", itemId });
       return;
     }
 
-    this.runOfflinePlayerCommand(CommandType.PICKUP, { type: "PICKUP" });
+    this.runOfflinePlayerCommand(CommandType.PICKUP, {
+      type: "PICKUP",
+      itemId,
+    });
   }
 
   /**
@@ -2697,7 +2818,7 @@ class DarkWar {
 
   /**
    * Toggle the Matter Manipulator tool on/off (F key). While active, left-click
-   * mines walls into placeable blocks and right-click places them.
+   * mines walls into placeable blocks. Shift-click places them.
    */
   private handleToggleMatterManipulator(): void {
     const state = this.game.getState();
@@ -2754,7 +2875,7 @@ class DarkWar {
   }
 
   /**
-   * Right-click with the Matter Manipulator: place whatever is selected in the
+   * Shift-click with the Matter Manipulator: place whatever is selected in the
    * inventory. Non-placeable selections are rejected with a log message.
    */
   private handlePlaceBlock(worldX: number, worldY: number): void {
@@ -2876,7 +2997,11 @@ class DarkWar {
 
     for (const entity of state.entities) {
       if (entity.kind === EntityKind.MONSTER) {
-        if (entity.hp <= 0) continue;
+        if (
+          entity.hp <= 0 ||
+          (entity.type === MonsterType.TRI_CORNE && entity.peaceful)
+        )
+          continue;
         if (
           !state.visible.has(idxFor(entity.gridX, entity.gridY, state.mapWidth))
         ) {

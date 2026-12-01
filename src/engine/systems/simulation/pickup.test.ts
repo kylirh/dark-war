@@ -1,3 +1,5 @@
+import { transferEquipment } from "../../utils/equipment";
+import { playerArmor } from "../../utils/player-stats";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Game } from "../../core/game";
 import { ItemEntity } from "../../entities/item-entity";
@@ -194,11 +196,16 @@ describe("picking up new items lands them in the inventory", () => {
     expect(state.entities.some((entity) => entity.id === itemId)).toBe(true);
   });
 
-  it("a macrometal jacket grants armor that reduces damage", () => {
+  it("a macrometal jacket reduces damage once equipped", () => {
     const game = new Game({ mode: "offline" });
     game.reset(1);
     const { player, state } = pickUp(game, ItemType.MACROMETAL_JACKET);
-    expect(player.armor).toBeGreaterThan(0);
+    expect(playerArmor(player)).toBe(0);
+    const index = player.inventorySlots.findIndex(
+      (slot) => slot.type === ItemType.MACROMETAL_JACKET,
+    );
+    expect(transferEquipment(player, "armor", index)).toBe(true);
+    expect(playerArmor(player)).toBe(3);
 
     const hpBefore = player.hp;
     pushEvent(state, {
@@ -213,11 +220,16 @@ describe("picking up new items lands them in the inventory", () => {
     expect(state.pendingAlerts).toEqual([]);
   });
 
-  it("explosion damage bypasses armor", () => {
+  it("explosion damage bypasses common armor", () => {
     const game = new Game({ mode: "offline" });
     game.reset(1);
     const { player, state } = pickUp(game, ItemType.MACROMETAL_JACKET);
-    expect(player.armor).toBeGreaterThan(0);
+    expect(playerArmor(player)).toBe(0);
+    const index = player.inventorySlots.findIndex(
+      (slot) => slot.type === ItemType.MACROMETAL_JACKET,
+    );
+    expect(transferEquipment(player, "armor", index)).toBe(true);
+    expect(playerArmor(player)).toBe(3);
 
     const hpBefore = player.hp;
     pushEvent(state, {
@@ -233,5 +245,27 @@ describe("picking up new items lands them in the inventory", () => {
 
     const taken = hpBefore - player.hp;
     expect(taken).toBe(5); // armor bypassed
+  });
+  it("reduces blast damage by 55% in the legendary macrometal suit", () => {
+    const game = new Game({ mode: "offline" });
+    game.reset(1);
+    const state = game.getState();
+    const { player } = state;
+    player.equipment = {
+      armor: { type: ItemType.MACROMETAL_JACKET, rarity: "legendary" },
+    };
+    expect(playerArmor(player)).toBe(14);
+    const hpBefore = player.hp;
+    pushEvent(state, {
+      type: EventType.DAMAGE,
+      data: {
+        type: "DAMAGE",
+        targetId: player.id,
+        amount: 10,
+        fromExplosion: true,
+      },
+    });
+    processEventQueue(state);
+    expect(hpBefore - player.hp).toBeCloseTo(4.5);
   });
 });

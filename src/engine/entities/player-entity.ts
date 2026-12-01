@@ -1,5 +1,7 @@
 import {
   EntityKind,
+  EquipmentSlot,
+  GearItem,
   INVENTORY_TOTAL_SLOTS,
   InventorySlot,
   ItemType,
@@ -78,6 +80,9 @@ export class PlayerEntity extends GameEntity {
 
   /** Flat damage reduction from armor. */
   public armor: number;
+
+  /** Gear worn in the dedicated equipment slots. */
+  public equipment: Partial<Record<EquipmentSlot, GearItem>> = {};
 
   /** Laser weapon charge (drains per shot, refilled by power cells). */
   public laserCharge: number;

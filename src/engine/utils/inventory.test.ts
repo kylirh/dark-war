@@ -44,13 +44,23 @@ describe("inventory add/remove", () => {
 
   it("does not duplicate a non-stackable item already held", () => {
     const player = makePlayer();
-    addToInventory(player, ItemType.PISTOL);
-    expect(canAddToInventory(player, ItemType.PISTOL)).toBe(false);
-    addToInventory(player, ItemType.PISTOL);
-    const pistolSlots = player.inventorySlots.filter(
-      (s) => s.type === ItemType.PISTOL,
-    );
-    expect(pistolSlots).toHaveLength(1);
+    addToInventory(player, ItemType.PICKAXE);
+    expect(canAddToInventory(player, ItemType.PICKAXE)).toBe(false);
+    addToInventory(player, ItemType.PICKAXE);
+    expect(
+      player.inventorySlots.filter((slot) => slot.type === ItemType.PICKAXE),
+    ).toHaveLength(1);
+  });
+
+  it("keeps weapon copies in separate slots with individual ranks", () => {
+    const player = makePlayer();
+    expect(addToInventory(player, ItemType.PISTOL)).toBe(true);
+    expect(canAddToInventory(player, ItemType.PISTOL)).toBe(true);
+    expect(addToInventory(player, ItemType.PISTOL, -1, "epic")).toBe(true);
+    expect(player.inventorySlots.slice(0, 2)).toEqual([
+      { type: ItemType.PISTOL, rarity: "common" },
+      { type: ItemType.PISTOL, rarity: "epic" },
+    ]);
   });
 
   it("stacks a stackable item into a single slot", () => {

@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { SerializedState, EntityKind, ItemType, Entity } from "../engine/types";
+import {
+  SerializedState,
+  EntityKind,
+  ItemType,
+  Entity,
+  MonsterType,
+} from "../engine/types";
 import {
   FixtureType,
   GroundType,
@@ -11,6 +17,7 @@ import {
   requiresKeyframe,
 } from "./state-delta";
 import { Game } from "../engine/core/game";
+import { MonsterEntity } from "../engine/entities/monster-entity";
 
 type AnyEntity = SerializedState["entities"][number];
 
@@ -769,4 +776,34 @@ describe("StateDelta field coverage", () => {
     // giving `state-delta.ts` the diff and patch logic to carry it.
     expect(missing).toEqual([]);
   });
+});
+
+it("replicates an equipped Tri-Corne Helm and a grazing animal's flight state", () => {
+  const base = baseState();
+  const nextPlayer: SerializedState["player"] = {
+    ...base.player,
+    equipment: {
+      helmet: { type: ItemType.TRI_CORNE_HAT, rarity: "legendary" },
+    },
+  };
+  const triCorne = {
+    ...new MonsterEntity(3, 4, MonsterType.TRI_CORNE, 0),
+    id: "tri-corne",
+    gridX: 3,
+    gridY: 4,
+    triCorne: { flight: { x: -1, y: 0, untilTick: 83, fromShot: true } },
+  };
+  const next = {
+    ...base,
+    player: nextPlayer,
+    players: [nextPlayer],
+    entities: [nextPlayer, ...base.entities.slice(1), triCorne],
+  };
+  const delta = computeStateDelta(base, next, 2, 1);
+  const decoded = applyStateDelta(base, JSON.parse(JSON.stringify(delta)));
+  expect(decoded.player.equipment).toEqual(nextPlayer.equipment);
+  expect(decoded.players?.[0].equipment).toEqual(nextPlayer.equipment);
+  expect(decoded.entities.find((entry) => entry.id === triCorne.id)).toEqual(
+    triCorne,
+  );
 });

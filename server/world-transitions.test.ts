@@ -13,6 +13,7 @@ import {
 import { RNG } from "../src/engine/utils/rng";
 import { setPositionFromGrid } from "../src/engine/utils/helpers";
 import { setStateTile } from "../src/engine/utils/state-tiles";
+import { addToInventory } from "../src/engine/utils/inventory";
 import { startMultiplayerServer } from "./multiplayer-server";
 
 type Server = Awaited<ReturnType<typeof startMultiplayerServer>>;
@@ -254,6 +255,118 @@ it("opens the arcade privately without freezing the shared workshop", async () =
     expect((await snapshot(host)).activeSign).toBeUndefined(),
   );
   guest.close();
+  host.close();
+});
+
+it("crafts inventory exactly once on the server after a private bench interaction", async () => {
+  const host = await start();
+  await travel(
+    host,
+    worlds.get("outside/surface")!,
+    "outside/surface:park-workshop",
+    "DESCEND",
+  );
+  const workshop = worlds.get("settlement/park-workshop")!;
+  const state = workshop.getState();
+  const player = workshop.getPlayerById((await snapshot(host)).player.id)!;
+  const bench = state.signs.find(
+    (sign) => sign.definitionId === "settlement.crafting-bench",
+  )!;
+  setPositionFromGrid(player, bench.x, bench.y + 1);
+  addToInventory(player, ItemType.ROCK);
+  player.itemCounts[ItemType.ROCK] = 4;
+  await vi.waitFor(() =>
+    expect(
+      state.visibilityByPlayer
+        .get(player.id)
+        ?.has(bench.x + bench.y * state.mapWidth),
+    ).toBe(true),
+  );
+
+  send(host, {
+    type: "action",
+    seq: 2,
+    action: { type: "CRAFT", recipeId: "stone-edging" },
+  });
+  await vi.waitFor(async () => {
+    const response = receive(host, "state_full");
+    send(host, { type: "request_keyframe" });
+    const { ackSeq, state: serialized } = await response;
+    expect(ackSeq).toBe(2);
+    expect(
+      (serialized as SerializedState).player.itemCounts[ItemType.WALL_BLOCK],
+    ).toBeUndefined();
+  });
+  expect(player.itemCounts[ItemType.ROCK]).toBe(4);
+  send(host, {
+    type: "action",
+    seq: 3,
+    action: { type: "INTERACT", dx: 0, dy: -1 },
+  });
+  await vi.waitFor(async () =>
+    expect((await snapshot(host)).activeSign?.activity).toBe("crafting"),
+  );
+
+  send(host, {
+    type: "action",
+    seq: 4,
+    action: { type: "CRAFT", recipeId: "stone-edging" },
+  });
+  await vi.waitFor(async () =>
+    expect((await snapshot(host)).player.itemCounts[ItemType.WALL_BLOCK]).toBe(
+      1,
+    ),
+  );
+  send(host, {
+    type: "action",
+    seq: 4,
+    action: { type: "CRAFT", recipeId: "stone-edging" },
+  });
+  const afterReplay = await snapshot(host);
+  expect(afterReplay.player.itemCounts[ItemType.WALL_BLOCK]).toBe(1);
+  expect(afterReplay.player.itemCounts[ItemType.ROCK]).toBe(2);
+  send(host, {
+    type: "action",
+    seq: 5,
+    action: { type: "CRAFT", recipeId: "stone-edging" },
+  });
+  await vi.waitFor(async () =>
+    expect((await snapshot(host)).player.itemCounts[ItemType.WALL_BLOCK]).toBe(
+      2,
+    ),
+  );
+  expect(player.itemCounts[ItemType.ROCK]).toBeUndefined();
+
+  addToInventory(player, ItemType.MACROMETAL_JACKET);
+  addToInventory(player, ItemType.MACROMETAL_JACKET);
+  send(host, {
+    type: "action",
+    seq: 6,
+    action: { type: "CRAFT", recipeId: "macrometal-jacket-epic" },
+  });
+  await vi.waitFor(() =>
+    expect(player.inventorySlots).toContainEqual({
+      type: ItemType.MACROMETAL_JACKET,
+      rarity: "epic",
+    }),
+  );
+  expect(
+    player.inventorySlots.filter(
+      (slot) => slot.type === ItemType.MACROMETAL_JACKET,
+    ),
+  ).toHaveLength(1);
+  const index = player.inventorySlots.findIndex(
+    (slot) => slot.type === ItemType.MACROMETAL_JACKET,
+  );
+  send(host, {
+    type: "action",
+    seq: 7,
+    action: { type: "EQUIPMENT", slot: "armor", inventoryIndex: index },
+  });
+  await vi.waitFor(async () =>
+    expect((await snapshot(host)).player.equipment?.armor?.rarity).toBe("epic"),
+  );
+  expect(player.inventorySlots[index].type).toBeNull();
   host.close();
 });
 

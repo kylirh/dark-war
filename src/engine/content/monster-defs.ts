@@ -223,6 +223,17 @@ export const MONSTER_DEFS: Record<MonsterType, MonsterDef> = {
     weight: 3,
     flags: { rangedBullets: [4, 9] },
   },
+  [MonsterType.TRI_CORNE]: {
+    behavior: "melee",
+    baseHp: 30,
+    hpPerDepth: 0,
+    baseDmg: 8,
+    dmgPerDepth: 0,
+    speed: 0.8,
+    minDepth: 0,
+    weight: 0,
+    flags: { cannotCarryItems: true },
+  },
   [MonsterType.TENTACULAR_HORROR]: {
     behavior: "melee",
     baseHp: 40,

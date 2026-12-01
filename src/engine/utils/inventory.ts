@@ -4,11 +4,17 @@ import {
   InventorySlot,
   ItemType,
   Player,
+  Rarity,
   STACKABLE_ITEMS_SET,
   WeaponType,
 } from "../types";
 import { WATERING_CAN_CAPACITY } from "../content/crop-defs";
 import { itemName } from "../content/item-defs";
+import {
+  isUpgradeableWeapon,
+  WEAPON_UPGRADE_DETAILS,
+} from "../content/weapon-upgrades";
+import { isRankedItem, rarityName } from "./equipment";
 
 /** Map an item to the WeaponType it equips (MELEE for non-weapons/melee gear). */
 export function weaponTypeForItem(itemType: ItemType | null): WeaponType {
@@ -40,6 +46,8 @@ export function canAddToInventory(player: Player, itemType: ItemType): boolean {
       (s) => s.type === itemType || s.type === null,
     );
   }
+  if (isRankedItem(itemType))
+    return player.inventorySlots.some((s) => s.type === null);
   // Non-stackable: need empty slot and not already owned
   const alreadyHave = player.inventorySlots.some((s) => s.type === itemType);
   if (alreadyHave) return false;
@@ -50,6 +58,7 @@ export function addToInventory(
   player: Player,
   itemType: ItemType,
   avoidSlotIndex: number = -1,
+  rarity: Rarity = "common",
 ): boolean {
   const firstEmptySlot = (): InventorySlot | undefined =>
     avoidSlotIndex >= 0
@@ -70,6 +79,14 @@ export function addToInventory(
     return true;
   }
 
+  if (isRankedItem(itemType)) {
+    const empty = firstEmptySlot();
+    if (!empty) return false;
+    empty.type = itemType;
+    empty.rarity = rarity;
+    return true;
+  }
+
   // Non-stackable
   const alreadyHave = player.inventorySlots.some((s) => s.type === itemType);
   if (alreadyHave) {
@@ -84,7 +101,10 @@ export function addToInventory(
 
 export function removeFromInventory(player: Player, itemType: ItemType): void {
   const slot = player.inventorySlots.find((s) => s.type === itemType);
-  if (slot) slot.type = null;
+  if (slot) {
+    slot.type = null;
+    delete slot.rarity;
+  }
 }
 
 /**
@@ -143,7 +163,12 @@ export function getWeaponForSlot(slot: InventorySlot | null): WeaponType {
   return weaponTypeForItem(slot?.type ?? null);
 }
 
-export function getSlotLabel(itemType: ItemType | null): string {
+export function getSlotLabel(
+  itemType: ItemType | null,
+  rarity?: Rarity,
+): string {
+  if (itemType && rarity && isRankedItem(itemType))
+    return `${rarityName(rarity)} ${itemName(itemType)}`;
   if (!itemType) return "";
   switch (itemType) {
     case ItemType.PISTOL:
@@ -167,8 +192,14 @@ export function getSlotLabel(itemType: ItemType | null): string {
   }
 }
 
-export function getSlotActions(itemType: ItemType | null): string[] {
+export function getSlotActions(
+  itemType: ItemType | null,
+  rarity: Rarity = "common",
+): string[] {
   if (!itemType) return [];
+  if (rarity !== "common" && isUpgradeableWeapon(itemType)) {
+    return [WEAPON_UPGRADE_DETAILS[itemType][rarity === "epic" ? 0 : 1]];
+  }
   switch (itemType) {
     case ItemType.PISTOL:
       return ["Select (click)", "Reload (R)"];
@@ -186,6 +217,9 @@ export function getSlotActions(itemType: ItemType | null): string[] {
       return ["Toggle time dilation (C)"];
     case ItemType.POWERCELL:
       return ["Recharges lasers and energy gear"];
+    case ItemType.TRI_CORNE_HAT:
+    case ItemType.MACROMETAL_JACKET:
+      return ["Equip from Character inventory or use from the hotbar"];
     default:
       return [];
   }
@@ -213,19 +247,8 @@ export function moveInventorySlot(
   if (fromIndex < 0 || fromIndex >= INVENTORY_TOTAL_SLOTS) return;
   if (toIndex < 0 || toIndex >= INVENTORY_TOTAL_SLOTS) return;
   const fromSlot = player.inventorySlots[fromIndex];
-  const toSlot = player.inventorySlots[toIndex];
-
   if (fromSlot.type === null) return;
-
-  if (toSlot.type === null) {
-    toSlot.type = fromSlot.type;
-    fromSlot.type = null;
-  } else {
-    // Swap
-    const tmp = fromSlot.type;
-    fromSlot.type = toSlot.type;
-    toSlot.type = tmp;
-  }
+  swapInventorySlots(player, fromIndex, toIndex);
 
   // If the selected bar slot was involved, keep weapon in sync
   if (fromIndex < INVENTORY_BAR_SIZE || toIndex < INVENTORY_BAR_SIZE) {

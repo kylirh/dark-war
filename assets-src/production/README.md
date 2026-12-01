@@ -62,3 +62,69 @@ Tiled metadata.
 Do not reorder cells without updating `tools/gen-spritesheet.mjs`. If a source
 is repainted in Aseprite, preserve its cell assignment until the generated
 manifest replaces coordinate coupling.
+
+## Tri-corne board
+
+`tri-corne-board.png` was generated on 2026-11-22 with OpenAI's built-in image
+generation tool. In reading order, the 2×2 board contains the real tri-corne,
+the chestnut disguise, the dapple-gray disguise, and the hat item. The atlas
+generator trims each transparent silhouette, applies a limited palette, and
+samples it onto the native pixel grid.
+
+> Stylized concept for Dark War game pixel sprites. Transparent background.
+> Four isolated separate equal grid quadrants 2x2, large blank gutters. Top
+> left: one large sturdy cheerful unicorn, facing down-right in three-quarter
+> overhead RPG perspective, muted rosy pink coat and colorful dusty blue mane.
+> Precisely THREE twisted ice-cream spiral unicorn horns, a pair swooping from
+> either side of the head like bull horns and the third projecting from the
+> end of its snout like a rhinoceros. Top right: one very ordinary dull brown
+> horse, same angle, with a visibly crooked gray old Viking-style helmet with
+> three subtly fake spiral unicorn horns attached. Bottom left: similar
+> ordinary dull gray dappled horse with crooked horned helmet. Bottom right:
+> standalone crooked grey Viking helmet with three spiral unicorn horns item
+> icon. No circles, ground shadows, labels or visible grid. Outline-free chunky
+> pixel clusters, simple clear silhouettes and limited carefully chosen palette
+> readable at 32 pixels; authentic low resolution game sprite art, crisp square
+> pixels.
+
+## Equipment board
+
+`equipment-board.png` was generated on 2026-11-22 with OpenAI's built-in image
+generation tool. The atlas samples the olive powered chest plate from this
+2×2 board for Legendary Macrometal Armor.
+
+> Original Dark War game art concept, isolated 2x2 sprites on transparent
+> background with large blank gutters, chunky outline-free pixel clusters,
+> 32px orthographic three-quarter view. Top left an original reclaimed
+> olive-green sci-fi powered chest armor with angular layered shoulders, brass
+> fasteners, turquoise accents and cream side panels. Top right its matching
+> angular helmet with an amber visor and offset turquoise ear piece, original
+> silhouette. Bottom left a ridiculous full-head rubber horse unicorn mask with
+> dusty pink muzzle, blue mane and exactly three striped curling horns, two on
+> the sides and one on the snout. Bottom right humble macrometal protective gray
+> jacket with stitched turquoise collar. Playful modern pixel art, simple clean
+> silhouettes, no text, grid or shadows.
+
+## Three-tier equipment board
+
+`equipment-tiers-board.png` was generated on 2026-11-22 with OpenAI's built-in
+image generation tool. In reading order the atlas uses the four quadrants for
+Common armor, Epic armor, Epic helm, and Legendary helm. The Common helm uses
+the crooked original tri-corne hat, sampled into a rusted palette.
+
+> Original Dark War game sprite concept board, strict 2x2 layout with wide
+> gutters and genuine transparency, no text, no shadows. Each object isolated,
+> centered inside its own quadrant. Top left: flimsy salvage body armor, thin
+> rusty reddish-brown mismatched metal plates loosely bolted onto a dark canvas
+> vest, cloth visible, clear gaps and asymmetric shoulder, front-facing. Top
+> right: refurbished substantial steel and teal body armor vest, clean
+> symmetrical broad plated shoulders and repaired brass rivets, front-facing.
+> Bottom left: refurbished steel old Viking helmet, held even and straight with
+> three straight spiral faux unicorn horns, two sides and one tall in the
+> middle, centered front-facing and symmetric. Bottom right: comical full-head
+> rubber horse unicorn mask facing three-quarter left, dusty pink head and blue
+> mane, precisely three STRAIGHT tapering spiral striped horns: one from each
+> side above the ears, and one rising forward from its snout, all visibly
+> straight along their length with painted spiral stripes. Big clean clusters,
+> limited palettes, playful outline-free chunky pixel art that reads at 32px,
+> original designs.

@@ -69,6 +69,7 @@ export enum MonsterType {
   MOPPET = "moppet",
   CYBERCOP = "cybercop",
   ZYTH = "zyth",
+  TRI_CORNE = "tri-corne",
   TENTACULAR_HORROR = "tentacular-horror",
   TERRORIST_COLLABORATOR = "terrorist-collaborator",
   DREADNAUGHT = "dreadnaught",
@@ -98,8 +99,10 @@ export enum ItemType {
   POTATO_SEED = "potato_seed",
   CORN = "corn",
   POTATO = "potato",
+  GARDEN_CHOWDER = "garden-chowder",
   PICKAXE = "pickaxe",
   MACROMETAL_JACKET = "macrometal-jacket",
+  TRI_CORNE_HAT = "tri-corne-hat",
   PANIC_BUTTON = "panic-button",
   HOLOWALL = "holowall",
   BONE = "bone",
@@ -283,7 +286,7 @@ export interface SignView {
   text: string;
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
-  activity?: "beacon-relay";
+  activity?: "beacon-relay" | "crafting";
 }
 
 export interface BaseEntity {
@@ -338,8 +341,19 @@ export interface BaseEntity {
   peaceful?: boolean;
 }
 
+export const RARITIES = ["common", "epic", "legendary"] as const;
+export type Rarity = (typeof RARITIES)[number];
+export type GearType = ItemType.MACROMETAL_JACKET | ItemType.TRI_CORNE_HAT;
+export type EquipmentSlot = "armor" | "helmet";
+
+export interface GearItem {
+  type: GearType;
+  rarity: Rarity;
+}
+
 export interface InventorySlot {
   type: ItemType | null;
+  rarity?: Rarity;
 }
 
 export const INVENTORY_BAR_SIZE = 12;
@@ -358,6 +372,7 @@ export const STACKABLE_ITEMS: ItemType[] = [
   ItemType.POTATO_SEED,
   ItemType.CORN,
   ItemType.POTATO,
+  ItemType.GARDEN_CHOWDER,
   ItemType.AMMO,
   ItemType.GRENADE,
   ItemType.LAND_MINE,
@@ -414,8 +429,9 @@ export interface Player extends BaseEntity {
   /** Counts for miscellaneous stackable items (coins, bones, rocks, ...). */
   wateringCanWater?: number;
   itemCounts: Partial<Record<ItemType, number>>;
-  /** Flat damage reduction from armor (e.g. macrometal jacket). */
+  /** Innate flat damage reduction, before worn equipment. */
   armor: number;
+  equipment?: Partial<Record<EquipmentSlot, GearItem>>;
   /** Laser weapon charge (drains per shot, refilled by power cells). */
   laserCharge: number;
   laserChargeMax: number;
@@ -434,12 +450,21 @@ export interface Player extends BaseEntity {
   weaponDepletedCalloutReadyTick?: number;
 }
 
+export interface TriCorneBehavior {
+  hostileUntilTick?: number;
+  grazeReadyTick?: number;
+  graze?: { x: number; y: number; untilTick: number };
+  flight?: { x: number; y: number; untilTick: number; fromShot?: boolean };
+}
+
 export interface Monster extends BaseEntity {
   kind: EntityKind.MONSTER;
   type: MonsterType;
   hpMax: number;
   hp: number;
   dmg: number;
+  /** Persisted grazing and escape behavior of the permanent surface herd. */
+  triCorne?: TriCorneBehavior;
   grenades: number;
   landMines: number;
   bullets: number;
@@ -486,6 +511,7 @@ export interface Monster extends BaseEntity {
 
 export interface CarriedItem {
   type: ItemType;
+  rarity?: Rarity;
   amount?: number;
   heal?: number;
 }
@@ -493,11 +519,14 @@ export interface CarriedItem {
 export interface Item extends BaseEntity {
   kind: EntityKind.ITEM;
   type: ItemType;
+  rarity?: Rarity;
   name: string;
   amount?: number;
   heal?: number;
   /** Whether this item was created from a player's death inventory. */
   deathDrop?: boolean;
+  /** Deliberately tossed by a player and collected only on request. */
+  manualPickup?: boolean;
 }
 
 export type ProjectileType = "bullet" | "laser";
@@ -641,6 +670,9 @@ export enum CommandType {
   PLACE_BLOCK = "PLACE_BLOCK",
   /** Matter Manipulator: raise or lower one semantic terrain cell. */
   HARVEST = "HARVEST",
+  CRAFT = "CRAFT",
+  EQUIPMENT = "EQUIPMENT",
+  DISCARD_ITEM = "DISCARD_ITEM",
   SHAPE_TERRAIN = "SHAPE_TERRAIN",
   /** Pick a dialogue choice (or submit free text) in the active conversation. */
   DIALOGUE_CHOICE = "DIALOGUE_CHOICE",
@@ -670,8 +702,14 @@ export type CommandData =
       targetWorldY?: number;
     }
   | { type: "WAIT" }
-  | { type: "PICKUP" }
-  | { type: "INTERACT"; x: number; y: number }
+  | { type: "PICKUP"; itemId?: string }
+  | {
+      type: "INTERACT";
+      x: number;
+      y: number;
+      targetId?: string;
+      exact?: boolean;
+    }
   | { type: "RELOAD" }
   | { type: "DESCEND" }
   | { type: "ASCEND" }
@@ -686,6 +724,15 @@ export type CommandData =
   | { type: "MINE"; tileX: number; tileY: number }
   | { type: "PLACE_BLOCK"; tileX: number; tileY: number; itemType: ItemType }
   | { type: "HARVEST"; tileX: number; tileY: number }
+  | { type: "CRAFT"; recipeId: string }
+  | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
+  | {
+      type: "DISCARD_ITEM";
+      inventoryIndex: number;
+      itemType: ItemType;
+      rarity: Rarity;
+      destination: "ground" | "trash";
+    }
   | { type: "SHAPE_TERRAIN"; tileX: number; tileY: number; delta: -1 | 1 }
   | {
       type: "DIALOGUE_CHOICE";
@@ -723,6 +770,7 @@ export type EventData =
       sourceId?: string;
       fromExplosion?: boolean;
       suppressHitSound?: boolean;
+      attack?: "melee" | "projectile";
       knockbackX?: number;
       knockbackY?: number;
       knockbackDistance?: number;
@@ -918,7 +966,7 @@ export interface GameState {
    * Transient: items that fell through a hole this tick. The Game harvests these
    * and deposits them onto the level below. Not serialized.
    */
-  itemsFellThrough?: Array<{ type: ItemType; amount?: number; heal?: number }>;
+  itemsFellThrough?: CarriedItem[];
 }
 
 // ========================================

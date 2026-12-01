@@ -1,4 +1,4 @@
-import { EntityKind, ItemType } from "../types";
+import { EntityKind, ItemType, Rarity } from "../types";
 import { GameEntity } from "./game-entity";
 import { RNG } from "../utils/rng";
 import { ITEM_DEFS, itemName } from "../content/item-defs";
@@ -22,8 +22,14 @@ export class ItemEntity extends GameEntity {
   /** Item type (pistol, ammo, medkit, etc.) */
   public type: ItemType;
 
+  /** Rarity for wearable equipment. */
+  public rarity?: Rarity;
+
   /** Whether this item came from a player's death inventory. */
   public deathDrop: boolean = false;
+
+  /** Whether magnetic pickup is disabled for this item. */
+  public manualPickup?: boolean;
 
   constructor(gridX: number, gridY: number, type: ItemType, amount?: number) {
     super(gridX, gridY);

@@ -1,3 +1,6 @@
+import { wrapDelta, wrapValue } from "../../utils/wrap";
+import { discardInventoryItem } from "./inventory-discard";
+import { triCorneOffset, triCorneRamTarget } from "./tri-corne";
 import {
   GameState,
   Command,
@@ -27,9 +30,12 @@ import {
   removeFromInventory,
   weaponTypeForItem,
 } from "../../utils/inventory";
+import { gearSlot, transferEquipment } from "../../utils/equipment";
+import { PLAYER_BASE_SPEED } from "../../utils/player-stats";
+import { firingProfile, meleeProfile } from "../../content/weapon-upgrades";
 import { MONSTER_DEFS } from "../../content/monster-defs";
 import { ITEM_DEFS, itemName } from "../../content/item-defs";
-import { findTalkTarget, resolveTalk } from "./social";
+import { canTalkTo, findTalkTarget, resolveTalk } from "./social";
 import {
   hasDialogue,
   startConversation,
@@ -55,6 +61,7 @@ import {
   useFarmItem,
 } from "./farming";
 import { emitPlayerAlert } from "../../utils/player-alerts";
+import { craftAtBench } from "./crafting";
 import { findReadableSign } from "./signs";
 import { BulletEntity } from "../../entities/bullet-entity";
 import { ExplosiveEntity } from "../../entities/explosive-entity";
@@ -80,6 +87,7 @@ import {
   GRENADE_FUSE_TICKS,
   EXPLOSIVE_OWNER_GRACE_TICKS,
   MELEE_KNOCKBACK_DISTANCE,
+  TRI_CORNE_RAM_KNOCKBACK,
   SKULKER_SHOT_VARIANCE,
   SKULKER_BULLET_SPEED,
   SKULKER_SHOOT_MAX_RANGE_PX,
@@ -96,6 +104,7 @@ import {
   findMeleeTarget,
   getClosestPlayer,
   hasRestThreat,
+  hasClearLineOfSight,
   areAllLivingPlayersResting,
   stopPlayerResting,
   isTileOccupiedByActor,
@@ -244,7 +253,13 @@ export function resolveCommand(state: GameState, cmd: Command): void {
     // transitions and multiplayer world migration clear it in `game.ts`.
     // Whether an action *should* interrupt rest is a product decision, not a
     // defect; do not change this early return into a cancel without one.
-    if (player?.resting && cmd.type !== CommandType.WAIT) return;
+    if (
+      player?.resting &&
+      cmd.type !== CommandType.WAIT &&
+      cmd.type !== CommandType.EQUIPMENT &&
+      cmd.type !== CommandType.DISCARD_ITEM
+    )
+      return;
   }
 
   let commandExecuted = true;
@@ -286,6 +301,42 @@ export function resolveCommand(state: GameState, cmd: Command): void {
     case CommandType.PLACE_BLOCK:
       resolvePlaceBlockCommand(state, cmd);
       break;
+    case CommandType.EQUIPMENT: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      if (actor?.kind === EntityKind.PLAYER && cmd.data.type === "EQUIPMENT") {
+        if (transferEquipment(actor, cmd.data.slot, cmd.data.inventoryIndex)) {
+          actor.weapon = weaponTypeForItem(activePlayerItem(actor));
+        } else {
+          alertMsg(
+            state,
+            "Use an open inventory slot or matching gear.",
+            actor.id,
+          );
+        }
+      }
+      commandExecuted = false;
+      break;
+    }
+    case CommandType.DISCARD_ITEM: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      if (
+        actor?.kind === EntityKind.PLAYER &&
+        cmd.data.type === "DISCARD_ITEM" &&
+        !(actor.fallDistance ?? 0)
+      ) {
+        discardInventoryItem(state, actor, cmd.data);
+      }
+      commandExecuted = false;
+      break;
+    }
+    case CommandType.CRAFT: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      commandExecuted =
+        actor?.kind === EntityKind.PLAYER &&
+        cmd.data.type === "CRAFT" &&
+        craftAtBench(state, actor as Player, cmd.data.recipeId);
+      break;
+    }
     case CommandType.HARVEST: {
       const actor = state.entityManager.getById(cmd.actorId);
       if (actor?.kind === EntityKind.PLAYER && cmd.data.type === "HARVEST") {
@@ -424,13 +475,18 @@ function resolveMoveCommand(state: GameState, cmd: Command): boolean {
       actor.kind === EntityKind.PLAYER &&
       blocker.kind === EntityKind.MONSTER
     ) {
-      if (!playerCanMelee(actor as Player)) return false;
+      if (
+        (blocker.type === MonsterType.TRI_CORNE && blocker.peaceful) ||
+        !playerCanMelee(actor as Player)
+      )
+        return false;
       pushEvent(state, {
         type: EventType.DAMAGE,
         data: {
           type: "DAMAGE",
           targetId: blocker.id,
           amount: 1,
+          attack: "melee",
           sourceId: actor.id,
           knockbackX: blocker.worldX - actor.worldX,
           knockbackY: blocker.worldY - actor.worldY,
@@ -453,8 +509,7 @@ function resolveMoveCommand(state: GameState, cmd: Command): boolean {
     const dist = Math.sqrt(dx * dx + dy * dy);
 
     if (dist > 0) {
-      // Movement speed: 225 pixels per second for smooth motion
-      const speed = 225;
+      const speed = PLAYER_BASE_SPEED;
       actor.velocityX = (dx / dist) * speed;
       actor.velocityY = (dy / dist) * speed;
 
@@ -491,24 +546,20 @@ function resolveMeleeCommand(state: GameState, cmd: Command): void {
     return;
   }
 
-  // Check adjacency - support both grid-based and continuous coordinates
-  let inRange = false;
-
-  if ("worldX" in attacker && "worldX" in target) {
-    // Use continuous distance check
-    const dx = attacker.worldX - target.worldX;
-    const dy = attacker.worldY - target.worldY;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    const MELEE_RANGE = CELL_CONFIG.w * 1.5; // 1.5 tiles
-    inRange = distance <= MELEE_RANGE;
-  } else {
-    // Fall back to grid-based check
-    const dx = Math.abs(attacker.gridX - target.gridX);
-    const dy = Math.abs(attacker.gridY - target.gridY);
-    inRange = dx <= 1 && dy <= 1;
+  const isRam =
+    attacker.kind === EntityKind.MONSTER &&
+    attacker.type === MonsterType.TRI_CORNE;
+  const offset = isRam
+    ? triCorneOffset(state, attacker, target)
+    : {
+        x: target.worldX - attacker.worldX,
+        y: target.worldY - attacker.worldY,
+      };
+  if (isRam) {
+    if (triCorneRamTarget(state, attacker)?.id !== target.id) return;
+  } else if (Math.hypot(offset.x, offset.y) > CELL_CONFIG.w * 1.5) {
+    return;
   }
-
-  if (!inRange) return;
 
   // Determine damage
   let damage = 1;
@@ -520,6 +571,12 @@ function resolveMeleeCommand(state: GameState, cmd: Command): void {
     // Multi-hit creatures (tentacular horror) strike several times at once.
     const multiHit = MONSTER_DEFS[monster.type]?.flags?.multiHit ?? 1;
     if (multiHit > 1) damage *= multiHit;
+    if (isRam) {
+      if (target.kind === EntityKind.PLAYER)
+        damage = Math.max(monster.dmg, target.hpMax * 0.4);
+      monster.velocityX = 0;
+      monster.velocityY = 0;
+    }
 
     if (monster.type === MonsterType.ICKY_LUMP) {
       const ickyLumpHitSounds = [
@@ -542,9 +599,12 @@ function resolveMeleeCommand(state: GameState, cmd: Command): void {
       targetId: target.id,
       amount: damage,
       sourceId: attacker.id,
-      knockbackX: target.worldX - attacker.worldX,
-      knockbackY: target.worldY - attacker.worldY,
-      knockbackDistance: MELEE_KNOCKBACK_DISTANCE,
+      attack: "melee",
+      knockbackX: offset.x,
+      knockbackY: offset.y,
+      knockbackDistance: isRam
+        ? TRI_CORNE_RAM_KNOCKBACK
+        : MELEE_KNOCKBACK_DISTANCE,
     },
   });
 }
@@ -574,39 +634,41 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
     const angle = player.facingAngle;
     const weapon = weaponOverride ?? player.weapon;
 
-    // Launch a bullet from the muzzle (in front of the player, outside its body).
-    const launchBullet = (
+    const activeSlot = player.inventorySlots[player.selectedBarSlot];
+    const meleeWeapon = activeSlot?.type ?? null;
+    const rarity =
+      weaponTypeForItem(meleeWeapon) === weapon
+        ? (activeSlot?.rarity ?? "common")
+        : "common";
+    const blade = meleeProfile(meleeWeapon, rarity);
+    const launchShot = (
       aim: number,
-      damage: number,
-      speed = 600,
-      maxDistance = 640,
+      shot: ReturnType<typeof firingProfile>,
     ): void => {
       const MUZZLE_OFFSET = 16;
       state.entityManager.spawn(
         new BulletEntity(
           player.worldX + Math.cos(aim) * MUZZLE_OFFSET,
           player.worldY + Math.sin(aim) * MUZZLE_OFFSET,
-          Math.cos(aim) * speed,
-          Math.sin(aim) * speed,
-          damage,
+          Math.cos(aim) * shot.speed,
+          Math.sin(aim) * shot.speed,
+          shot.damage,
           player.id,
-          maxDistance,
+          shot.range,
+          shot.laser ? 0.65 : 2,
+          shot.ricochets ?? 1,
+          shot.laser ? 0.03 : 0.08,
+          shot.laser ? "laser" : "bullet",
         ),
       );
     };
-
-    // Melee damage scales with the equipped blade.
-    const meleeWeapon = activePlayerItem(player);
-    const meleeDamage =
-      meleeWeapon === ItemType.VIBRA_SWORD
-        ? 7
-        : meleeWeapon === ItemType.MACRO_METAL_SWORD
-          ? 5
-          : meleeWeapon === ItemType.BUTCHER_KNIFE
-            ? 3
-            : meleeWeapon === ItemType.PICKAXE
-              ? 1
-              : 2;
+    const laserSound = (): SoundEffect =>
+      RNG.choose([
+        SoundEffect.LASER_SHOOT_1,
+        SoundEffect.LASER_SHOOT_2,
+        SoundEffect.LASER_SHOOT_3,
+        SoundEffect.LASER_SHOOT_4,
+      ]);
 
     switch (weapon) {
       case WeaponType.MELEE: {
@@ -633,7 +695,7 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             effect: RNG.choose(macroMetalSwordSounds),
           });
         }
-        const target = findMeleeTarget(state, player, angle);
+        const target = findMeleeTarget(state, player, angle, blade.reach);
         if (!target) {
           if (meleeWeapon === ItemType.PICKAXE) {
             const dx = Math.round(Math.cos(angle));
@@ -673,7 +735,8 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           data: {
             type: "DAMAGE",
             targetId: target.id,
-            amount: meleeDamage,
+            amount: blade.damage,
+            attack: "melee",
             sourceId: player.id,
             knockbackX: target.worldX - player.worldX,
             knockbackY: target.worldY - player.worldY,
@@ -696,30 +759,12 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
         }
 
         player.ammo--;
+        const shot = firingProfile(WeaponType.PISTOL, rarity);
         state.pendingSounds.push({
-          effect: SoundEffect.SHOOT,
+          effect: shot.laser ? laserSound() : SoundEffect.SHOOT,
           sourceId: player.id,
         });
-
-        const BULLET_SPEED = 600; // pixels per second
-        // Spawn at the muzzle: just in front of the player along the aim, outside
-        // the player's collision body. This keeps the bullet from appearing
-        // behind the (client-predicted) player online and from ever colliding
-        // with the shooter — even while moving.
-        const MUZZLE_OFFSET = 16; // player radius (8) + bullet radius (4) + margin
-        const spawnX = player.worldX + Math.cos(angle) * MUZZLE_OFFSET;
-        const spawnY = player.worldY + Math.sin(angle) * MUZZLE_OFFSET;
-        const bullet = new BulletEntity(
-          spawnX,
-          spawnY,
-          Math.cos(angle) * BULLET_SPEED,
-          Math.sin(angle) * BULLET_SPEED,
-          2,
-          player.id,
-          640,
-        );
-
-        state.entityManager.spawn(bullet);
+        launchShot(angle, shot);
         return;
       }
       case WeaponType.SMG: {
@@ -741,8 +786,9 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           effect: smgSounds[RNG.int(smgSounds.length)],
           sourceId: player.id,
         });
-        const spread = (RNG.int(11) - 5) * 0.012; // ±~0.06 rad
-        launchBullet(angle + spread, 2, 640, 560);
+        const shot = firingProfile(WeaponType.SMG, rarity);
+        const spread = ((RNG.int(11) - 5) / 5) * (shot.spread ?? 0);
+        launchShot(angle + spread, shot);
         return;
       }
       case WeaponType.SHOTGUN: {
@@ -759,8 +805,9 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           alertMsg(state, "*click* Out of shells!", player.id);
           return;
         }
-        const PELLETS = 6;
-        const SPREAD = 0.42; // total cone width (rad)
+        const shot = firingProfile(WeaponType.SHOTGUN, rarity);
+        const pellets = shot.pellets ?? 6;
+        const spread = shot.spread ?? 0.42;
         player.ammo -= SHELL_COST; // heavy ammo use
         const shotgunSounds = [
           SoundEffect.SHOTGUN_BLAST_1,
@@ -771,9 +818,9 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           effect: shotgunSounds[RNG.int(shotgunSounds.length)],
           sourceId: player.id,
         });
-        for (let i = 0; i < PELLETS; i++) {
-          const t = i / (PELLETS - 1) - 0.5; // -0.5 .. +0.5 across the cone
-          launchBullet(angle + t * SPREAD, 2, 560, 360);
+        for (let i = 0; i < pellets; i++) {
+          const t = i / (pellets - 1) - 0.5;
+          launchShot(angle + t * spread, shot);
         }
         return;
       }
@@ -796,34 +843,8 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           return;
         }
         player.laserCharge = Math.max(0, player.laserCharge - 5);
-        const laserSounds = [
-          SoundEffect.LASER_SHOOT_1,
-          SoundEffect.LASER_SHOOT_2,
-          SoundEffect.LASER_SHOOT_3,
-          SoundEffect.LASER_SHOOT_4,
-        ];
-        state.pendingSounds.push({
-          effect: laserSounds[RNG.int(laserSounds.length)],
-          sourceId: player.id,
-        });
-        const LASER_SPEED = 3600;
-        const LASER_RANGE = 1536;
-        const MUZZLE_OFFSET = 16;
-        state.entityManager.spawn(
-          new BulletEntity(
-            player.worldX + Math.cos(angle) * MUZZLE_OFFSET,
-            player.worldY + Math.sin(angle) * MUZZLE_OFFSET,
-            Math.cos(angle) * LASER_SPEED,
-            Math.sin(angle) * LASER_SPEED,
-            4,
-            player.id,
-            LASER_RANGE,
-            0.65,
-            2,
-            0.03,
-            "laser",
-          ),
-        );
+        state.pendingSounds.push({ effect: laserSound(), sourceId: player.id });
+        launchShot(angle, firingProfile(WeaponType.LASER, rarity));
         return;
       }
       case WeaponType.GRENADE: {
@@ -1362,6 +1383,13 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
     return;
 
   switch (active) {
+    case ItemType.TRI_CORNE_HAT:
+    case ItemType.MACROMETAL_JACKET:
+      if (transferEquipment(player, gearSlot(active), player.selectedBarSlot)) {
+        player.weapon = weaponTypeForItem(activePlayerItem(player));
+        alertMsg(state, `You equip the ${itemName(active)}.`, player.id);
+      }
+      return;
     case ItemType.MATTER_MANIPULATOR:
       if (
         state.multiplayer.mode === "online" &&
@@ -1379,6 +1407,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       useFarmItem(state, player, active, tileX, tileY);
       return;
     case ItemType.CORN:
+    case ItemType.GARDEN_CHOWDER:
     case ItemType.POTATO: {
       if (!(player.itemCounts[active] ?? 0)) return;
       if (player.hp >= player.hpMax) {
@@ -1685,6 +1714,9 @@ function resolvePickupCommand(state: GameState, cmd: Command): void {
   const actor = state.entityManager.getById(cmd.actorId);
   if (!actor || actor.kind !== EntityKind.PLAYER) return;
 
+  const itemId = cmd.data.type === "PICKUP" ? cmd.data.itemId : undefined;
+  const wraps = state.levelKind === "outside";
+
   // Find items within pickup radius (24px for continuous movement)
   const PICKUP_RADIUS = 24;
   const PICKUP_RADIUS_SQ = PICKUP_RADIUS * PICKUP_RADIUS;
@@ -1693,12 +1725,17 @@ function resolvePickupCommand(state: GameState, cmd: Command): void {
   const items = state.entityManager.items;
   for (let i = 0; i < items.length; i++) {
     const e = items[i];
-    if (ITEM_DEFS[e.type]?.collectible === false) continue;
+    if ((itemId && e.id !== itemId) || ITEM_DEFS[e.type]?.collectible === false)
+      continue;
 
     // Use continuous coordinates if available
     if ("worldX" in actor && "worldX" in e) {
-      const dx = e.worldX - actor.worldX;
-      const dy = e.worldY - actor.worldY;
+      const dx = wraps
+        ? wrapDelta(actor.worldX, e.worldX, state.mapWidth * CELL_CONFIG.w)
+        : e.worldX - actor.worldX;
+      const dy = wraps
+        ? wrapDelta(actor.worldY, e.worldY, state.mapHeight * CELL_CONFIG.h)
+        : e.worldY - actor.worldY;
       const distSq = dx * dx + dy * dy;
       if (distSq <= PICKUP_RADIUS_SQ) {
         itemsNearby.push(e as unknown as Entity);
@@ -1761,12 +1798,35 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
   const actor = state.entityManager.getById(cmd.actorId);
   if (!actor) return;
 
-  const data = cmd.data as { type: "INTERACT"; x: number; y: number };
-  const tile = state.tiles.getTile(data.x, data.y);
+  if (cmd.data.type !== "INTERACT") return;
+  const { exact, targetId } = cmd.data;
+  const wraps = state.levelKind === "outside";
+  const x = wraps ? wrapValue(cmd.data.x, state.mapWidth) : cmd.data.x;
+  const y = wraps ? wrapValue(cmd.data.y, state.mapHeight) : cmd.data.y;
+  const dx = wraps
+    ? wrapDelta(actor.gridX, x, state.mapWidth)
+    : x - actor.gridX;
+  const dy = wraps
+    ? wrapDelta(actor.gridY, y, state.mapHeight)
+    : y - actor.gridY;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 1) return;
+  const tile = state.tiles.getTile(x, y);
 
   // An explicit target takes priority over talk fallback to an adjacent actor.
-  const sign = findReadableSign(state, actor, data.x, data.y);
-  const talkTarget = findTalkTarget(state, actor, data.x, data.y);
+  const readableSign = findReadableSign(state, actor, x, y);
+  const sign = !targetId || readableSign?.id === targetId ? readableSign : null;
+  const selected = targetId ? state.entityManager.getById(targetId) : undefined;
+  const selectedAtTile =
+    selected &&
+    selected.id !== actor.id &&
+    selected.gridX === x &&
+    selected.gridY === y &&
+    canTalkTo(selected);
+  const talkTarget = exact
+    ? selectedAtTile
+      ? selected
+      : null
+    : findTalkTarget(state, actor, x, y);
   if (
     talkTarget &&
     (!sign || (talkTarget.gridX === sign.x && talkTarget.gridY === sign.y))
@@ -1789,28 +1849,29 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
     return;
   }
 
+  if (targetId || (exact && Math.abs(dx) + Math.abs(dy) !== 1)) return;
   if (tile === TileType.DOOR_CLOSED || tile === TileType.DOOR_OPEN) {
     // Toggle door open/closed
     pushEvent(state, {
       type: EventType.DOOR_OPEN,
-      data: { type: "DOOR_OPEN", x: data.x, y: data.y },
+      data: { type: "DOOR_OPEN", x, y },
     });
   } else if (tile === TileType.DOOR_LOCKED) {
     if (actor.kind === EntityKind.PLAYER && (actor as Player).keys > 0) {
       state.pendingSounds.push({
         effect: SoundEffect.DOOR_SCAN,
-        worldX: data.x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
-        worldY: data.y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
+        worldX: x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
+        worldY: y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
       });
       (actor as Player).keys--;
       state.pendingSounds.push({
         effect: SoundEffect.DOOR_UNLOCK,
-        worldX: data.x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
-        worldY: data.y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
+        worldX: x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
+        worldY: y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
       });
       pushEvent(state, {
         type: EventType.DOOR_OPEN,
-        data: { type: "DOOR_OPEN", x: data.x, y: data.y },
+        data: { type: "DOOR_OPEN", x, y },
       });
     } else {
       const doorFiddleSounds = [
@@ -1819,8 +1880,8 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
       ];
       state.pendingSounds.push({
         effect: doorFiddleSounds[RNG.int(doorFiddleSounds.length)],
-        worldX: data.x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
-        worldY: data.y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
+        worldX: x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
+        worldY: y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
       });
       alertMsg(state, "The door is locked.", actor.id);
     }
@@ -1833,9 +1894,7 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
     // monster, bullet and player on the level.
     const machine = state.entityManager.items.find(
       (e) =>
-        e.type === ItemType.VENDING_MACHINE &&
-        e.gridX === data.x &&
-        e.gridY === data.y,
+        e.type === ItemType.VENDING_MACHINE && e.gridX === x && e.gridY === y,
     );
     if (machine) buyFromVending(state, actor as Player);
   }

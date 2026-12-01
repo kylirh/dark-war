@@ -20,6 +20,15 @@ findable, unlimited CTDM time-dilation device in offline play, data-driven items
 monsters, save slots, LAN hosting/discovery in Electron, and join-by-address
 multiplayer.
 
+## Workshop crafting
+
+Inside the Park Workshop, interact with the copper bench beside the garden
+beds. The recipe list shows which supplies you have and what each batch makes.
+Turn corn and potatoes into Garden Chowder, shape loose stone into placeable
+blocks, or turn metal scraps into streetlights and power cells. The bench
+supports single-player and multiplayer. Crafted items use the regular inventory,
+save, and equipment rules.
+
 ## Everett’s Arcade
 
 Follow the workshop notice in Civic Park, enter the Park Workshop, and look for
@@ -228,7 +237,8 @@ Tab focus navigation, native button activation, and OS shortcuts remain native.
 | --------------------------- | ----------------------------------------------------------------- |
 | WASD                        | Move in eight directions                                          |
 | Mouse / left click          | Aim / use selected equipment                                      |
-| Right click                 | Walk to a tile; use stairs                                        |
+| Right click                 | Walk to and interact with the target                              |
+| Shift+left click            | Place selected material with the Matter Manipulator               |
 | Mouse wheel                 | Cycle inventory slots                                             |
 | 1–9, 0, -, =                | Select hotbar slots 1–12                                          |
 | O                           | Interact with doors, characters, or signs in the facing direction |
@@ -243,12 +253,14 @@ Tab focus navigation, native button activation, and OS shortcuts remain native.
 | F11                         | Toggle full screen                                                |
 | /                           | Open development commands                                         |
 
-**Reading signs:** Stand beside the sign, face it by moving toward it, then press
-Interact (`O` by default). The sign reader shows its title and text. Use the
-configured Back/Cancel or Confirm key, or click Close, to return. Interact also
-starts conversations with adjacent characters. There is no separate Look key.
+**World interaction:** Right-click a sign, character, door, or staircase to walk
+over and use it. Interact (`O` by default) works from beside the target. Use
+Back/Cancel, Confirm, or Close to dismiss the sign reader.
 
-**Stairs:** Right-click a staircase to auto-navigate and use it, or walk onto it.
+**Inventory:** Drag between slots in the inventory or hotbar to rearrange items.
+Release over empty space to toss the item or stack nearby, or release over Trash
+to destroy it. The hotbar shows Trash while dragging. Right-click a tossed item
+or press Pick Up (`G` by default) near it to collect it again.
 
 **Development commands:** Press `/`, type a command, and confirm (Enter by default).
 The prompt owns keyboard and mouse world actions while open; the world continues

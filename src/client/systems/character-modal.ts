@@ -1,19 +1,40 @@
+import {
+  createInventoryTrash,
+  DraggedItem,
+  InventoryDiscard,
+  InventoryDrag,
+} from "./inventory-drag";
 import { slotBindingLabel } from "./preferences";
 import { captureFocusOpener, restoreFocus } from "./focus-restore";
 import {
+  EquipmentSlot,
   INVENTORY_BAR_SIZE,
   INVENTORY_TOTAL_SLOTS,
   ItemType,
   Player,
 } from "../../engine/types";
-import { SPRITE_COORDS, SPRITE_SIZE } from "../../engine/config/sprites";
+import {
+  SPRITE_COORDS,
+  SPRITE_SIZE,
+  itemSpriteKey,
+  wornEquipmentLayers,
+} from "../../engine/config/sprites";
 import {
   getSlotActions,
   getSlotDisplayCount,
   getSlotLabel,
-  swapInventorySlots,
 } from "../../engine/utils/inventory";
-import { getWeaponForSlot } from "../../engine/utils/inventory";
+import {
+  gearIn,
+  gearSlot,
+  isRankedItem,
+  rarityName,
+} from "../../engine/utils/equipment";
+import {
+  playerArmor,
+  playerBlastProtection,
+  playerSpeed,
+} from "../../engine/utils/player-stats";
 import {
   DEFAULT_KEY_BINDINGS,
   KEY_BINDING_DEFINITIONS,
@@ -58,6 +79,12 @@ export class CharacterModal {
   private tabButtons: Map<ModalTab, HTMLElement> = new Map();
   private tabPanels: Map<ModalTab, HTMLElement> = new Map();
   private invSlotEls: HTMLElement[] = [];
+  private readonly inventoryStats = document.createElement("p");
+  private readonly portrait = document.createElement("canvas");
+  private readonly equipmentButtons = new Map<
+    EquipmentSlot,
+    HTMLButtonElement
+  >();
   private spriteSheet: HTMLImageElement | null = null;
   private _player: Player | null = null;
   private _isOpen = false;
@@ -72,9 +99,9 @@ export class CharacterModal {
   private readonly onDragEnd = () => this.stopDrag();
 
   // Inventory drag/grab
-  private _grabbedIndex: number | null = null;
-  private _grabbedItemType: ItemType | null = null;
-  private _cursorGhost: HTMLElement | null = null;
+  private readonly inventoryDrag = new InventoryDrag((item, target) =>
+    this.finishInventoryDrag(item, target),
+  );
 
   private tooltipEl: HTMLElement;
 
@@ -102,7 +129,10 @@ export class CharacterModal {
   private _musicLabel: HTMLElement | null = null;
 
   public onClose: (() => void) | null = null;
-  public onWeaponChanged: ((slot: number) => void) | null = null;
+  public onEquipmentChange:
+    | ((slot: EquipmentSlot, inventoryIndex: number | null) => void)
+    | null = null;
+  public onInventoryDiscard: InventoryDiscard | null = null;
   public onInventorySwap: ((from: number, to: number) => void) | null = null;
   public onNewGame: (() => void) | null = null;
   public onSave: (() => void) | null = null;
@@ -143,8 +173,6 @@ export class CharacterModal {
     document.body.appendChild(this.window);
 
     document.addEventListener("keydown", this.onKeyDown);
-    document.addEventListener("mousemove", this.onMouseMove);
-    document.addEventListener("mouseup", this.onMouseUp);
 
     this.loadSpriteSheet();
   }
@@ -270,7 +298,45 @@ export class CharacterModal {
       grid.appendChild(slot);
     }
 
-    panel.appendChild(grid);
+    const gearPanel = document.createElement("div");
+    gearPanel.className = "char-equipment";
+    this.portrait.width = 54;
+    this.portrait.height = 56;
+    this.portrait.className = "char-player-portrait";
+    this.portrait.setAttribute("role", "img");
+    this.portrait.setAttribute("aria-label", "Character preview");
+
+    const slots = document.createElement("div");
+    slots.className = "char-equipment-slots";
+    for (const type of ["helmet", "armor"] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "char-equipment-slot";
+      button.dataset.equipmentSlot = type;
+      const icon = document.createElement("canvas");
+      icon.width = icon.height = SPRITE_SIZE;
+      icon.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      button.append(icon, label);
+      button.addEventListener("click", () => {
+        if (this._player?.equipment?.[type])
+          this.onEquipmentChange?.(type, null);
+      });
+      this.equipmentButtons.set(type, button);
+      slots.append(button);
+    }
+    this.inventoryStats.className = "char-inv-stats";
+    const details = document.createElement("div");
+    const hint = document.createElement("p");
+    hint.className = "char-equipment-hint";
+    hint.textContent =
+      "Drag gear to a slot or double-click it. Click worn gear to stow it.";
+    details.append(this.inventoryStats, hint);
+    gearPanel.append(this.portrait, slots, details);
+    const footer = document.createElement("div");
+    footer.className = "char-inventory-footer";
+    footer.append(createInventoryTrash("Trash"));
+    panel.append(gearPanel, grid, footer);
     return panel;
   }
 
@@ -278,6 +344,7 @@ export class CharacterModal {
     const slot = document.createElement("div");
     slot.className = "char-inv-slot";
     if (index < INVENTORY_BAR_SIZE) slot.classList.add("bar-slot");
+    slot.dataset.inventoryIndex = String(index);
     slot.dataset.index = String(index);
 
     const keyLabel = document.createElement("span");
@@ -305,13 +372,33 @@ export class CharacterModal {
     slot.appendChild(bar);
 
     slot.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      this.handleSlotMouseDown(index, e);
+      const item = this._player?.inventorySlots[index];
+      if (item?.type)
+        this.inventoryDrag.begin(
+          e,
+          {
+            index,
+            type: item.type,
+            rarity: item.rarity ?? "common",
+          },
+          icon,
+        );
     });
     slot.addEventListener("mouseenter", (e) =>
       this.showSlotTooltip(slot, index, e),
     );
     slot.addEventListener("mouseleave", () => this.hideSlotTooltip());
+    const equip = (): void => {
+      const gear = gearIn(this._player?.inventorySlots[index]);
+      if (gear) this.onEquipmentChange?.(gearSlot(gear.type), index);
+    };
+    slot.addEventListener("dblclick", equip);
+    slot.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
+        event.preventDefault();
+        equip();
+      }
+    });
 
     return slot;
   }
@@ -1137,8 +1224,8 @@ export class CharacterModal {
     // Escape navigation
     if (matchesBinding(e, "gameMenu", this.preferences)) {
       e.preventDefault();
-      if (this._grabbedItemType !== null) {
-        this.cancelGrab();
+      if (this.inventoryDrag.active) {
+        this.inventoryDrag.cancel();
         return;
       }
       if (
@@ -1195,64 +1282,31 @@ export class CharacterModal {
     }
   };
 
-  private onMouseMove = (e: MouseEvent): void => {
-    if (this._cursorGhost) {
-      this._cursorGhost.style.left = `${e.clientX + 12}px`;
-      this._cursorGhost.style.top = `${e.clientY + 12}px`;
+  private finishInventoryDrag(item: DraggedItem, target: Element | null): void {
+    const current = this._player?.inventorySlots[item.index];
+    if (
+      current?.type !== item.type ||
+      (current.rarity ?? "common") !== item.rarity
+    )
+      return;
+    const equipmentSlot = target?.closest<HTMLElement>("[data-equipment-slot]")
+      ?.dataset.equipmentSlot;
+    if (equipmentSlot === "armor" || equipmentSlot === "helmet") {
+      this.onEquipmentChange?.(equipmentSlot, item.index);
+      return;
     }
-  };
-
-  private onMouseUp = (e: MouseEvent): void => {
-    if (this._grabbedIndex === null) return;
-    const target = document.elementFromPoint(e.clientX, e.clientY);
-    const targetSlotEl = target?.closest("[data-index]") as HTMLElement | null;
-    if (targetSlotEl && this._player) {
-      const toIndex = parseInt(targetSlotEl.dataset.index ?? "-1", 10);
-      if (
-        toIndex >= 0 &&
-        toIndex < INVENTORY_TOTAL_SLOTS &&
-        toIndex !== this._grabbedIndex
-      ) {
-        const fromIndex = this._grabbedIndex;
-        swapInventorySlots(this._player, fromIndex, toIndex);
-        const selSlot = this._player.selectedBarSlot;
-        this._player.weapon = getWeaponForSlot(
-          this._player.inventorySlots[selSlot],
-        );
-        this.onWeaponChanged?.(selSlot);
-        this.onInventorySwap?.(fromIndex, toIndex);
-        this.renderInventory(this._player);
-      }
-    }
-    this.cancelGrab();
-  };
-
-  // ── Inventory interaction ────────────────────────────────────────────────────
-
-  private handleSlotMouseDown(index: number, e: MouseEvent): void {
-    if (!this._player) return;
-    const slot = this._player.inventorySlots[index];
-    if (!slot?.type) return;
-    this._grabbedIndex = index;
-    this._grabbedItemType = slot.type;
-    this._cursorGhost = document.createElement("div");
-    this._cursorGhost.className = "inv-cursor-ghost";
-    const canvas = document.createElement("canvas");
-    canvas.width = 32;
-    canvas.height = 32;
-    this.drawSpriteOnCanvas(canvas, slot.type, this._player);
-    this._cursorGhost.appendChild(canvas);
-    this._cursorGhost.style.left = `${e.clientX + 12}px`;
-    this._cursorGhost.style.top = `${e.clientY + 12}px`;
-    document.body.appendChild(this._cursorGhost);
-  }
-
-  private cancelGrab(): void {
-    this._grabbedIndex = null;
-    this._grabbedItemType = null;
-    if (this._cursorGhost) {
-      this._cursorGhost.remove();
-      this._cursorGhost = null;
+    const slot = target?.closest<HTMLElement>("[data-inventory-index]");
+    if (slot) {
+      this.onInventorySwap?.(item.index, Number(slot.dataset.inventoryIndex));
+    } else if (target?.closest("[data-inventory-trash]")) {
+      this.onInventoryDiscard?.(item, "trash");
+    } else if (
+      !target ||
+      !this.window.contains(target) ||
+      (this.tabPanels.get("inventory")?.contains(target) &&
+        !target.closest("button"))
+    ) {
+      this.onInventoryDiscard?.(item, "ground");
     }
   }
 
@@ -1264,8 +1318,11 @@ export class CharacterModal {
     if (!this._player) return;
     const slot = this._player.inventorySlots[index];
     if (!slot?.type) return;
-    const label = getSlotLabel(slot.type);
-    const actions = getSlotActions(slot.type);
+    const rarity = isRankedItem(slot.type)
+      ? (slot.rarity ?? "common")
+      : undefined;
+    const label = getSlotLabel(slot.type, rarity);
+    const actions = getSlotActions(slot.type, rarity);
     const count = getSlotDisplayCount(this._player, index);
     this.tooltipEl.innerHTML = renderInventoryTooltipHtml(
       label,
@@ -1436,7 +1493,7 @@ export class CharacterModal {
 
   public close(): void {
     if (!this._isOpen) return;
-    this.cancelGrab();
+    this.inventoryDrag.cancel();
     this.hideSlotTooltip();
     this.listeningForKey = null;
     this.stopDrag();
@@ -1460,8 +1517,54 @@ export class CharacterModal {
   public renderInventory(player: Player): void {
     this._player = player;
     if (!this._isOpen) return;
+    const speed = Math.round(playerSpeed(player));
+    const blast = Math.round(playerBlastProtection(player) * 100);
+    setStatusText(
+      this.inventoryStats,
+      `Speed ${speed} px/s · Armor ${playerArmor(player)}${blast ? ` · Blast protection ${blast}%` : ""}`,
+    );
+    this.renderEquipment(player);
     for (let i = 0; i < INVENTORY_TOTAL_SLOTS; i++)
       this.renderInvSlot(player, i);
+  }
+
+  private renderEquipment(player: Player): void {
+    for (const [type, button] of this.equipmentButtons) {
+      const gear = player.equipment?.[type];
+      const label = button.querySelector("span")!;
+      const icon = button.querySelector("canvas")!;
+      const slotName = type === "armor" ? "Armor" : "Helmet";
+      const name = gear
+        ? `${rarityName(gear.rarity)} ${getSlotLabel(gear.type)}`
+        : "Empty";
+      setStatusText(label, `${slotName} · ${name}`);
+      button.setAttribute(
+        "aria-label",
+        gear ? `Stow ${name}` : `${slotName} slot empty`,
+      );
+      button.dataset.rarity = gear?.rarity ?? "";
+      button.setAttribute("aria-disabled", String(!gear));
+      icon.getContext("2d")?.clearRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+      if (gear)
+        this.drawSpriteOnCanvas(icon, itemSpriteKey(gear.type, gear.rarity));
+    }
+
+    const ctx = this.portrait.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, this.portrait.width, this.portrait.height);
+    const center = this.portrait.width / 2;
+    const baseline = 49;
+    this.drawAtlasSprite(ctx, "player", center - 16, baseline - 40, 32, 40);
+    for (const layer of wornEquipmentLayers(player)) {
+      this.drawAtlasSprite(
+        ctx,
+        layer.key,
+        center - layer.width / 2,
+        baseline - layer.bottom - layer.height,
+        layer.width,
+        layer.height,
+      );
+    }
   }
 
   private renderInvSlot(player: Player, index: number): void {
@@ -1476,7 +1579,24 @@ export class CharacterModal {
     const ctx = icon.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, 32, 32);
-    if (slot?.type) this.drawSpriteOnCanvas(icon, slot.type, player);
+    const gear = gearIn(slot);
+    slotEl.dataset.rarity = isRankedItem(slot?.type ?? null)
+      ? (slot.rarity ?? "common")
+      : "";
+    if (gear) {
+      slotEl.tabIndex = 0;
+      slotEl.setAttribute("role", "button");
+      slotEl.setAttribute(
+        "aria-label",
+        `Equip ${rarityName(gear.rarity)} ${getSlotLabel(gear.type)}`,
+      );
+    } else {
+      slotEl.removeAttribute("tabindex");
+      slotEl.removeAttribute("role");
+      slotEl.removeAttribute("aria-label");
+    }
+    if (slot?.type)
+      this.drawSpriteOnCanvas(icon, itemSpriteKey(slot.type, slot.rarity));
     const countEl = slotEl.querySelector(".char-inv-count") as HTMLElement;
     const count = slot?.type ? getSlotDisplayCount(player, index) : null;
     if (count !== null && count !== undefined) {
@@ -1502,15 +1622,21 @@ export class CharacterModal {
     }
   }
 
-  private drawSpriteOnCanvas(
-    canvas: HTMLCanvasElement,
-    itemType: ItemType,
-    _player: Player,
+  private drawSpriteOnCanvas(canvas: HTMLCanvasElement, key: string): void {
+    const ctx = canvas.getContext("2d");
+    if (ctx) this.drawAtlasSprite(ctx, key, 0, 0, canvas.width, canvas.height);
+  }
+
+  private drawAtlasSprite(
+    ctx: CanvasRenderingContext2D,
+    key: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
   ): void {
     if (!this.spriteSheet) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const coords = SPRITE_COORDS[itemType];
+    const coords = SPRITE_COORDS[key];
     if (!coords) return;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -1520,10 +1646,10 @@ export class CharacterModal {
       coords.y * SPRITE_SIZE,
       SPRITE_SIZE,
       SPRITE_SIZE,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
+      Math.round(x),
+      Math.round(y),
+      width,
+      height,
     );
     ctx.restore();
   }
@@ -1532,11 +1658,9 @@ export class CharacterModal {
     this.stopBrowse();
     this.stopDrag();
     document.removeEventListener("keydown", this.onKeyDown);
-    document.removeEventListener("mousemove", this.onMouseMove);
-    document.removeEventListener("mouseup", this.onMouseUp);
     this.window.remove();
     this.scrim.remove();
     this.tooltipEl.remove();
-    if (this._cursorGhost) this._cursorGhost.remove();
+    this.inventoryDrag.cancel();
   }
 }

@@ -303,7 +303,11 @@ class MusicPlayer {
 
     for (const entity of state.entities) {
       if (entity.kind === EntityKind.MONSTER) {
-        if (entity.hp <= 0) continue;
+        if (
+          entity.hp <= 0 ||
+          (entity.type === MonsterType.TRI_CORNE && entity.peaceful)
+        )
+          continue;
         enemyCount += 1;
 
         const dx = entity.worldX - player.worldX;

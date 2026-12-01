@@ -1,4 +1,11 @@
-import { AgentComponent, EntityKind, ItemType, MonsterType } from "../types";
+import {
+  AgentComponent,
+  CarriedItem,
+  EntityKind,
+  ItemType,
+  MonsterType,
+  TriCorneBehavior,
+} from "../types";
 import { GameEntity } from "./game-entity";
 import { RNG } from "../utils/rng";
 import {
@@ -13,6 +20,11 @@ import {
 export class MonsterEntity extends GameEntity {
   /** Entity type identifier */
   public readonly kind = EntityKind.MONSTER;
+
+  public triCorne?: TriCorneBehavior;
+
+  /** Most recent attacker used by retaliation AI. */
+  public lastAttackerId?: string;
 
   /** Max health points */
   public hpMax: number;
@@ -39,7 +51,7 @@ export class MonsterEntity extends GameEntity {
   public laserCharge?: number;
 
   /** Items carried beyond direct counters */
-  public carriedItems: { type: ItemType; amount?: number; heal?: number }[];
+  public carriedItems: CarriedItem[];
 
   /** Monster type (mutant, rat, etc.) */
   public type: MonsterType;
@@ -101,6 +113,10 @@ export class MonsterEntity extends GameEntity {
     super(gridX, gridY);
 
     this.type = type;
+    if (type === MonsterType.TRI_CORNE) {
+      this.peaceful = true;
+      this.triCorne = {};
+    }
 
     if (type === MonsterType.SNAGGLEPUSS) {
       this.social = { defId: "wildlife.snagglepuss" };

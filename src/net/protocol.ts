@@ -1,3 +1,12 @@
+import {
+  CommandData,
+  EquipmentSlot,
+  INVENTORY_TOTAL_SLOTS,
+  ItemType,
+  RARITIES,
+  Rarity,
+} from "../engine/types";
+
 /**
  * Shared multiplayer protocol definitions.
  *
@@ -12,7 +21,7 @@
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 25;
 
 export type NetworkAction =
   | {
@@ -32,13 +41,16 @@ export type NetworkAction =
       targetWorldY?: number;
     }
   | { type: "INTERACT"; dx: number; dy: number }
+  | { type: "INTERACT_AT"; x: number; y: number; targetId?: string }
   | { type: "SIGN_CLOSE" }
-  | { type: "PICKUP" }
+  | Extract<CommandData, { type: "PICKUP" | "DISCARD_ITEM" }>
   | { type: "RELOAD" }
   | { type: "WAIT" }
   | { type: "DESCEND" }
   | { type: "ASCEND" }
   | { type: "HARVEST"; tileX: number; tileY: number }
+  | { type: "CRAFT"; recipeId: string }
+  | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
   | { type: "SHAPE_TERRAIN"; tileX: number; tileY: number; delta: -1 | 1 }
   | { type: "SPEAK"; kind: "speech" | "thought"; text: string }
   | {
@@ -60,6 +72,13 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
     typeof action[key] === "number" && Number.isFinite(action[key]);
   const optionalFinite = (key: string): boolean =>
     action[key] === undefined || finite(key);
+  const optionalId = (key: string): boolean => {
+    const id = action[key];
+    return (
+      id === undefined ||
+      (typeof id === "string" && id.length > 0 && id.length <= 256)
+    );
+  };
   const revision = (): boolean =>
     finite("expectedRevision") &&
     Number.isSafeInteger(action.expectedRevision) &&
@@ -78,14 +97,36 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
       optionalFinite("targetWorldX") &&
       optionalFinite("targetWorldY"),
     INTERACT: (): boolean => finite("dx") && finite("dy"),
+    INTERACT_AT: (): boolean =>
+      Number.isSafeInteger(action.x) &&
+      Number.isSafeInteger(action.y) &&
+      optionalId("targetId"),
     SIGN_CLOSE: (): boolean => true,
-    PICKUP: (): boolean => true,
+    PICKUP: (): boolean => optionalId("itemId"),
+    DISCARD_ITEM: (): boolean =>
+      typeof action.inventoryIndex === "number" &&
+      Number.isInteger(action.inventoryIndex) &&
+      action.inventoryIndex >= 0 &&
+      action.inventoryIndex < INVENTORY_TOTAL_SLOTS &&
+      Object.values(ItemType).includes(action.itemType as ItemType) &&
+      RARITIES.includes(action.rarity as Rarity) &&
+      (action.destination === "ground" || action.destination === "trash"),
     RELOAD: (): boolean => true,
     WAIT: (): boolean => true,
     DESCEND: (): boolean => true,
     ASCEND: (): boolean => true,
     HARVEST: (): boolean =>
       Number.isSafeInteger(action.tileX) && Number.isSafeInteger(action.tileY),
+    EQUIPMENT: (): boolean =>
+      (action.slot === "armor" || action.slot === "helmet") &&
+      (action.inventoryIndex === null ||
+        (typeof action.inventoryIndex === "number" &&
+          Number.isInteger(action.inventoryIndex) &&
+          action.inventoryIndex >= 0 &&
+          action.inventoryIndex < INVENTORY_TOTAL_SLOTS)),
+    CRAFT: (): boolean =>
+      typeof action.recipeId === "string" &&
+      /^[a-z][a-z-]{0,39}$/.test(action.recipeId),
     SHAPE_TERRAIN: (): boolean =>
       Number.isSafeInteger(action.tileX) &&
       Number.isSafeInteger(action.tileY) &&

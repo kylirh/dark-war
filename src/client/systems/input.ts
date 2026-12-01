@@ -9,10 +9,9 @@ import {
   KEY_BINDING_DEFINITIONS,
 } from "./preferences";
 
-export type Direction = [number, number];
+import { PLAYER_BASE_SPEED } from "../../engine/utils/player-stats";
 
-// Movement speed constant
-export const MOVEMENT_SPEED = 225; // pixels per second
+export type Direction = [number, number];
 
 export interface InputCallbacks {
   onUpdateVelocity: (vx: number, vy: number) => void; // Continuous velocity update
@@ -196,8 +195,8 @@ export class InputHandler {
     }
 
     // Apply movement speed
-    vx *= MOVEMENT_SPEED;
-    vy *= MOVEMENT_SPEED;
+    vx *= PLAYER_BASE_SPEED;
+    vy *= PLAYER_BASE_SPEED;
 
     // Update player velocity
     this.callbacks.onUpdateVelocity(vx, vy);

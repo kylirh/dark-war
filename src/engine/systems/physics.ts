@@ -40,6 +40,7 @@ import { wrapValue } from "../utils/wrap";
 import { applyWallDamageAtIndex } from "../utils/walls";
 import { SoundEffect } from "../content/sound-effects";
 import { emitPlayerAlert } from "../utils/player-alerts";
+import { PLAYER_BASE_SPEED, playerSpeed } from "../utils/player-stats";
 
 import { pushEvent } from "./simulation/sim-helpers";
 
@@ -47,6 +48,13 @@ import { pushEvent } from "./simulation/sim-helpers";
 // With 32px tiles, an 8px radius (16px diameter) leaves 16px clearance in corridors
 const PLAYER_RADIUS = 8;
 const MONSTER_RADIUS = 7;
+const TRI_CORNE_RADIUS = 12;
+
+function monsterRadius(entity: GameEntity): number {
+  return (entity as Monster).type === MonsterType.TRI_CORNE
+    ? TRI_CORNE_RADIUS
+    : MONSTER_RADIUS;
+}
 const ITEM_RADIUS = 6;
 const BULLET_RADIUS = 4;
 // Max distance a bullet advances per collision sub-step. Smaller than the
@@ -266,7 +274,7 @@ export class Physics {
     if (entity.kind === EntityKind.PLAYER) {
       radius = PLAYER_RADIUS;
     } else if (entity.kind === EntityKind.MONSTER) {
-      radius = MONSTER_RADIUS;
+      radius = monsterRadius(entity);
     } else if (entity.kind === EntityKind.ITEM) {
       radius = ITEM_RADIUS;
     } else if (entity.kind === EntityKind.BULLET) {
@@ -549,7 +557,7 @@ export class Physics {
         entity.kind === EntityKind.PLAYER
           ? PLAYER_RADIUS
           : entity.kind === EntityKind.MONSTER
-            ? MONSTER_RADIUS
+            ? monsterRadius(entity)
             : entity.kind === EntityKind.EXPLOSIVE
               ? EXPLOSIVE_RADIUS
               : 8;
@@ -905,6 +913,7 @@ export class Physics {
               type: "DAMAGE",
               targetId: targetEntity.id,
               amount: bullet.damage,
+              attack: "projectile",
               sourceId: bullet.ownerId,
               suppressHitSound: true,
               knockbackX: bullet.velocityX,
@@ -1145,19 +1154,11 @@ export class Physics {
     this.removeStateEntity(state, bullet);
   }
 
-  /**
-   * Movement-speed multiplier for an entity this tick (1 = normal). A player
-   * under a slow effect (e.g. spider venom) moves at a reduced fraction.
-   */
+  /** Apply the player's equipment and temporary effects to movement intent. */
   private entitySpeedScale(state: GameState, entity: GameEntity): number {
-    if (entity.kind === EntityKind.PLAYER) {
-      const slowUntil = (entity as unknown as { slowUntilTick?: number })
-        .slowUntilTick;
-      if (slowUntil !== undefined && state.sim.nowTick < slowUntil) {
-        return 0.35;
-      }
-    }
-    return 1;
+    return entity.kind === EntityKind.PLAYER
+      ? playerSpeed(entity as Player, state.sim?.nowTick) / PLAYER_BASE_SPEED
+      : 1;
   }
 
   /**

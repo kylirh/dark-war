@@ -154,6 +154,13 @@ export const ITEM_DEFS: Record<ItemType, ItemDef> = {
     consumable: true,
     healAmount: 7,
   },
+  [ItemType.GARDEN_CHOWDER]: {
+    name: "Garden Chowder",
+    category: "consumable",
+    stackable: true,
+    consumable: true,
+    healAmount: 14,
+  },
   [ItemType.PICKAXE]: {
     name: "Pickaxe",
     category: "weapon-melee",
@@ -162,9 +169,13 @@ export const ITEM_DEFS: Record<ItemType, ItemDef> = {
 
   // Gear / utility
   [ItemType.MACROMETAL_JACKET]: {
-    name: "Macrometal Jacket",
+    name: "Macrometal Armor",
     category: "armor",
     findable: true,
+  },
+  [ItemType.TRI_CORNE_HAT]: {
+    name: "Tri-Corne Helm",
+    category: "armor",
   },
   [ItemType.PANIC_BUTTON]: {
     name: "Panic Button",

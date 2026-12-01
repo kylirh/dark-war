@@ -4,6 +4,7 @@ import {
 } from "../src/engine/core/world-transition";
 import { applyFallLandingDamage } from "../src/engine/systems/simulation/falling";
 import { prepareFallLanding } from "../src/engine/core/vertical-layout";
+import { TRI_CORNE_GRAZING_TILES } from "../src/engine/content/tri-cornes";
 import { RNG } from "../src/engine/utils/rng";
 import { join } from "node:path";
 import { loadRoomCheckpoint, saveRoomCheckpoint } from "./room-checkpoint";
@@ -12,7 +13,10 @@ import { RawData, WebSocket, WebSocketServer } from "ws";
 import { Game } from "../src/engine/core/game";
 import { Physics } from "../src/engine/systems/physics";
 import { stepSimulationTick } from "../src/engine/systems/simulation/tick";
-import { enqueueCommand } from "../src/engine/systems/simulation/commands";
+import {
+  enqueueCommand,
+  resolveCommand,
+} from "../src/engine/systems/simulation/commands";
 import {
   REST_TIME_SCALE,
   SIM_DT_MS,
@@ -25,9 +29,11 @@ import {
 import { computeStateDelta, requiresKeyframe } from "../src/net/state-delta";
 import { Sound } from "../src/client/systems/sound";
 import {
+  CommandData,
   CommandType,
   EntityKind,
   INVENTORY_BAR_SIZE,
+  MonsterType,
   ONLINE_TIME_SCALE,
   SerializedState,
   TileType,
@@ -196,14 +202,29 @@ export class RoomSession {
     this.getOrCreateDepthWorld(0);
   }
 
-  /** Flush worlds once the room has started farming. Empty planes are included. */
+  /** Flush rooms with farm plots or changes to the permanent surface population. */
   public checkpoint(): void {
     if (
       !this.saveDirectory ||
       (!this.checkpointed &&
-        ![...this.worlds.values()].some(
-          (world) => world.game.getState().worldPlane.plots.size > 0,
-        ))
+        ![...this.worlds.values()].some(({ game }) => {
+          const state = game.getState();
+          if (state.worldPlane.plots.size > 0) return true;
+          if (state.levelKind !== "outside") return false;
+          const herd = state.entities.filter(
+            (entity) =>
+              entity.kind === EntityKind.MONSTER &&
+              entity.type === MonsterType.TRI_CORNE,
+          );
+          return (
+            herd.length !== TRI_CORNE_GRAZING_TILES.length ||
+            herd.some(
+              (member) =>
+                member.kind === EntityKind.MONSTER &&
+                (!member.peaceful || member.hp < member.hpMax),
+            )
+          );
+        }))
     )
       return;
     try {
@@ -491,6 +512,16 @@ export class RoomSession {
         this.send(socket, { type: "error", message: "Invalid action." });
         return;
       }
+      if (
+        (message.action.type === "CRAFT" ||
+          message.action.type === "EQUIPMENT" ||
+          message.action.type === "DISCARD_ITEM") &&
+        (typeof message.seq !== "number" ||
+          !Number.isSafeInteger(message.seq) ||
+          message.seq <= client.lastProcessedSeq)
+      ) {
+        return;
+      }
       this.recordProcessedSeq(client, message.seq);
       this.applyAction(client.playerId, message.action);
       return;
@@ -586,7 +617,13 @@ export class RoomSession {
     ) {
       return;
     }
-    if (player.resting && action.type !== "WAIT") return;
+    if (
+      player.resting &&
+      action.type !== "WAIT" &&
+      action.type !== "EQUIPMENT" &&
+      action.type !== "DISCARD_ITEM"
+    )
+      return;
 
     if (action.type === "SIGN_CLOSE") {
       world.game.clearSignView(playerId);
@@ -656,16 +693,24 @@ export class RoomSession {
       return;
     }
 
-    if (action.type === "INTERACT") {
-      const dx = toCardinalStep(action.dx);
-      const dy = toCardinalStep(action.dy);
-      if (dx === null || dy === null) return;
-      if (Math.abs(dx) + Math.abs(dy) !== 1) return;
+    if (action.type === "INTERACT" || action.type === "INTERACT_AT") {
+      let data: Extract<CommandData, { type: "INTERACT" }>;
+      if (action.type === "INTERACT_AT") {
+        const { x, y, targetId } = action;
+        if (!state.tiles.inBounds(x, y)) return;
+        data = { type: "INTERACT", x, y, targetId, exact: true };
+      } else {
+        const dx = toCardinalStep(action.dx);
+        const dy = toCardinalStep(action.dy);
+        if (dx === null || dy === null || Math.abs(dx) + Math.abs(dy) !== 1)
+          return;
+        data = { type: "INTERACT", x: player.gridX + dx, y: player.gridY + dy };
+      }
       enqueueCommand(state, {
         tick,
         actorId: playerId,
         type: CommandType.INTERACT,
-        data: { type: "INTERACT", x: player.gridX + dx, y: player.gridY + dy },
+        data,
         priority: 0,
         source: "PLAYER",
       });
@@ -701,6 +746,34 @@ export class RoomSession {
         actorId: playerId,
         type: CommandType.DIALOGUE_LEAVE,
         data: { type: "DIALOGUE_LEAVE", expectedRevision },
+        priority: 0,
+        source: "PLAYER",
+      });
+      return;
+    }
+
+    if (action.type === "EQUIPMENT" || action.type === "DISCARD_ITEM") {
+      resolveCommand(state, {
+        id: crypto.randomUUID(),
+        tick,
+        actorId: playerId,
+        type:
+          action.type === "EQUIPMENT"
+            ? CommandType.EQUIPMENT
+            : CommandType.DISCARD_ITEM,
+        data: action,
+        priority: 0,
+        source: "PLAYER",
+      });
+      return;
+    }
+
+    if (action.type === "CRAFT") {
+      enqueueCommand(state, {
+        tick,
+        actorId: playerId,
+        type: CommandType.CRAFT,
+        data: action,
         priority: 0,
         source: "PLAYER",
       });
@@ -759,10 +832,10 @@ export class RoomSession {
       tick,
       actorId: playerId,
       type: commandType,
-      data: { type: action.type } as
-        | { type: "WAIT" }
-        | { type: "PICKUP" }
-        | { type: "RELOAD" },
+      data: action as Extract<
+        NetworkAction,
+        { type: "WAIT" | "PICKUP" | "RELOAD" }
+      >,
       priority: 0,
       source: "PLAYER",
     });

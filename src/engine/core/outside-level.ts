@@ -2,6 +2,8 @@ import { SURFACE_STAIRS_DOWN } from "./vertical-layout";
 import {
   DungeonData,
   ItemType,
+  Entity,
+  MonsterType,
   OUTSIDE_MAP_HEIGHT,
   OUTSIDE_MAP_WIDTH,
   TileType,
@@ -9,6 +11,7 @@ import {
   SignPlacement,
 } from "../types";
 import { ItemEntity } from "../entities/item-entity";
+import { TRI_CORNE_GRAZING_TILES } from "../content/tri-cornes";
 import { MonsterEntity } from "../entities/monster-entity";
 import { setTileFor } from "../utils/helpers";
 import {
@@ -198,6 +201,7 @@ export function createOutsideLevel(): OutsideLevelData {
     );
     if (builder) entities.push(builder);
   }
+  spawnSurfaceTriCornes(entities, consumedSpawnMarkers);
   const workshopDoor = parkWorkshopDoor();
   return {
     width: WIDTH,
@@ -213,6 +217,28 @@ export function createOutsideLevel(): OutsideLevelData {
     signs,
     consumedSpawnMarkers,
   };
+}
+
+/** Place the surface population once, including across checkpoints and deaths. */
+export function spawnSurfaceTriCornes(
+  entities: Entity[],
+  ledger: Set<string>,
+): void {
+  for (const [index, [x, y]] of TRI_CORNE_GRAZING_TILES.entries()) {
+    const marker = stableSpawnMarkerId(
+      { spaceId: "outside", planeId: "surface" },
+      "meadow",
+      `tri-corne-${index + 1}`,
+    );
+    const triCorne = consumeSpawnMarker(ledger, marker, () => {
+      const monster = new MonsterEntity(x, y, MonsterType.TRI_CORNE, 0);
+      monster.id = `monster:${marker}`;
+      monster.facingAngle = ((index % 8) * Math.PI) / 4;
+      monster.triCorne = { grazeReadyTick: 16 + index * 3 };
+      return monster;
+    });
+    if (triCorne) entities.push(triCorne);
+  }
 }
 
 /** Add the first production terraces, static pond, and walkable bridge. */

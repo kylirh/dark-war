@@ -1,10 +1,21 @@
 import { matchesBinding } from "./preferences";
 /** Accessible reader panel for server-authoritative environmental signs. */
 
-import { SignView } from "../../engine/types";
+import { isUpgradeableWeapon } from "../../engine/content/weapon-upgrades";
+import { Player, SignView } from "../../engine/types";
+
+import {
+  CRAFTING_RECIPES,
+  recipeItemName,
+} from "../../engine/content/crafting-recipes";
+import {
+  craftingIngredientCount,
+  planCrafting,
+} from "../../engine/systems/simulation/crafting";
 
 export interface SignReaderHandlers {
   onClose(): void;
+  onCraft(recipeId: string): void;
 }
 
 export class SignReader {
@@ -12,6 +23,18 @@ export class SignReader {
   private readonly art: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
   private readonly text: HTMLDivElement;
+  private readonly craftingList: HTMLElement;
+  private readonly upgrades: HTMLDetailsElement;
+  private readonly weaponCopies: HTMLDetailsElement;
+  private readonly weaponUpgrades: HTMLDetailsElement;
+  private readonly hint: HTMLParagraphElement;
+  private readonly recipes: {
+    button: HTMLButtonElement;
+    supplies: HTMLElement;
+  }[];
+  private lastSlots?: Player["inventorySlots"];
+  private lastEquipment?: Player["equipment"];
+  private lastCounts?: Player["itemCounts"];
   private readonly closeButton: HTMLButtonElement;
   private readonly onWindowKeyDown = (event: KeyboardEvent): void =>
     this.handleKeyDown(event);
@@ -42,9 +65,61 @@ export class SignReader {
     this.text.id = "sign-reader-text";
     this.text.className = "sign-reader-text";
 
-    const hint = document.createElement("p");
-    hint.className = "sign-reader-hint";
-    hint.textContent = "Use Back / Cancel, Confirm, or Close to continue";
+    this.hint = document.createElement("p");
+    this.hint.className = "sign-reader-hint";
+    this.craftingList = document.createElement("ul");
+    this.craftingList.className = "crafting-recipes";
+    this.craftingList.hidden = true;
+    const makeSection = (title: string): HTMLDetailsElement => {
+      const section = document.createElement("details");
+      section.className = "crafting-upgrades";
+      section.hidden = true;
+      const summary = document.createElement("summary");
+      summary.textContent = title;
+      const list = document.createElement("ul");
+      list.className = "crafting-recipes";
+      section.append(summary, list);
+      return section;
+    };
+    this.upgrades = makeSection("Combine armor and helms");
+    this.weaponCopies = makeSection("Make weapon copies");
+    this.weaponUpgrades = makeSection("Combine weapons");
+    this.recipes = CRAFTING_RECIPES.map((recipe) => {
+      const row = document.createElement("li");
+      const copy = document.createElement("div");
+      const label = document.createElement("strong");
+      label.textContent = recipeItemName(recipe.output);
+      if (recipe.output.rarity) label.dataset.rarity = recipe.output.rarity;
+      const description = document.createElement("p");
+      description.textContent = recipe.description;
+      const supplies = document.createElement("p");
+      supplies.id = `craft-${recipe.id}-supplies`;
+      supplies.className = "crafting-supplies";
+      copy.append(label, description, supplies);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sign-reader-close";
+      button.textContent = "Make";
+      button.setAttribute(
+        "aria-label",
+        `Make ${recipeItemName(recipe.output)}`,
+      );
+      button.setAttribute("aria-describedby", supplies.id);
+      button.addEventListener("click", () => this.handlers?.onCraft(recipe.id));
+      row.append(copy, button);
+      const combining = recipe.ingredients.some(
+        ({ rarity }) => rarity !== undefined,
+      );
+      const section = isUpgradeableWeapon(recipe.output.type)
+        ? combining
+          ? this.weaponUpgrades
+          : this.weaponCopies
+        : combining
+          ? this.upgrades
+          : undefined;
+      (section?.lastElementChild ?? this.craftingList).append(row);
+      return { button, supplies };
+    });
 
     this.closeButton = document.createElement("button");
     this.closeButton.type = "button";
@@ -52,7 +127,16 @@ export class SignReader {
     this.closeButton.textContent = "Close";
     this.closeButton.addEventListener("click", () => this.handlers?.onClose());
 
-    body.append(this.title, this.text, hint, this.closeButton);
+    body.append(
+      this.title,
+      this.text,
+      this.craftingList,
+      this.upgrades,
+      this.weaponCopies,
+      this.weaponUpgrades,
+      this.hint,
+      this.closeButton,
+    );
     this.root.append(this.art, body);
     document.body.appendChild(this.root);
 
@@ -67,7 +151,11 @@ export class SignReader {
   }
 
   /** Show/update from the current view, or hide when the view is cleared. */
-  update(view: SignView | undefined, handlers: SignReaderHandlers): void {
+  update(
+    view: SignView | undefined,
+    handlers: SignReaderHandlers,
+    player?: Player,
+  ): void {
     this.handlers = handlers;
     if (!view) {
       this.hide();
@@ -75,13 +163,53 @@ export class SignReader {
     }
 
     this.root.hidden = false;
-    if (view.id === this.renderedId) return;
+    const crafting = view.activity === "crafting" && player !== undefined;
+    if (view.id !== this.renderedId) {
+      this.renderedId = view.id;
+      this.root.dataset.mode = crafting ? "crafting" : "sign";
+      this.title.textContent = view.title;
+      this.text.textContent = view.text;
+      this.art.dataset.artKey = view.artKey;
+      this.craftingList.hidden = !crafting;
+      for (const section of [
+        this.upgrades,
+        this.weaponCopies,
+        this.weaponUpgrades,
+      ]) {
+        section.hidden = !crafting;
+        section.open = false;
+      }
+      this.hint.textContent = crafting
+        ? "Select a recipe to make one batch. Press Back or Close to leave."
+        : "Use Back / Cancel, Confirm, or Close to continue";
+      this.lastSlots = undefined;
+      this.lastCounts = undefined;
+      this.closeButton.focus();
+    }
 
-    this.renderedId = view.id;
-    this.title.textContent = view.title;
-    this.text.textContent = view.text;
-    this.art.dataset.artKey = view.artKey;
-    this.closeButton.focus();
+    if (
+      crafting &&
+      (player.inventorySlots !== this.lastSlots ||
+        player.itemCounts !== this.lastCounts ||
+        player.equipment !== this.lastEquipment)
+    ) {
+      this.lastSlots = player.inventorySlots;
+      this.lastCounts = player.itemCounts;
+      this.lastEquipment = player.equipment;
+      CRAFTING_RECIPES.forEach((recipe, index) => {
+        const { button, supplies } = this.recipes[index];
+        const plan = planCrafting(player, recipe);
+        const ingredients = recipe.ingredients
+          .map(
+            (ingredient) =>
+              `${recipeItemName(ingredient)} ${craftingIngredientCount(player, ingredient.type, ingredient.rarity)}/${ingredient.count}`,
+          )
+          .join(" · ");
+        supplies.textContent =
+          "error" in plan ? `${ingredients} — ${plan.error}` : ingredients;
+        button.disabled = "error" in plan;
+      });
+    }
   }
 
   /** Remove global listeners and the reader DOM. */
@@ -102,6 +230,13 @@ export class SignReader {
     if (this.root.hidden) return;
 
     event.stopImmediatePropagation();
+    if (
+      this.root.dataset.mode === "crafting" &&
+      !matchesBinding(event, "gameMenu")
+    ) {
+      // Native activation and tab order belong to the recipe buttons.
+      return;
+    }
     if (matchesBinding(event, "gameMenu") || matchesBinding(event, "confirm")) {
       event.preventDefault();
       if (

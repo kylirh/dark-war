@@ -58,11 +58,18 @@ const SUPPLEMENTAL_BOARD = join(
   "production",
   "supplemental-board.png",
 );
+const TRI_CORNE_BOARD = join(
+  HERE,
+  "..",
+  "assets-src",
+  "production",
+  "tri-corne-board.png",
+);
 const OUT = join(HERE, "..", "app", "assets", "img", "sprites.png");
 
 const TILE = 32;
 const COLS = 16;
-const OUT_ROWS = 99;
+const OUT_ROWS = 103;
 const environmentBoard = extractProductionCells(
   decodePNG(readFileSync(ENVIRONMENT_BOARD)),
 );
@@ -344,8 +351,8 @@ function drawProductionCell(
   const targetH = cellsH * TILE;
   const padding = options.padding ?? 1;
   const drawScale = Math.min(
-    (targetW - padding * 2) / spriteW,
-    (targetH - padding * 2) / spriteH,
+    (options.maxWidth ?? targetW - padding * 2) / spriteW,
+    (options.maxHeight ?? targetH - padding * 2) / spriteH,
   );
   const drawW = Math.max(1, Math.round(spriteW * drawScale));
   const drawH = Math.max(1, Math.round(spriteH * drawScale));
@@ -358,18 +365,36 @@ function drawProductionCell(
 
   for (let y = 0; y < drawH; y++) {
     for (let x = 0; x < drawW; x++) {
-      const sourceX = minX + Math.floor((x / drawW) * spriteW);
-      const sourceY = minY + Math.floor((y / drawH) * spriteH);
+      const sampleOffset = options.centerSample ? 0.5 : 0;
+      const sourceX = minX + Math.floor(((x + sampleOffset) / drawW) * spriteW);
+      const sourceY = minY + Math.floor(((y + sampleOffset) / drawH) * spriteH);
       const index = (sourceY * source.width + sourceX) * 4;
       if (!source.foreground[index / 4]) continue;
-      c.put(baseX + x, baseY + y, [
+      const color = [
         source.data[index],
         source.data[index + 1],
         source.data[index + 2],
-        255,
-      ]);
+      ];
+      c.put(
+        baseX + x,
+        baseY + y,
+        options.palette ? nearestColor(color, options.palette) : color,
+      );
     }
   }
+}
+
+function nearestColor([red, green, blue], palette) {
+  let best;
+  let minDistance = Infinity;
+  for (const color of palette) {
+    const distance =
+      (red - color[0]) ** 2 + (green - color[1]) ** 2 + (blue - color[2]) ** 2;
+    if (distance >= minDistance) continue;
+    minDistance = distance;
+    best = color;
+  }
+  return best;
 }
 
 // Persistent marks are restrained and readable on either indoor floor.
@@ -1283,6 +1308,27 @@ for (let y = 0; y < 2; y++) {
   }
 }
 
+const bench = frame(14, 76);
+bench.rect(5, 20, 4, 11, [109, 72, 67]);
+bench.rect(23, 20, 4, 11, [109, 72, 67]);
+bench.rect(2, 19, 28, 5, [135, 85, 69]);
+bench.rect(2, 12, 28, 8, [214, 160, 99]);
+bench.rect(3, 12, 25, 2, [245, 202, 137]);
+bench.rect(5, 8, 9, 9, [73, 108, 120]);
+bench.rect(6, 10, 7, 5, [41, 67, 85]);
+bench.rect(7, 11, 5, 2, [226, 133, 87]);
+bench.rect(20, 8, 7, 8, [57, 125, 125]);
+bench.rect(19, 7, 8, 2, [130, 198, 172]);
+bench.rect(21, 5, 4, 1, [207, 210, 169]);
+bench.rect(18, 16, 8, 2, [141, 90, 73]);
+const chowder = frame(15, 76);
+chowder.ellipse(16, 22, 10, 5, [39, 76, 95]);
+chowder.ellipse(16, 18, 12, 7, [74, 159, 158]);
+chowder.ellipse(16, 15, 11, 4, [171, 213, 181]);
+chowder.ellipse(16, 15, 9, 3, [234, 171, 86]);
+chowder.rect(12, 14, 4, 2, [250, 218, 139]);
+chowder.rect(19, 15, 3, 1, [93, 146, 100]);
+
 drawFacilityStairs(frame(4, 0), false);
 drawFacilityStairs(frame(5, 0), true);
 drawWallFixture(frame(0, 76), true);
@@ -1706,6 +1752,227 @@ drawProductionCell(1, 6, supplementalBoard, 5, 3, { padding: 1 });
     }
   }
 }
+
+const triCorneBoard = extractProductionCells(
+  decodePNG(readFileSync(TRI_CORNE_BOARD)),
+  {
+    columns: 2,
+    rows: 2,
+  },
+);
+const hornColors = [
+  [112, 76, 109],
+  [166, 116, 150],
+  [201, 155, 162],
+  [215, 173, 125],
+  [246, 224, 167],
+];
+const unicornColors = [
+  [54, 42, 64],
+  [87, 56, 77],
+  [126, 69, 87],
+  [171, 90, 108],
+  [206, 120, 133],
+  [235, 153, 161],
+  [31, 53, 79],
+  [47, 75, 104],
+  [62, 101, 132],
+  [87, 134, 157],
+  [123, 161, 175],
+  ...hornColors,
+];
+const helmetColors = [
+  [55, 43, 51],
+  [82, 69, 75],
+  [111, 102, 108],
+  [144, 137, 137],
+  [180, 171, 159],
+  [145, 106, 82],
+  [193, 158, 110],
+  ...hornColors,
+];
+const chestnutColors = [
+  [57, 40, 45],
+  [80, 52, 48],
+  [113, 71, 56],
+  [146, 93, 70],
+  [167, 119, 92],
+  [196, 156, 127],
+  ...helmetColors,
+];
+const sampled = { centerSample: true };
+const groundedCreature = {
+  ...sampled,
+  cellsW: 2,
+  cellsH: 2,
+  grounded: true,
+  padding: 2,
+};
+drawProductionCell(0, 99, triCorneBoard, 0, 0, {
+  ...groundedCreature,
+  maxWidth: 58,
+  maxHeight: 53,
+  palette: unicornColors,
+});
+drawProductionCell(2, 99, triCorneBoard, 1, 0, {
+  ...groundedCreature,
+  maxWidth: 43,
+  maxHeight: 42,
+  palette: chestnutColors,
+});
+drawProductionCell(4, 99, triCorneBoard, 0, 1, {
+  ...groundedCreature,
+  maxWidth: 43,
+  maxHeight: 42,
+  palette: helmetColors,
+});
+drawProductionCell(6, 99, triCorneBoard, 1, 1, {
+  ...sampled,
+  padding: 3,
+  palette: helmetColors,
+});
+
+// Gear occupies one row, with the three armor tiers followed by the three helms.
+const equipmentBoard = extractProductionCells(
+  decodePNG(
+    readFileSync(
+      join(HERE, "..", "assets-src", "production", "equipment-board.png"),
+    ),
+  ),
+  { columns: 2, rows: 2 },
+);
+const equipmentTiers = extractProductionCells(
+  decodePNG(
+    readFileSync(
+      join(HERE, "..", "assets-src", "production", "equipment-tiers-board.png"),
+    ),
+  ),
+  { columns: 2, rows: 2 },
+);
+const rustColors = [
+  [48, 39, 43],
+  [75, 54, 47],
+  [109, 73, 54],
+  [147, 86, 59],
+  [177, 108, 69],
+  [201, 139, 91],
+  [137, 125, 104],
+  [184, 166, 130],
+];
+const refurbishedColors = [
+  [32, 44, 53],
+  [62, 77, 88],
+  [102, 116, 131],
+  [149, 163, 174],
+  [190, 201, 199],
+  [54, 108, 117],
+  [91, 149, 153],
+  [217, 170, 101],
+];
+const poweredColors = [
+  [45, 44, 45],
+  [68, 71, 48],
+  [94, 100, 57],
+  [126, 135, 68],
+  [167, 172, 98],
+  [221, 200, 151],
+  [183, 127, 66],
+  [109, 202, 185],
+];
+const maskColors = [
+  [62, 42, 58],
+  [114, 62, 86],
+  [181, 89, 112],
+  [231, 146, 158],
+  [244, 197, 174],
+  [40, 70, 105],
+  [69, 115, 154],
+  [100, 159, 190],
+  [247, 227, 177],
+  ...hornColors,
+];
+drawProductionCell(0, 101, equipmentTiers, 0, 0, {
+  ...sampled,
+  padding: 4,
+  palette: rustColors,
+});
+drawProductionCell(1, 101, equipmentTiers, 1, 0, {
+  ...sampled,
+  padding: 2,
+  palette: refurbishedColors,
+});
+drawProductionCell(2, 101, equipmentBoard, 0, 0, {
+  ...sampled,
+  padding: 1,
+  palette: poweredColors,
+});
+drawProductionCell(3, 101, triCorneBoard, 1, 1, {
+  ...sampled,
+  padding: 3,
+  palette: [...rustColors, [154, 111, 106], [202, 165, 114], [237, 209, 154]],
+});
+drawProductionCell(4, 101, equipmentTiers, 0, 1, {
+  ...sampled,
+  padding: 2,
+  palette: [...refurbishedColors, ...hornColors],
+});
+drawProductionCell(5, 101, equipmentTiers, 1, 1, {
+  ...sampled,
+  padding: 1,
+  palette: maskColors,
+});
+
+// Native pixel recolors reuse the existing weapon silhouettes. The gyrojet
+// pistol's Legendary cell has a different silhouette for its new emitter.
+const baseWeaponCells = [
+  [0, 3],
+  [1, 5],
+  [2, 5],
+  [3, 5],
+  [0, 5],
+  [4, 5],
+  [5, 5],
+];
+const epicMetal = [
+  [28, 38, 74],
+  [58, 65, 110],
+  [104, 111, 162],
+  [153, 175, 224],
+  [205, 234, 244],
+];
+const legendaryMetal = [
+  [37, 45, 57],
+  [58, 87, 85],
+  [91, 148, 128],
+  [208, 179, 104],
+  [254, 228, 153],
+];
+for (const [index, [sourceX, sourceY]] of baseWeaponCells.entries()) {
+  for (const [tier, palette] of [epicMetal, legendaryMetal].entries()) {
+    const target = frame(index + tier * baseWeaponCells.length, 102);
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const src = ((sourceY * TILE + y) * W + sourceX * TILE + x) * 4;
+        if (data[src + 3] < 128) continue;
+        const luminance =
+          data[src] * 0.25 + data[src + 1] * 0.55 + data[src + 2] * 0.2;
+        const level = Math.min(palette.length - 1, Math.floor(luminance / 52));
+        target.put(x, y, palette[level]);
+      }
+    }
+  }
+}
+const gyrojetEmitter = frame(7, 102);
+gyrojetEmitter.clear();
+gyrojetEmitter.rect(5, 12, 16, 7, [56, 84, 84]);
+gyrojetEmitter.rect(7, 10, 15, 3, [98, 151, 135]);
+gyrojetEmitter.rect(8, 18, 6, 9, [41, 53, 59]);
+gyrojetEmitter.rect(9, 21, 4, 4, [99, 137, 126]);
+gyrojetEmitter.rect(19, 8, 8, 11, [57, 88, 88]);
+gyrojetEmitter.rect(21, 9, 6, 3, [226, 191, 106]);
+gyrojetEmitter.rect(23, 12, 7, 5, [90, 215, 188]);
+gyrojetEmitter.rect(26, 13, 4, 2, [232, 250, 192]);
+gyrojetEmitter.rect(8, 13, 9, 2, [180, 215, 165]);
 
 for (let i = 0; i < data.length; i += 4) {
   if (data[i + 3] === 0) continue;

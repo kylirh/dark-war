@@ -11,7 +11,7 @@ import {
   GroundType,
   StructureType,
 } from "../src/engine/core/world-semantics";
-import { EntityKind, SerializedState } from "../src/engine/types";
+import { EntityKind, MonsterType, SerializedState } from "../src/engine/types";
 import { applyStateDelta, StateDelta } from "../src/net/state-delta";
 import { RoomSession } from "./multiplayer-server";
 
@@ -111,6 +111,48 @@ it("replicates authoritatively grown crops and restores them on a new room insta
     expect(grower.state!.plane.plots).toEqual(plots);
     expect(grower.state!.simulationSeed).toBe(host.state!.simulationSeed);
     restored.removeClient(grower.socket);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps a dead tri-corne gone after a room reopens without farming", () => {
+  vi.useFakeTimers();
+  const directory = mkdtempSync(join(tmpdir(), "dark-war-herd-room-"));
+  const reset = Game.prototype.resetToWorld;
+  let surface: Game | undefined;
+  vi.spyOn(Game.prototype, "resetToWorld").mockImplementation(function (
+    this: Game,
+    address: WorldAddress,
+  ): void {
+    reset.call(this, address);
+    if (address.spaceId === "outside") surface = this;
+  });
+
+  try {
+    const room = new RoomSession("meadow", () => {}, directory);
+    const host = new RoomClient(room);
+    host.send({ type: "start_game" });
+    const state = surface!.getState();
+    const lost = state.entities.find(
+      (entity) =>
+        entity.kind === EntityKind.MONSTER &&
+        entity.type === MonsterType.TRI_CORNE,
+    )!;
+    state.entityManager.destroy(lost.id);
+    room.removeClient(host.socket);
+
+    const restored = new RoomSession("meadow", () => {}, directory);
+    const player = new RoomClient(restored);
+    player.send({ type: "start_game" });
+    const animals = player.state!.entities.filter(
+      (entity) =>
+        entity.kind === EntityKind.MONSTER &&
+        entity.type === MonsterType.TRI_CORNE,
+    );
+    expect(animals).toHaveLength(15);
+    expect(animals.some(({ id }) => id === lost.id)).toBe(false);
+    restored.removeClient(player.socket);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

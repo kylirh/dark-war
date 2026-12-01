@@ -2,6 +2,7 @@ import {
   GameState,
   EntityKind,
   Monster,
+  MonsterType,
   Player,
   Item,
   ItemType,
@@ -207,7 +208,6 @@ export function processMonsterItemPickups(state: GameState): void {
 
     for (const item of items) {
       if (pickedItemIds.has(item.id)) continue;
-
       let isOverlapping = false;
       const radius =
         item.type === ItemType.MEDKIT ? MEDKIT_PICKUP_RADIUS : PICKUP_RADIUS;
@@ -226,7 +226,12 @@ export function processMonsterItemPickups(state: GameState): void {
       if (!RNG.chance(MONSTER_ITEM_PICKUP_CHANCE)) continue;
 
       let picked = false;
-      if (
+      if (item.rarity && item.rarity !== "common") {
+        // Higher-rank death drops keep their rank, even if a monster takes them.
+        if (!item.deathDrop) continue;
+        monster.carriedItems.push({ type: item.type, rarity: item.rarity });
+        picked = true;
+      } else if (
         isAdaptiveWeaponMonster(monster) &&
         isMonsterPrimaryWeapon(item.type)
       ) {
@@ -325,6 +330,7 @@ export function processMonsterItemPickups(state: GameState): void {
               type: item.type,
               amount: item.amount,
               heal: item.heal,
+              rarity: item.rarity,
             });
             picked = true;
             break;
@@ -364,7 +370,8 @@ function processMagneticPickup(state: GameState): void {
 
   const collected = new Set<string>();
   for (const itm of state.entityManager.items) {
-    if (ITEM_DEFS[itm.type]?.collectible === false) continue;
+    if (itm.manualPickup || ITEM_DEFS[itm.type]?.collectible === false)
+      continue;
     if (ITEM_DEFS[itm.type]?.category === "machine") continue;
     if (collected.has(itm.id)) continue;
 
@@ -510,6 +517,7 @@ function processHoleFalls(state: GameState): void {
   );
 
   for (const monster of monsters) {
+    if (monster.type === MonsterType.TRI_CORNE) continue;
     const monsterTileIndex = idxFor(
       monster.gridX,
       monster.gridY,
@@ -548,6 +556,7 @@ function processHoleFalls(state: GameState): void {
         type: item.type,
         amount: item.amount,
         heal: item.heal,
+        rarity: item.rarity,
       });
     }
   }

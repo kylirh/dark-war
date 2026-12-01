@@ -9,6 +9,7 @@ import {
   GameState,
   ItemType,
   Player,
+  Rarity,
   STACKABLE_ITEMS,
   STACKABLE_ITEMS_SET,
   WeaponType,
@@ -45,8 +46,10 @@ function spawnDrop(
   player: Player,
   type: ItemType,
   amount?: number,
+  rarity?: Rarity,
 ): void {
   const item = new ItemEntity(player.gridX, player.gridY, type, amount);
+  item.rarity = rarity;
   item.worldX = player.worldX;
   item.worldY = player.worldY;
   item.prevWorldX = item.worldX;
@@ -98,12 +101,20 @@ export function dropPlayerInventoryOnDeath(
     }
   }
 
-  for (const [type, count] of slotTypes) {
-    if (STACKABLE_ITEMS_SET.has(type)) continue;
-    for (let i = 0; i < count; i++) {
-      spawnDrop(state, player, type);
-      dropped += 1;
-    }
+  for (const slot of player.inventorySlots) {
+    if (
+      !slot.type ||
+      isCoreDevice(slot.type) ||
+      STACKABLE_ITEMS_SET.has(slot.type)
+    )
+      continue;
+    spawnDrop(state, player, slot.type, undefined, slot.rarity);
+    dropped += 1;
+  }
+  for (const gear of Object.values(player.equipment ?? {})) {
+    if (!gear) continue;
+    spawnDrop(state, player, gear.type, undefined, gear.rarity);
+    dropped += 1;
   }
 
   const retainedCoreTypes = new Set<ItemType>();
@@ -142,6 +153,7 @@ export function dropPlayerInventoryOnDeath(
   player.keys = 0;
   player.landMines = 0;
   player.armor = 0;
+  player.equipment = {};
   player.laserCharge = 0;
   player.panicCharge = 0;
   player.weapon = WeaponType.MELEE;

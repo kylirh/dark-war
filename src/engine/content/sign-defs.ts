@@ -21,6 +21,12 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
     text: "Community repair shop: tools, seeds, and sensible advice inside. Visit Everett’s Arcade in the southeast corner inside. Look for the gold marquee.",
     artKey: "workshop-notice",
   },
+  "settlement.crafting-bench": {
+    title: "Park Workshop Bench",
+    text: "Cook the garden harvest on the stove or turn loose salvage into useful supplies.",
+    artKey: "crafting_bench",
+    activity: "crafting",
+  },
   "settlement.beacon-relay": {
     title: "Everett’s Arcade",
     text: "A salvaged cabinet hums. Its little garden is waiting for daylight.",

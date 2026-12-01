@@ -19,13 +19,18 @@ import {
   MAP_WIDTH,
   MAP_HEIGHT,
   CELL_CONFIG,
+  CarriedItem,
   MultiplayerMode,
   WallSet,
   LevelKind,
   SignPlacement,
   SignView,
 } from "../types";
-import { createOutsideLevel, OUTSIDE_CAVE_MOUTH } from "./outside-level";
+import {
+  createOutsideLevel,
+  OUTSIDE_CAVE_MOUTH,
+  spawnSurfaceTriCornes,
+} from "./outside-level";
 import { EntityManager } from "./entity-manager";
 import { TileSource } from "./tile-source";
 import { deepCloneSerializable } from "../utils/deep-clone";
@@ -41,6 +46,13 @@ import { PlayerEntity } from "../entities/player-entity";
 import { MonsterEntity } from "../entities/monster-entity";
 import { createArcadeKeeper } from "./actor-factory";
 import { MONSTER_DEFS } from "../content/monster-defs";
+import { DUNGEON_WEAPON_DENSITIES } from "../content/weapon-upgrades";
+import {
+  isRankedItem,
+  normalizeRarity,
+  transferEquipment,
+} from "../utils/equipment";
+import { getWeaponForSlot } from "../utils/inventory";
 import { ItemEntity } from "../entities/item-entity";
 import { ExplosiveEntity } from "../entities/explosive-entity";
 import { BulletEntity } from "../entities/bullet-entity";
@@ -147,10 +159,7 @@ export class Game {
   /** The last sign view received by an online client. */
   private lastSignView?: SignView;
   /** Items that fell through holes, awaiting deposit onto a deeper level. */
-  private pendingDropsByDepth = new Map<
-    number,
-    Array<{ type: ItemType; amount?: number; heal?: number }>
-  >();
+  private pendingDropsByDepth = new Map<number, CarriedItem[]>();
 
   /** Supply a shared world seed for deterministic generation across server planes. */
   constructor(options?: {
@@ -379,6 +388,7 @@ export class Game {
 
     // Get free tiles once, upfront (optimized for performance)
     const freeTiles = this.getFreeTilesOptimized(dungeon.worldPlane);
+    const floorTiles = freeTiles.length;
 
     // Spawn monsters
     let ratCount = 0;
@@ -427,6 +437,9 @@ export class Game {
     spawnItems(3, ItemType.LAND_MINE);
     spawnItems(2 + Math.floor(depth / 4), ItemType.POWERCELL);
     spawnItems(1, ItemType.PICKAXE);
+    for (const [type, tilesPerDrop] of DUNGEON_WEAPON_DENSITIES) {
+      spawnItems(Math.max(1, Math.round(floorTiles / tilesPerDrop)), type);
+    }
 
     this.addStory(`You descend into level ${depth}.`);
 
@@ -1229,11 +1242,10 @@ export class Game {
     // A vending machine or two per floor (sells random items for coins).
     spawnItems(RNG.chance(0.6) ? 1 : 0, ItemType.VENDING_MACHINE);
 
-    // New gear, found rarely.
-    spawnItems(per(1600), ItemType.GYROJET_SMG);
-    spawnItems(per(1800), ItemType.GYROJET_SHOTGUN);
-    spawnItems(per(2000), ItemType.MACRO_METAL_SWORD);
-    spawnItems(per(2600), ItemType.VIBRA_SWORD);
+    // Weapons and equipment found while exploring.
+    for (const [type, tilesPerDrop] of DUNGEON_WEAPON_DENSITIES) {
+      spawnItems(per(tilesPerDrop), type);
+    }
     spawnItems(per(1400), ItemType.PICKAXE);
     spawnItems(per(2200), ItemType.MACROMETAL_JACKET);
     spawnItems(per(1800), ItemType.PANIC_BUTTON);
@@ -1310,6 +1322,7 @@ export class Game {
       const [x, y] = freeTiles[i];
       const item = new ItemEntity(x, y, drop.type, drop.amount);
       if (typeof drop.heal === "number") item.heal = drop.heal;
+      item.rarity = drop.rarity;
       snapshot.entities.push(item);
       removeFreeTileAt(freeTiles, i);
     }
@@ -1624,10 +1637,13 @@ export class Game {
     const nonPlayerEntities = serializedEntities.filter(
       (entity) => entity.kind !== EntityKind.PLAYER,
     );
+    const consumedSpawnMarkers = new Set(data.consumedSpawnMarkers);
     const entities: Entity[] = [
       ...players,
-      ...this.hydrateEntities(nonPlayerEntities, data.depth),
+      ...this.hydrateEntities(nonPlayerEntities, data.depth, data.levelKind),
     ];
+    if (data.levelKind === "outside")
+      spawnSurfaceTriCornes(entities, consumedSpawnMarkers);
 
     const exploredByPlayer = this.deserializeExploredByPlayer(
       data.exploredByPlayer,
@@ -1672,7 +1688,7 @@ export class Game {
       playerSocialFacts: loadSocialFacts(
         data.socialFacts ? { [localPlayerId]: data.socialFacts } : undefined,
       ),
-      consumedSpawnMarkers: new Set(data.consumedSpawnMarkers),
+      consumedSpawnMarkers,
       players,
       player,
       ...this.createBaseState(localPlayerId),
@@ -1704,6 +1720,14 @@ export class Game {
       });
       const signs = level.signs ?? [];
       validateSigns(signs, levelPlane.width, levelPlane.height);
+      const consumedSpawnMarkers = new Set(level.consumedSpawnMarkers);
+      const entities = this.hydrateEntities(
+        level.entities,
+        level.depth,
+        level.levelKind,
+      );
+      if (level.levelKind === "outside")
+        spawnSurfaceTriCornes(entities, consumedSpawnMarkers);
       this.levels.set(worldAddressKey(levelAddress), {
         depth: level.depth,
         worldSpaceId: levelAddress.spaceId,
@@ -1719,12 +1743,12 @@ export class Game {
         exploredByPlayer: this.deserializeExploredByPlayer(
           level.exploredByPlayer,
         ),
-        entities: this.hydrateEntities(level.entities, level.depth),
+        entities,
         enhancedVision: level.enhancedVision,
         worldPlane: levelPlane,
         portals: level.portals,
         signs: signs.map((sign) => ({ ...sign })),
-        consumedSpawnMarkers: new Set(level.consumedSpawnMarkers),
+        consumedSpawnMarkers,
       });
     }
 
@@ -1740,15 +1764,68 @@ export class Game {
       }
       const [gridX, gridY] = this.getGridPositionFromSerialized(player);
       const p = new PlayerEntity(gridX, gridY);
-      Object.assign(p, player);
+      const { triCorneHatEquipped, ...saved } = player as Player & {
+        triCorneHatEquipped?: boolean;
+      };
+      Object.assign(p, saved);
+      p.inventorySlots = saved.inventorySlots.map((slot) =>
+        isRankedItem(slot.type)
+          ? { ...slot, rarity: normalizeRarity(slot.rarity) }
+          : slot,
+      );
+      if (saved.equipment) {
+        const { armor, helmet } = saved.equipment;
+        p.equipment = {
+          ...(armor && {
+            armor: { ...armor, rarity: normalizeRarity(armor.rarity) },
+          }),
+          ...(helmet && {
+            helmet: { ...helmet, rarity: normalizeRarity(helmet.rarity) },
+          }),
+        };
+      }
+      if (saved.equipment === undefined) {
+        // Earlier saves granted the jacket's protection at pickup and kept the
+        // worn hat in the backpack. Resolve both into the wearable model.
+        const jacket = p.inventorySlots.findIndex(
+          (slot) => slot.type === ItemType.MACROMETAL_JACKET,
+        );
+        if (jacket >= 0 && p.armor === 3) {
+          p.armor = 0;
+          transferEquipment(p, "armor", jacket);
+        }
+        if (triCorneHatEquipped) {
+          const hat = p.inventorySlots.findIndex(
+            (slot) => slot.type === ItemType.TRI_CORNE_HAT,
+          );
+          if (hat >= 0) transferEquipment(p, "helmet", hat);
+        }
+        if (
+          (jacket >= 0 && p.armor === 0 && p.equipment.armor) ||
+          p.equipment.helmet
+        ) {
+          p.weapon = getWeaponForSlot(p.inventorySlots[p.selectedBarSlot]);
+        }
+      }
       this.syncWorldPosition(p, player);
       return p;
     });
   }
 
-  private hydrateEntities(entities: Entity[], depth: number): Entity[] {
+  private hydrateEntities(
+    entities: Entity[],
+    depth: number,
+    levelKind: LevelKind,
+  ): Entity[] {
     const hydrated: Entity[] = [];
     for (const entity of entities) {
+      if (
+        entity.kind === EntityKind.MONSTER &&
+        ((entity.type as string) === "tri-corne-horse" ||
+          (entity.type === MonsterType.TRI_CORNE &&
+            (levelKind !== "outside" || !entity.triCorne)))
+      )
+        continue;
       if (
         entity.kind === EntityKind.MONSTER &&
         !(entity instanceof MonsterEntity)
@@ -1763,9 +1840,11 @@ export class Game {
         if (typeof monster.hpMax !== "number") {
           monster.hpMax = Math.max(monster.hp, 1);
         }
-        if (!monster.carriedItems) {
-          monster.carriedItems = [];
-        }
+        monster.carriedItems = (monster.carriedItems ?? []).map((item) =>
+          isRankedItem(item.type)
+            ? { ...item, rarity: normalizeRarity(item.rarity) }
+            : item,
+        );
         if (
           (monster.type === MonsterType.ZYTH ||
             monster.type === MonsterType.TERRORIST_COLLABORATOR) &&
@@ -1806,6 +1885,7 @@ export class Game {
           (entity as Item).amount,
         );
         Object.assign(item, entity);
+        if (isRankedItem(item.type)) item.rarity = normalizeRarity(item.rarity);
         this.syncWorldPosition(item, entity);
         hydrated.push(item);
       } else if (

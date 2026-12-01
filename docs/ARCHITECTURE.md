@@ -130,9 +130,10 @@ crop set has standard quality and returns ordinary inventory items for consumpti
 and future recipes.
 
 Protocol version 17 carries sparse plot state and the cultivation clock in plane
-snapshots and deltas. The authoritative host checkpoints farmed rooms with the
-existing world serialization, flushing during play and on close. A reopened room
-restores the worlds and starts new player sessions.
+snapshots and deltas. The authoritative host checkpoints rooms with farm
+plots or injured, hostile, or lost surface tri-cornes. It flushes during
+play and on close. A reopened room restores the worlds and starts new player
+sessions.
 
 ## Actors, relationships, and conversation
 
@@ -160,6 +161,62 @@ Prefab actors are created through a consumed-marker ledger keyed by world
 address, prefab instance identity, and marker id. The ledger persists on active
 and sleeping planes, so death, recruitment, migration, or absence cannot cause a
 marker to spawn the actor again.
+
+## Surface tri-cornes
+
+The meadow south of Megacorp starts with sixteen tri-cornes. The surface's
+spawn-marker ledger creates them once per world and preserves losses across
+travel and saves. Each animal picks short grazing steps, keeps space between
+itself and nearby herd mates, and moves toward visible companions. Approaching
+actors can scatter individual animals. Bullet and laser hits trigger immediate
+flight away from the incoming shot.
+
+A melee hit or a projectile hit leaving two-thirds health or less turns a
+tri-corne hostile permanently. Hostility spreads between nearby herd mates
+through line of sight. A ram takes 40% of a player's maximum health, with an
+eight-HP minimum before normal modifiers, and can push them back 48 world
+pixels on clear ground. Protocol 24 carries the surface population and
+persisted grazing and flight state.
+
+## Wearable equipment
+
+The Character inventory has dedicated armor and helmet slots and previews worn
+gear. Equipping moves an item out of the backpack. Pickups default to Common,
+and each gear copy occupies its own inventory slot. Worn Macrometal Armor and the Tri-Corne Helm
+set flat damage reduction, the armor can reduce blast damage, and the
+helm adds movement speed. The simulation and client prediction share
+the speed calculation. Floor items and death drops preserve rarity.
+
+The Park Workshop bench combines two backpack pieces of the same type and
+rarity into one piece of the next rarity. Ranks are Common, Epic, and
+Legendary. Common armor and Tri-Corne Helms can be fabricated at the bench.
+Legendary Macrometal Armor absorbs 14 HP of an ordinary hit under the existing
+armor minimum and 55% of blast damage. Protocol 22 carries the three ranks.
+
+## Weapon rarity
+
+The Park Workshop uses the same Common, Epic, and Legendary tiers for the
+four firearms and three blades. Weapon copies have independent rarity in
+backpack slots, and a common copy can be fabricated from scraps after finding
+the weapon. High-tier drops retain their rarity through saves and deaths.
+
+Weapon profiles describe damage, reach, and shot behavior. The Legendary
+Gyrojet Pistol uses its ordinary ammo to fire a short-range laser pulse. The
+Laser Pistol stays power-cell driven and gains stronger, longer beams with
+additional ricochets. The SMG tightens its spread, the shotgun adds pellets,
+and blades gain reach and damage. Protocol 23 includes surface herd state and
+the weapon ranks used by both hosts.
+
+## Workshop crafting
+
+The Park Workshop bench is a semantic world interaction. The host confirms an
+open, visible, adjacent bench and a registered recipe, then stages inventory
+changes before committing a batch. Invalid requests leave counts and slots
+untouched, and a batch can use a slot freed by spending its last ingredient.
+Recipes have no timer or random yield.
+Protocol 19 carries crafting actions. The host rejects replayed crafting
+action sequence numbers. Bench placement and crafted items use
+existing world and inventory persistence. Bench views are transient.
 
 ## Workshop arcade
 

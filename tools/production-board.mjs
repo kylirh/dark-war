@@ -1,4 +1,4 @@
-/** Isolate artwork on the six-column production boards before native sampling. */
+/** Isolate artwork on production boards before native sampling. */
 
 const COLUMNS = 6;
 const ROWS = 4;
@@ -16,7 +16,10 @@ function foreground(red, green, blue, alpha) {
 }
 
 /** Assign each dominant connected silhouette to the board cell at its centroid. */
-export function extractProductionCells({ width, height, data }) {
+export function extractProductionCells(
+  { width, height, data },
+  { columns = COLUMNS, rows = ROWS } = {},
+) {
   const pixels = new Uint8Array(width * height);
   for (let i = 0; i < pixels.length; i++) {
     const index = i * 4;
@@ -31,7 +34,7 @@ export function extractProductionCells({ width, height, data }) {
   }
 
   const queue = new Int32Array(pixels.length);
-  const cells = new Array(COLUMNS * ROWS);
+  const cells = new Array(columns * rows);
   for (let start = 0; start < pixels.length; start++) {
     if (pixels[start] !== 1) continue;
     queue[0] = start;
@@ -70,18 +73,18 @@ export function extractProductionCells({ width, height, data }) {
         }
       }
     }
-    const col = Math.floor((sumX * COLUMNS) / (count * width));
-    const row = Math.floor((sumY * ROWS) / (count * height));
-    const cell = row * COLUMNS + col;
+    const col = Math.floor((sumX * columns) / (count * width));
+    const row = Math.floor((sumY * rows) / (count * height));
+    const cell = row * columns + col;
     if (count < (cells[cell]?.count ?? 64)) continue;
     cells[cell] = { count, minX, minY, maxX, maxY };
   }
-  return { width, data, foreground: pixels, cells };
+  return { width, data, foreground: pixels, cells, columns };
 }
 
 /** Look up a placed asset by its documented board column and row. */
 export function productionCell(board, col, row) {
-  const cell = board.cells[row * COLUMNS + col];
+  const cell = board.cells[row * board.columns + col];
   if (!cell)
     throw new Error(
       `Missing production artwork in board cell (${col}, ${row})`,

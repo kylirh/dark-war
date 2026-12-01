@@ -4,7 +4,20 @@
  * Uses Pixi.js for rendering with rich animation support
  */
 
-import { TileType, MonsterType, ItemType, WallSet } from "../types";
+import {
+  TileType,
+  MonsterType,
+  ItemType,
+  WallSet,
+  Player,
+  Rarity,
+  RARITIES,
+} from "../types";
+import { isGear } from "../utils/equipment";
+import {
+  isUpgradeableWeapon,
+  UPGRADEABLE_WEAPONS,
+} from "../content/weapon-upgrades";
 
 // Sprite coordinate interface
 export interface SpriteCoordinate {
@@ -148,6 +161,8 @@ export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
   arcade_cabinet: { x: 6, y: 76 },
   arcade_keeper: { x: 7, y: 76 },
   arcade_mat: { x: 8, y: 76 },
+  crafting_bench: { x: 14, y: 76 },
+  [ItemType.GARDEN_CHOWDER]: { x: 15, y: 76 },
   hoe: { x: 0, y: 43 },
   watering_can: { x: 1, y: 43 },
   corn_seed: { x: 2, y: 43 },
@@ -258,6 +273,17 @@ export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
   // ========================================
   // Row 2 - Monsters/Entities
   // ========================================
+  [MonsterType.TRI_CORNE]: { x: 0, y: 99 },
+  [ItemType.TRI_CORNE_HAT]: { x: 6, y: 99 },
+  ...Object.fromEntries(
+    RARITIES.flatMap((rarity, index) => [
+      [`${ItemType.MACROMETAL_JACKET}-${rarity}`, { x: index, y: 101 }],
+      [
+        `${ItemType.TRI_CORNE_HAT}-${rarity}`,
+        { x: RARITIES.length + index, y: 101 },
+      ],
+    ]),
+  ),
   [MonsterType.MUTANT]: { x: 0, y: 2 },
   [MonsterType.RAT]: { x: 1, y: 2 },
   [MonsterType.SKULKER]: { x: 1, y: 2 },
@@ -277,6 +303,15 @@ export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
   // Row 3 - Items
   // ========================================
   [ItemType.PISTOL]: { x: 0, y: 3 },
+  ...Object.fromEntries(
+    UPGRADEABLE_WEAPONS.flatMap((weapon, index) => [
+      [`${weapon}-epic`, { x: index, y: 102 }],
+      [
+        `${weapon}-legendary`,
+        { x: UPGRADEABLE_WEAPONS.length + index, y: 102 },
+      ],
+    ]),
+  ),
   [ItemType.AMMO]: { x: 1, y: 3 },
   [ItemType.MEDKIT]: { x: 2, y: 3 },
   [ItemType.KEYCARD]: { x: 3, y: 3 },
@@ -382,7 +417,16 @@ const flatSprite = {
   shadow: "none" as const,
 };
 
+const triCorneBillboard = {
+  ...singleCellBillboard,
+  width: 2,
+  height: 2,
+  renderWidth: 64,
+  renderHeight: 64,
+};
+
 export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
+  [MonsterType.TRI_CORNE]: { ...triCorneBillboard, shadow: "large" },
   farm_dry: flatSprite,
   farm_wet: flatSprite,
   [TileType.FLOOR]: flatSprite,
@@ -466,6 +510,7 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
   building_facade: flatSprite,
   arcade_cabinet: { ...singleCellBillboard, shadow: "none" },
   arcade_mat: flatSprite,
+  crafting_bench: { ...singleCellBillboard, shadow: "none" },
   roof_skylight: flatSprite,
   roof_vent: flatSprite,
   wall_lamp: { ...singleCellBillboard, shadow: "none" },
@@ -753,6 +798,7 @@ export const PLAYER_IDLE_FRAMES: Record<FacingDirection, SpriteCoordinate> = {
 };
 
 export const MONSTER_WALK_FRAMES: Record<MonsterType, SpriteCoordinate[]> = {
+  [MonsterType.TRI_CORNE]: [SPRITE_COORDS[MonsterType.TRI_CORNE]],
   [MonsterType.MUTANT]: [
     SPRITE_COORDS.mutant_walk_1,
     SPRITE_COORDS.mutant_walk_2,
@@ -812,6 +858,7 @@ export const MONSTER_WALK_FRAMES: Record<MonsterType, SpriteCoordinate[]> = {
 };
 
 export const MONSTER_IDLE_FRAMES: Record<MonsterType, SpriteCoordinate> = {
+  [MonsterType.TRI_CORNE]: SPRITE_COORDS[MonsterType.TRI_CORNE],
   [MonsterType.WORKSHOP_BUILDER]: SPRITE_COORDS[MonsterType.WORKSHOP_BUILDER],
   [MonsterType.MUTANT]: SPRITE_COORDS[MonsterType.MUTANT],
   [MonsterType.RAT]: SPRITE_COORDS[MonsterType.RAT],
@@ -830,3 +877,44 @@ export const MONSTER_IDLE_FRAMES: Record<MonsterType, SpriteCoordinate> = {
     SPRITE_COORDS[MonsterType.TERRORIST_COLLABORATOR],
   [MonsterType.DREADNAUGHT]: SPRITE_COORDS[MonsterType.DREADNAUGHT],
 };
+
+/** Atlas key used for inventory icons, floor drops and worn equipment. */
+export function itemSpriteKey(
+  type: ItemType,
+  rarity: Rarity = "common",
+): string {
+  return isGear(type) || (rarity !== "common" && isUpgradeableWeapon(type))
+    ? `${type}-${rarity}`
+    : type;
+}
+
+export interface EquipmentSpriteLayer {
+  key: string;
+  width: number;
+  height: number;
+  bottom: number;
+}
+
+/** Worn sprite layers, positioned relative to the character's feet. */
+export function wornEquipmentLayers(player: Player): EquipmentSpriteLayer[] {
+  const armor = player.equipment?.armor;
+  const helmet = player.equipment?.helmet;
+  const layers: EquipmentSpriteLayer[] = [];
+  if (armor) {
+    layers.push({
+      key: itemSpriteKey(armor.type, armor.rarity),
+      width: armor.rarity === "legendary" ? 30 : 26,
+      height: armor.rarity === "legendary" ? 23 : 20,
+      bottom: 9,
+    });
+  }
+  if (helmet) {
+    layers.push({
+      key: itemSpriteKey(helmet.type, helmet.rarity),
+      width: helmet.rarity === "legendary" ? 23 : 19,
+      height: helmet.rarity === "legendary" ? 23 : 19,
+      bottom: helmet.rarity === "common" ? 28 : 23,
+    });
+  }
+  return layers;
+}

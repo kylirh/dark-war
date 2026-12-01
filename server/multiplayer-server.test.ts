@@ -116,15 +116,10 @@ function interactWithMarda(
     (entity: { name?: string }) => entity.name === "Marda",
   );
   if (!marda) throw new Error("Marda missing from entry world");
-  const playerPosition = gridPosition(snapshot.state.player);
-  const mardaPosition = gridPosition(marda);
+  const { x, y } = gridPosition(marda);
   send(socket, {
     type: "action",
-    action: {
-      type: "INTERACT",
-      dx: mardaPosition.x - playerPosition.x,
-      dy: mardaPosition.y - playerPosition.y,
-    },
+    action: { type: "INTERACT_AT", x, y, targetId: marda.id },
     seq,
   });
 }
@@ -339,6 +334,72 @@ describe("multiplayer server (multi-world)", () => {
     void hostWelcome;
   });
 
+  it("replicates tossed stacks and rejects a replayed trash action", async () => {
+    server = await startMultiplayerServer(0);
+    const host = connect(server.port, "Host");
+    await waitFor(host, "welcome");
+    const guest = connect(server.port, "Guest");
+    await waitFor(guest, "welcome");
+    const states = Promise.all([
+      waitFor(host, "state_full"),
+      waitFor(guest, "state_full"),
+    ]);
+    send(host, { type: "start_game" });
+    const [initial] = await states;
+    const { inventorySlots, itemCounts } = initial.state.player;
+    const corn = inventorySlots.findIndex(
+      (slot: { type: string }) => slot.type === "corn_seed",
+    );
+    const potatoes = inventorySlots.findIndex(
+      (slot: { type: string }) => slot.type === "potato_seed",
+    );
+
+    send(host, {
+      type: "action",
+      seq: 1,
+      action: {
+        type: "DISCARD_ITEM",
+        inventoryIndex: corn,
+        itemType: "corn_seed",
+        rarity: "common",
+        destination: "ground",
+      },
+    });
+    const trash = {
+      type: "DISCARD_ITEM",
+      inventoryIndex: potatoes,
+      itemType: "potato_seed",
+      rarity: "common",
+      destination: "trash",
+    };
+    send(host, { type: "action", seq: 1, action: trash });
+
+    const [hostAfter, guestAfter] = await Promise.all([
+      requestState(host),
+      requestState(guest),
+    ]);
+    expect(hostAfter.state.player.inventorySlots[corn].type).toBeNull();
+    expect(hostAfter.state.player.inventorySlots[potatoes].type).toBe(
+      "potato_seed",
+    );
+    expect(guestAfter.state.entities).toContainEqual(
+      expect.objectContaining({
+        type: "corn_seed",
+        amount: itemCounts.corn_seed,
+        manualPickup: true,
+      }),
+    );
+
+    send(host, { type: "action", seq: 2, action: trash });
+    const afterTrash = await requestState(host);
+    expect(afterTrash.state.player.inventorySlots[potatoes].type).toBeNull();
+    expect(afterTrash.state.entities).not.toContainEqual(
+      expect.objectContaining({ type: "potato_seed", manualPickup: true }),
+    );
+    host.close();
+    guest.close();
+  });
+
   it("replicates shared signs privately and clears a reader on request", async () => {
     server = await startMultiplayerServer(0);
     const host = connect(server.port, "Host");
@@ -353,7 +414,12 @@ describe("multiplayer server (multi-world)", () => {
 
     send(host, {
       type: "action",
-      action: { type: "INTERACT", dx: 1, dy: 0 },
+      action: {
+        type: "INTERACT_AT",
+        x: 13,
+        y: 58,
+        targetId: "outside/surface:sign:park-welcome",
+      },
       seq: 1,
     });
     await delay(100);

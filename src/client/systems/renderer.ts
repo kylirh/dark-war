@@ -22,6 +22,8 @@ import {
 } from "../../engine/types";
 import {
   SPRITE_SIZE,
+  itemSpriteKey,
+  wornEquipmentLayers,
   WALL_RISE_PX,
   SPRITE_COORDS,
   FLOOR_VARIANTS,
@@ -44,7 +46,11 @@ import {
   terraceCoordinate,
   wallAutotileCoordinate,
 } from "../../engine/config/sprites";
-import { wrapValue, nearestWrappedImage } from "../../engine/utils/wrap";
+import {
+  wrapValue,
+  wrapDelta,
+  nearestWrappedImage,
+} from "../../engine/utils/wrap";
 import {
   AUTOTILE_SOUTH,
   cardinalAutotileMask,
@@ -2023,6 +2029,22 @@ export class Renderer {
         }
         continue;
       }
+      if (signArt === "crafting_bench") {
+        const frame = this.resolveFrameForKey(signArt);
+        const bench =
+          frame &&
+          this.createSpriteFromFrame(
+            frame,
+            screenX,
+            screenY + CELL_CONFIG.h / 2,
+          );
+        if (bench) {
+          bench.alpha = alpha;
+          bench.zIndex = worldY + CELL_CONFIG.h / 2;
+          this.entityContainer.addChild(bench);
+        }
+        continue;
+      }
       const graphic = this.acquireGraphics();
       graphic
         .rect(screenX - 11, screenY - 24, 22, 14)
@@ -2122,9 +2144,11 @@ export class Renderer {
           : screenY + CELL_CONFIG.h / 2;
       let frame: RenderFrame | null = null;
       let facing: FacingDirection | null = null;
+      let isTriCorne = false;
 
       if (entity.kind === EntityKind.MONSTER && "type" in entity) {
-        const monsterType = entity.type as MonsterType;
+        const monsterType = entity.type;
+        isTriCorne = monsterType === MonsterType.TRI_CORNE;
         const moving = this.isEntityMoving(entity);
         const frames = MONSTER_WALK_FRAMES[monsterType];
         if (
@@ -2139,10 +2163,9 @@ export class Renderer {
           frame = this.resolveFrameForKey(monsterType);
         }
       } else if (entity.kind === EntityKind.PLAYER) {
-        const remotePlayer = entity as any;
-        const dead = forceDead || remotePlayer.hp <= 0;
-        const moving = this.isEntityMoving(remotePlayer);
-        facing = this.getEntityDirection(remotePlayer);
+        const dead = forceDead || entity.hp <= 0;
+        const moving = this.isEntityMoving(entity);
+        facing = this.getEntityDirection(entity);
         frame = this.resolveFrameForKey(
           playerFrameKey(moving, facing, dead, 41),
         );
@@ -2159,7 +2182,11 @@ export class Renderer {
         ) {
           frame = this.resolveFrameForKey("land_mine_active");
         } else {
-          frame = this.resolveFrameForKey(entity.type);
+          frame = this.resolveFrameForKey(
+            entity.kind === EntityKind.ITEM
+              ? itemSpriteKey(entity.type, entity.rarity)
+              : entity.type,
+          );
         }
       } else if (entity.kind === EntityKind.BULLET) {
         const projectile = entity as {
@@ -2207,6 +2234,18 @@ export class Renderer {
         sprite.alpha = 0.22;
       }
 
+      if (isTriCorne) {
+        if (Math.cos(entity.facingAngle ?? 0) < 0) sprite.scale.x *= -1;
+        if (this.isEntityMoving(entity)) {
+          const runner =
+            entity.kind === EntityKind.MONSTER &&
+            (!entity.peaceful || entity.triCorne?.flight !== undefined);
+          const phase = entity.id.charCodeAt(entity.id.length - 1) * 23;
+          sprite.y -=
+            this.getWalkFrameIndex(nowMs, 2, runner ? 110 : 180, phase) * 2;
+        }
+      }
+
       const hasHitFlash = effects.some(
         (e) => e.type === "hit_flash" && e.entityId === entity.id,
       );
@@ -2248,6 +2287,23 @@ export class Renderer {
       }
 
       this.entityContainer.addChild(sprite);
+      if (entity.kind === EntityKind.PLAYER && entity.hp > 0 && !forceDead) {
+        for (const layer of wornEquipmentLayers(entity)) {
+          const worn = this.resolveFrameForKey(layer.key);
+          if (!worn) continue;
+          worn.renderWidth = layer.width;
+          worn.renderHeight = layer.height;
+          const wornSprite = this.createSpriteFromFrame(
+            worn,
+            screenX,
+            sprite.y - layer.bottom,
+          );
+          if (!wornSprite) continue;
+          wornSprite.zIndex = zIndex;
+          wornSprite.tint = sprite.tint;
+          this.entityContainer.addChild(wornSprite);
+        }
+      }
     };
 
     for (const entity of entities) {

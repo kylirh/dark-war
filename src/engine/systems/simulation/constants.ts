@@ -22,6 +22,11 @@ import { ItemType, CELL_CONFIG } from "../../types";
 export const SIM_DT_MS = 50; // 20 ticks/second
 export const MONSTER_ACTION_DELAY = 5; // Monsters act every N ticks (player acts every 1)
 export const MONSTER_AI_UPDATE_INTERVAL = 5; // Update monster velocities every 5 ticks (~4 Hz)
+export const TRI_CORNE_RAM_REACH = 26;
+export const TRI_CORNE_RAM_KNOCKBACK = 48;
+export const TRI_CORNE_RAM_RANGE = CELL_CONFIG.w * 5;
+export const TRI_CORNE_RAM_SPEED = 320;
+export const TRI_CORNE_RAM_RECOVERY = 30;
 export const MONSTER_SPEED = 225; // pixels per second
 export const MONSTER_ARRIVAL_RADIUS = CELL_CONFIG.w * 1.5; // Stop when within 1.5 tiles for attack
 export const MONSTER_ITEM_PICKUP_CHANCE = 0.85; // 85% chance to pick up items when overlapping

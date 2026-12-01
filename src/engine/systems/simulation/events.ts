@@ -1,7 +1,10 @@
+import { wrapValue } from "../../utils/wrap";
+import { reactToTriCorneDamage } from "./tri-corne";
 import {
   GameState,
   GameEvent,
   EventType,
+  EventData,
   EntityKind,
   Monster,
   MonsterType,
@@ -18,6 +21,7 @@ import { MONSTER_DEFS } from "../../content/monster-defs";
 import { ITEM_DEFS, itemName } from "../../content/item-defs";
 import { idxFor, setPositionFromGrid } from "../../utils/helpers";
 import { consumeItem } from "../../utils/inventory";
+import { playerArmor, playerBlastProtection } from "../../utils/player-stats";
 import { applyWallDamageAt } from "../../utils/walls";
 import { RNG } from "../../utils/rng";
 import { SoundEffect } from "../../content/sound-effects";
@@ -30,7 +34,6 @@ import {
 } from "../../utils/monster-weapons";
 
 /** Flat damage reduction granted by a macrometal jacket. */
-const ARMOR_PER_JACKET = 3;
 const METAL_ROBOT_TYPES = new Set<MonsterType>([
   MonsterType.CYBERCOP,
   MonsterType.UTILITY_BOT,
@@ -113,17 +116,7 @@ function processEvent(state: GameState, event: GameEvent): void {
 }
 
 function processDamageEvent(state: GameState, event: GameEvent): void {
-  const data = event.data as {
-    type: "DAMAGE";
-    targetId: string;
-    amount: number;
-    sourceId?: string;
-    fromExplosion?: boolean;
-    suppressHitSound?: boolean;
-    knockbackX?: number;
-    knockbackY?: number;
-    knockbackDistance?: number;
-  };
+  const data = event.data as Extract<EventData, { type: "DAMAGE" }>;
   const target = state.entityManager.getById(data.targetId);
   if (!target) return;
 
@@ -155,12 +148,11 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
 
     // Armor (e.g. macrometal jacket) softens normal blows to at least 1 HP,
     // while naturally sub-1 attacks such as an icky lump's remain sub-1.
-    const armor = (player as Player & { armor?: number }).armor ?? 0;
+    const armor = playerArmor(player);
     const rawIncoming = data.amount * (wasResting ? REST_DAMAGE_MULTIPLIER : 1);
-    const incoming =
-      armor > 0 && !data.fromExplosion
-        ? Math.max(Math.min(1, rawIncoming), rawIncoming - armor)
-        : rawIncoming;
+    const incoming = data.fromExplosion
+      ? rawIncoming * (1 - playerBlastProtection(player))
+      : Math.max(Math.min(1, rawIncoming), rawIncoming - armor);
     data.amount = incoming;
 
     player.hp -= data.amount;
@@ -229,7 +221,9 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
       reconcileSnagglepussCompanion(state, monster);
     }
     if (monster.hp > 0) {
-      applyDamageKnockback(state, monster, data);
+      if (monster.type === MonsterType.TRI_CORNE)
+        reactToTriCorneDamage(state, monster, data);
+      else applyDamageKnockback(state, monster, data);
       // Moppets blink away when struck.
       if (
         MONSTER_DEFS[monster.type]?.flags?.teleportsOnHit &&
@@ -317,6 +311,7 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
     // Regular monster fights back when hit by another monster
     if (
       monster.type !== MonsterType.UTILITY_BOT &&
+      monster.type !== MonsterType.TRI_CORNE &&
       data.sourceId &&
       monster.hp > 0
     ) {
@@ -405,10 +400,13 @@ function applyDamageKnockback(
   const startX = target.worldX;
   const startY = target.worldY;
   const steps = Math.max(1, Math.ceil(data.knockbackDistance / 4));
+  const wraps = state.levelKind === "outside";
   for (let i = 1; i <= steps; i++) {
     const t = (data.knockbackDistance * i) / steps;
-    const candX = startX + unitX * t;
-    const candY = startY + unitY * t;
+    const x = startX + unitX * t;
+    const y = startY + unitY * t;
+    const candX = wraps ? wrapValue(x, state.mapWidth * CELL_CONFIG.w) : x;
+    const candY = wraps ? wrapValue(y, state.mapHeight * CELL_CONFIG.h) : y;
     const gx = Math.floor(candX / CELL_CONFIG.w);
     const gy = Math.floor(candY / CELL_CONFIG.h);
     if (!state.tiles.passable(gx, gy)) break;
@@ -416,7 +414,7 @@ function applyDamageKnockback(
     const previousGridY = Math.floor(target.worldY / CELL_CONFIG.h);
     if (
       (gx !== previousGridX || gy !== previousGridY) &&
-      !state.tiles.canTraverse(previousGridX, previousGridY, gx, gy)
+      !state.tiles.canTraverse(previousGridX, previousGridY, gx, gy, wraps)
     ) {
       break;
     }
@@ -605,11 +603,12 @@ function processDeathEvent(state: GameState, event: GameEvent): void {
       monster.worldY ?? monster.gridY * CELL_CONFIG.h + CELL_CONFIG.h / 2;
     const dropItem = (
       type: ItemType,
-      opts?: { amount?: number; heal?: number },
+      opts?: Pick<Item, "amount" | "heal" | "rarity">,
     ): void => {
       const item = new ItemEntity(monster.gridX, monster.gridY, type);
       if (typeof opts?.amount === "number") item.amount = opts.amount;
       if (typeof opts?.heal === "number") item.heal = opts.heal;
+      item.rarity = opts?.rarity;
       // Scatter within ~6–16px using the deterministic RNG.
       const ang = (RNG.int(360) * Math.PI) / 180;
       const r = 6 + RNG.int(11);
@@ -654,7 +653,7 @@ function processDeathEvent(state: GameState, event: GameEvent): void {
 
     if (monster.carriedItems.length > 0) {
       for (const carried of monster.carriedItems) {
-        dropItem(carried.type, { amount: carried.amount, heal: carried.heal });
+        dropItem(carried.type, carried);
       }
     }
 
@@ -852,7 +851,13 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
       if (!addToInventory(player, ItemType.MEDKIT)) {
         return;
       }
-      player.itemCounts[ItemType.MEDKIT] = currentCount + 1;
+      const amount = positiveAmount(item.amount, 1);
+      const taken = Math.min(amount, (maxCarry ?? Infinity) - currentCount);
+      player.itemCounts[ItemType.MEDKIT] = currentCount + taken;
+      if (taken < amount) {
+        item.amount = amount - taken;
+        return;
+      }
       break;
     }
     case ItemType.AMMO: {
@@ -862,23 +867,9 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
       break;
     }
     case ItemType.KEYCARD:
-      player.keys++;
-      addToInventory(player, ItemType.KEYCARD);
-      break;
-    case ItemType.PISTOL:
-      if (!player.inventorySlots.some((s) => s.type === ItemType.PISTOL)) {
-        const added = addToInventory(
-          player,
-          ItemType.PISTOL,
-          player.selectedBarSlot,
-        );
-        if (!added) {
-          return;
-        }
-      } else {
-        // Already have a pistol — convert to ammo
-        player.ammoReserve += 12;
-      }
+      if (!addToInventory(player, ItemType.KEYCARD) && item.manualPickup)
+        return;
+      player.keys += positiveAmount(item.amount, 1);
       break;
     case ItemType.GRENADE: {
       const amount = positiveAmount(item.amount, 1);
@@ -918,10 +909,12 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
       }
       break;
     case ItemType.POWERCELL: {
+      if (!addToInventory(player, ItemType.POWERCELL) && item.manualPickup)
+        return;
       // Power cells are carried now; using one or reloading a laser spends it.
       player.itemCounts[ItemType.POWERCELL] =
-        (player.itemCounts[ItemType.POWERCELL] ?? 0) + 1;
-      addToInventory(player, ItemType.POWERCELL);
+        (player.itemCounts[ItemType.POWERCELL] ?? 0) +
+        (item.manualPickup ? positiveAmount(item.amount, 1) : 1);
       break;
     }
     default: {
@@ -929,32 +922,32 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
       // currency, junk). This is what makes new items actually land in the
       // inventory instead of vanishing.
       const def = ITEM_DEFS[item.type];
-      if (STACKABLE_ITEMS_SET.has(item.type)) {
-        const amt = positiveAmount(item.amount, 1);
-        player.itemCounts[item.type] =
-          (player.itemCounts[item.type] ?? 0) + amt;
-      }
-
       const isWeapon =
         def?.category === "weapon-ranged" || def?.category === "weapon-melee";
       const added = addToInventory(
         player,
         item.type,
         isWeapon ? player.selectedBarSlot : -1,
+        item.rarity,
       );
       if (!added) {
         return; // leave the item on the ground (don't destroy)
       }
 
-      // New weapons enter the inventory without changing the active slot.
-      if (item.type === ItemType.LASER_PISTOL && player.laserCharge <= 0) {
-        // Laser pistols are found half-drained.
-        player.laserCharge = Math.floor(player.laserChargeMax * 0.5);
+      if (STACKABLE_ITEMS_SET.has(item.type)) {
+        const amt = positiveAmount(item.amount, 1);
+        player.itemCounts[item.type] =
+          (player.itemCounts[item.type] ?? 0) + amt;
       }
 
-      // Armor stacks up to the best jacket worn.
-      if (def?.category === "armor") {
-        player.armor = Math.max(player.armor, ARMOR_PER_JACKET);
+      // New weapons enter the inventory without changing the active slot.
+      if (
+        item.type === ItemType.LASER_PISTOL &&
+        !item.manualPickup &&
+        player.laserCharge <= 0
+      ) {
+        // Laser pistols are found half-drained.
+        player.laserCharge = Math.floor(player.laserChargeMax * 0.5);
       }
 
       break;

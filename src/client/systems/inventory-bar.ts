@@ -1,17 +1,33 @@
 import {
+  createInventoryTrash,
+  DraggedItem,
+  InventoryDiscard,
+  InventoryDrag,
+} from "./inventory-drag";
+import {
   slotBindingLabel,
   KeyBindingAction,
   keyCodeToLabel,
   UserPreferences,
 } from "./preferences";
-import { INVENTORY_BAR_SIZE, ItemType, Player } from "../../engine/types";
-import { SPRITE_COORDS, SPRITE_SIZE } from "../../engine/config/sprites";
+import {
+  INVENTORY_BAR_SIZE,
+  ItemType,
+  Player,
+  Rarity,
+} from "../../engine/types";
+import {
+  SPRITE_COORDS,
+  SPRITE_SIZE,
+  itemSpriteKey,
+} from "../../engine/config/sprites";
 import { isPlaceableItem } from "../../engine/content/block-defs";
 import {
   getSlotActions,
   getSlotDisplayCount,
   getSlotLabel,
 } from "../../engine/utils/inventory";
+import { isRankedItem } from "../../engine/utils/equipment";
 import { escapeHtml } from "./html-escape";
 
 const ICON_SIZE = 32;
@@ -45,6 +61,16 @@ export class InventoryBar {
   private spriteSheet: HTMLImageElement | null = null;
   private pendingRender: Player | null = null;
 
+  private readonly trash = createInventoryTrash("Trash");
+  private readonly drag = new InventoryDrag(
+    (item, target) => this.finishDrag(item, target),
+    (active) => {
+      this.trash.hidden = !active;
+      if (active) this.hideTooltip();
+    },
+  );
+  private skipClick = false;
+
   constructor() {
     this.container = this.buildContainer();
     this.tooltipEl = this.buildTooltip();
@@ -75,6 +101,9 @@ export class InventoryBar {
       bar.appendChild(slot);
     }
 
+    this.trash.hidden = true;
+    bar.append(this.trash);
+
     // Float over the game canvas — inserted as last child of .game-area
     // (position: absolute anchors it to .game-area which has position: relative)
     const gameArea = document.querySelector(".game-area");
@@ -91,6 +120,7 @@ export class InventoryBar {
     const slot = document.createElement("div");
     slot.className = "inv-slot";
     slot.dataset.slot = String(index);
+    slot.dataset.inventoryIndex = String(index);
 
     const keyLabel = document.createElement("span");
     keyLabel.className = "inv-slot-key";
@@ -117,9 +147,24 @@ export class InventoryBar {
 
     slot.addEventListener("mouseenter", () => this.showTooltip(slot, index));
     slot.addEventListener("mouseleave", () => this.hideTooltip());
+    slot.addEventListener("mousedown", (e) => {
+      this.skipClick = false;
+      const item = this._lastPlayer?.inventorySlots[index];
+      if (item?.type)
+        this.drag.begin(
+          e,
+          {
+            index,
+            type: item.type,
+            rarity: item.rarity ?? "common",
+          },
+          icon,
+        );
+    });
     slot.addEventListener("click", (e) => {
       e.stopPropagation();
-      this.onSlotClick?.(index);
+      if (!this.skipClick) this.onSlotClick?.(index);
+      this.skipClick = false;
     });
 
     return slot;
@@ -145,6 +190,27 @@ export class InventoryBar {
     };
   }
 
+  public onInventorySwap: ((from: number, to: number) => void) | null = null;
+  public onInventoryDiscard: InventoryDiscard | null = null;
+
+  private finishDrag(item: DraggedItem, target: Element | null): void {
+    this.skipClick = true;
+    const current = this._lastPlayer?.inventorySlots[item.index];
+    if (
+      current?.type !== item.type ||
+      (current.rarity ?? "common") !== item.rarity
+    )
+      return;
+    const slot = target?.closest<HTMLElement>("[data-inventory-index]");
+    if (slot) {
+      this.onInventorySwap?.(item.index, Number(slot.dataset.inventoryIndex));
+    } else if (target?.closest("[data-inventory-trash]")) {
+      this.onInventoryDiscard?.(item, "trash");
+    } else if (!target?.closest("#inventory-bar")) {
+      this.onInventoryDiscard?.(item, "ground");
+    }
+  }
+
   public onSlotClick: ((index: number) => void) | null = null;
 
   public render(player: Player): void {
@@ -167,6 +233,9 @@ export class InventoryBar {
 
     slotEl.classList.toggle("selected", isSelected);
     slotEl.classList.toggle("empty", !slot?.type);
+    slotEl.dataset.rarity = isRankedItem(slot?.type ?? null)
+      ? (slot.rarity ?? "common")
+      : "";
     // While the Matter Manipulator is active, grey out anything it can't place
     // so the player can see at a glance what's buildable.
     const unplaceable =
@@ -184,7 +253,7 @@ export class InventoryBar {
     ctx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
 
     if (slot?.type) {
-      this.drawSprite(ctx, slot.type, player);
+      this.drawSprite(ctx, slot.type, slot.rarity);
     }
 
     // Count badge
@@ -222,11 +291,11 @@ export class InventoryBar {
   private drawSprite(
     ctx: CanvasRenderingContext2D,
     itemType: ItemType,
-    _player: Player,
+    rarity?: Rarity,
   ): void {
     if (!this.spriteSheet) return;
 
-    const coords = SPRITE_COORDS[itemType];
+    const coords = SPRITE_COORDS[itemSpriteKey(itemType, rarity)];
     if (!coords) return;
 
     const srcX = coords.x * SPRITE_SIZE;
@@ -257,8 +326,11 @@ export class InventoryBar {
     const slot = this._lastPlayer.inventorySlots[index];
     if (!slot?.type) return;
 
-    const label = getSlotLabel(slot.type);
-    const actions = getSlotActions(slot.type);
+    const rarity = isRankedItem(slot.type)
+      ? (slot.rarity ?? "common")
+      : undefined;
+    const label = getSlotLabel(slot.type, rarity);
+    const actions = getSlotActions(slot.type, rarity);
     const count = getSlotDisplayCount(this._lastPlayer, index);
 
     this.tooltipEl.innerHTML = renderInventoryTooltipHtml(
@@ -293,10 +365,12 @@ export class InventoryBar {
   }
 
   public setVisible(visible: boolean): void {
+    if (!visible) this.drag.cancel();
     this.container.style.display = visible ? "" : "none";
   }
 
   public dispose(): void {
+    this.drag.cancel();
     this.container.remove();
     this.tooltipEl.remove();
   }

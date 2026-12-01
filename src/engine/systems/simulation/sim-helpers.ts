@@ -18,10 +18,11 @@ import {
   MONSTER_ACTION_DELAY,
   UTILITY_BOT_REPAIR_COOLDOWN,
   SKULKER_SHOOT_COOLDOWN,
+  TRI_CORNE_RAM_RECOVERY,
 } from "./constants";
 import { EIGHT_WAY_DIRECTIONS } from "../../utils/helpers";
 import { MonsterType, WeaponType } from "../../types";
-import { wrapDelta } from "../../utils/wrap";
+import { wrapDelta, wrapValue } from "../../utils/wrap";
 
 /** Coerce an optional amount to a positive integer, or use the fallback. */
 export function positiveAmount(
@@ -57,7 +58,8 @@ export function hasRestThreat(state: GameState, player: Player): boolean {
     if (
       entity.kind !== EntityKind.MONSTER ||
       (entity as Monster).hp <= 0 ||
-      (entity as Monster).friendly
+      (entity as Monster).friendly ||
+      (entity.type === MonsterType.TRI_CORNE && entity.peaceful)
     ) {
       return false;
     }
@@ -265,6 +267,12 @@ export function getActionCost(
   // In real-time mode, monsters act slower to give player reaction time at high tick rates
   if (actor.kind === EntityKind.MONSTER) {
     const monster = actor as Monster;
+    if (
+      monster.type === MonsterType.TRI_CORNE &&
+      cmd.type === CommandType.MELEE
+    ) {
+      return TRI_CORNE_RAM_RECOVERY;
+    }
     // Repair workers pause a bit longer after each repair.
     if (
       (monster.type === MonsterType.UTILITY_BOT ||
@@ -327,6 +335,7 @@ export function hasClearLineOfSight(
   startWorldY: number,
   endWorldX: number,
   endWorldY: number,
+  wraps: boolean = false,
 ): boolean {
   const gridX1 = Math.floor(startWorldX / CELL_CONFIG.w);
   const gridY1 = Math.floor(startWorldY / CELL_CONFIG.h);
@@ -334,7 +343,12 @@ export function hasClearLineOfSight(
   const gridY2 = Math.floor(endWorldY / CELL_CONFIG.h);
 
   return bresenhamLine(gridX1, gridY1, gridX2, gridY2, (x, y) => {
-    if (tiles.opaque(x, y)) {
+    if (
+      tiles.opaque(
+        wraps ? wrapValue(x, tiles.width) : x,
+        wraps ? wrapValue(y, tiles.height) : y,
+      )
+    ) {
       if ((x !== gridX1 || y !== gridY1) && (x !== gridX2 || y !== gridY2)) {
         return false;
       }
@@ -347,6 +361,7 @@ export function findMeleeTarget(
   state: GameState,
   player: Player,
   facingAngle: number,
+  reach: number = CELL_CONFIG.w * 1.5,
 ): Monster | null {
   let best: Monster | null = null;
   let bestDistance = Infinity;
@@ -357,7 +372,18 @@ export function findMeleeTarget(
     const dx = monster.worldX - player.worldX;
     const dy = monster.worldY - player.worldY;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance > CELL_CONFIG.w * 1.5) continue;
+    if (distance > reach) continue;
+    if (
+      reach > CELL_CONFIG.w * 1.5 &&
+      !hasClearLineOfSight(
+        state.tiles,
+        player.worldX,
+        player.worldY,
+        monster.worldX,
+        monster.worldY,
+      )
+    )
+      continue;
 
     const angleTo = Math.atan2(dy, dx);
     const delta = Math.abs(normalizeAngle(angleTo - facingAngle));

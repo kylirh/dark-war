@@ -431,6 +431,15 @@ describe("dungeon item spawning", () => {
     return Array.from({ length: count }, () => type);
   }
 
+  const weaponDrops = [
+    ...repeat(ItemType.PISTOL, 2),
+    ItemType.LASER_PISTOL,
+    ...repeat(ItemType.GYROJET_SMG, 2),
+    ...repeat(ItemType.GYROJET_SHOTGUN, 2),
+    ...repeat(ItemType.MACRO_METAL_SWORD, 2),
+    ItemType.VIBRA_SWORD,
+  ];
+
   it("spawns the depth-1 table in call order", () => {
     expect(itemSpawnSequence(1)).toEqual([
       ...repeat(ItemType.AMMO, 10),
@@ -441,6 +450,7 @@ describe("dungeon item spawning", () => {
       ...repeat(ItemType.LAND_MINE, 3),
       ...repeat(ItemType.POWERCELL, 2),
       ...repeat(ItemType.PICKAXE, 1),
+      ...weaponDrops,
     ]);
   });
 
@@ -455,6 +465,7 @@ describe("dungeon item spawning", () => {
       // 2 + floor(depth / 4).
       ...repeat(ItemType.POWERCELL, 3),
       ...repeat(ItemType.PICKAXE, 1),
+      ...weaponDrops,
     ]);
   });
 });

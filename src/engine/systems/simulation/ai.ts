@@ -1,3 +1,4 @@
+import { triCorneRamTarget, updateTriCorneSteering } from "./tri-corne";
 import {
   GameState,
   Command,
@@ -1250,11 +1251,13 @@ function smashWallTowardPlayer(state: GameState, monster: Monster): void {
 }
 
 export function updateMonsterSteering(state: GameState): void {
+  updateTriCorneSteering(state);
   // Steering may consume floor items. Iterate a snapshot so removing an item
   // earlier in the live array cannot skip a later monster.
   for (const entity of state.entities.slice()) {
     if (entity.kind !== EntityKind.MONSTER) continue;
     const monster = entity as Monster;
+    if (monster.type === MonsterType.TRI_CORNE) continue;
     if (!("worldX" in monster) || !("worldY" in monster)) continue;
     updateDreadnaughtAmbience(state, monster);
     updateFlutterbangAmbience(state, monster);
@@ -1612,6 +1615,20 @@ function decideMonsterCommand(
   monster: Monster,
   tick: number,
 ): Command | null {
+  if (monster.type === MonsterType.TRI_CORNE) {
+    const target = triCorneRamTarget(state, monster);
+    return target
+      ? {
+          id: crypto.randomUUID(),
+          tick,
+          actorId: monster.id,
+          type: CommandType.MELEE,
+          data: { type: "MELEE", targetId: target.id },
+          priority: 0,
+          source: "AI",
+        }
+      : null;
+  }
   if (isSpeakerInConversation(state, monster.id)) {
     return makeWaitCommand(monster, tick);
   }
