@@ -284,6 +284,7 @@ files without coordination. Before starting:
 | Controls    | Local worktree | Inventory and hotbar drag actions, plus right-click world interaction              | implemented | Shared inventory commands and authoritative room replication      |
 | Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
 | Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
+| Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21

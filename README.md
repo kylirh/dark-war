@@ -109,6 +109,22 @@ For playing across the internet or testing locally:
    npm run online:client
    ```
 
+### Browser Development
+
+```bash
+npm run dev:web -- --open
+```
+
+Vite serves the game at <http://localhost:5174/>. Edits to the stylesheets in
+`app/assets/css` update the running game. When a source edit triggers a full
+reload, the browser restores the current single-player run in the same tab and
+skips the title and intro screens. A manual refresh works the same way.
+
+This development checkpoint lives in tab-local browser storage, separate from
+the game's save slots. It restores the player, world, and simulation state.
+Multiplayer sessions remain server-authoritative, and the terrain prototype
+starts from its fixture.
+
 ### Watch Mode
 
 For active development with auto-rebuild on file changes:

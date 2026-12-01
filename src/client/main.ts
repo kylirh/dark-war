@@ -10,6 +10,10 @@ import { DevelopmentCommands } from "./systems/development-commands";
 import { wrapDelta } from "../engine/utils/wrap";
 import { findReadableSign } from "../engine/systems/simulation/signs";
 import { FrameProfiler } from "./systems/frame-profiler";
+import {
+  takeDevelopmentCheckpoint,
+  writeDevelopmentCheckpoint,
+} from "./systems/development-checkpoint";
 import { Game } from "../engine/core/game";
 import { GameLoop } from "../engine/core/game-loop";
 import { isDebug, setDebug, toggleDebug } from "../engine/utils/debug";
@@ -183,6 +187,10 @@ const MM_CURSOR_CSS =
 // CTDM time dilation constants
 const CTDM_IDLE_SCALE = 0.35; // Timescale when CTDM is active but no threat detected
 
+declare const __DARK_WAR_BROWSER_DEV__: boolean;
+const BROWSER_DEVELOPMENT =
+  typeof __DARK_WAR_BROWSER_DEV__ !== "undefined" && __DARK_WAR_BROWSER_DEV__;
+
 type InitialGameMode = "new" | "load";
 
 interface DarkWarApplication {
@@ -192,6 +200,7 @@ interface DarkWarApplication {
 interface DarkWarOptions {
   initialGame?: InitialGameMode;
   initialLoadSlot?: number;
+  developmentGame?: Game;
   /** Launch the deterministic Milestone 1 visual terrain fixture. */
   terrainPrototype?: boolean;
   /** Pre-connected multiplayer client (bypasses URL-param based connection). */
@@ -488,6 +497,8 @@ class DarkWar {
     this.handleRespawn();
   };
 
+  private checkpointBeforeReload?: () => void;
+
   constructor(options: DarkWarOptions = {}) {
     if (isDebug()) console.time("Game initialization");
     this.preferences = loadPreferences();
@@ -510,7 +521,8 @@ class DarkWar {
       this.multiplayerMode = this.multiplayerConfig.mode;
     }
 
-    this.game = new Game({ mode: this.multiplayerMode });
+    this.game =
+      options.developmentGame ?? new Game({ mode: this.multiplayerMode });
     if (isDebug()) console.timeEnd("Create Game instance");
 
     if (isDebug()) console.time("Create Physics");
@@ -689,7 +701,16 @@ class DarkWar {
       }
       this.finishInitialGameStartup();
     } else {
-      if (options.initialGame === "load") {
+      if (BROWSER_DEVELOPMENT) {
+        this.checkpointBeforeReload = () => {
+          if (this.hasStartedGameLoop) writeDevelopmentCheckpoint(this.game);
+        };
+        window.addEventListener("pagehide", this.checkpointBeforeReload);
+      }
+      if (options.developmentGame) {
+        this.syncOfflineDeathState(this.game.getState());
+        this.finishInitialGameStartup(false);
+      } else if (options.initialGame === "load") {
         this.loadInitialSavedGame(options.initialLoadSlot);
       } else {
         if (isDebug()) console.time("Start new game");
@@ -718,12 +739,12 @@ class DarkWar {
     this.finishInitialGameStartup();
   }
 
-  private finishInitialGameStartup(): void {
+  private finishInitialGameStartup(showOpeningAlert = true): void {
     if (this.hasStartedGameLoop) {
       return;
     }
     this.hasStartedGameLoop = true;
-    this.showOpeningAlert();
+    if (showOpeningAlert) this.showOpeningAlert();
     if (isDebug()) console.time("First render");
     this.render();
     if (isDebug()) console.timeEnd("First render");
@@ -3232,6 +3253,9 @@ class DarkWar {
   }
 
   public dispose(): void {
+    if (BROWSER_DEVELOPMENT && this.checkpointBeforeReload) {
+      window.removeEventListener("pagehide", this.checkpointBeforeReload);
+    }
     this.gameLoop.stop();
     this.cancelAutoMove();
     this.gameMenu.dispose();
@@ -3673,6 +3697,7 @@ const createDarkWarApp = (): void => {
   const startGame = (
     mode: InitialGameMode = "new",
     loadSlot?: number,
+    developmentGame?: Game,
   ): void => {
     window.darkWarApp?.dispose();
     Music.setScene("outside-peaceful");
@@ -3680,6 +3705,7 @@ const createDarkWarApp = (): void => {
     window.darkWarApp = new DarkWar({
       initialGame: mode,
       initialLoadSlot: loadSlot,
+      developmentGame,
       terrainPrototype: shouldShowTerrainPrototype && mode === "new",
     });
   };
@@ -3700,14 +3726,18 @@ const createDarkWarApp = (): void => {
     document.body.classList.remove("startup-loading");
   };
 
-  if (shouldSkipTitle) {
+  const developmentGame =
+    BROWSER_DEVELOPMENT && getMultiplayerConfigFromUrl().mode === "offline"
+      ? takeDevelopmentCheckpoint()
+      : undefined;
+  if (developmentGame || shouldSkipTitle) {
     document.documentElement.classList.remove("title-screen-active");
     document.body.classList.remove("title-screen-active");
     retroWindowChrome.showGameChrome();
-    if (shouldShowMenu) {
+    if (!developmentGame && shouldShowMenu) {
       showMainMenu();
     } else {
-      startGame("new");
+      startGame("new", undefined, developmentGame);
       document.body.classList.remove("startup-loading");
     }
     return;

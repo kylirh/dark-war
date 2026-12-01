@@ -54,6 +54,7 @@ export default defineConfig(({ command }) => ({
   },
 
   define: {
+    __DARK_WAR_BROWSER_DEV__: JSON.stringify(command === "serve"),
     // Build-time seed for the engine debug flag (see src/engine/utils/debug.ts).
     // Inlined as a literal rather than read via import.meta.env, which is not
     // valid in the IIFE bundle format this project ships.
