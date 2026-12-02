@@ -1,3 +1,7 @@
+import type {
+  FlightShip,
+  FlightState,
+} from "../src/engine/flight/flight-world";
 import type { WorldAddress } from "../src/engine/core/world-space";
 /** Versioned, atomic checkpoints for named multiplayer room worlds. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -9,12 +13,14 @@ export interface SavedRoomPilot {
   verifier: string;
   player: Player;
   address: WorldAddress;
+  ship?: FlightShip;
 }
 
 export interface RoomCheckpoint {
   seed: number;
   worlds: SerializedState[];
   pilots?: SavedRoomPilot[];
+  flight?: FlightState;
 }
 
 export function loadRoomCheckpoint(

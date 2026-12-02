@@ -1,3 +1,7 @@
+import type { HullId } from "../engine/flight/flight-content";
+import type { FlightShip } from "../engine/flight/flight-world";
+import type { FlightInputSample, FlightMode } from "./flight-input";
+import { decodeFlightFrame, FlightFrame } from "./flight-snapshot";
 import { SerializedState } from "../engine/types";
 import { NetworkAction, PROTOCOL_VERSION } from "./protocol";
 import { StateDelta, applyStateDelta } from "./state-delta";
@@ -41,6 +45,7 @@ type ServerMessage =
     }
   | { type: "state_full"; state: SerializedState; seq: number; ackSeq?: number }
   | { type: "state_delta"; delta: StateDelta; ackSeq?: number }
+  | FlightMode
   | { type: "error"; message: string };
 
 export class MultiplayerClient {
@@ -62,6 +67,62 @@ export class MultiplayerClient {
   // incoming deltas are applied onto. Null until the first keyframe arrives.
   private stateBaseline: SerializedState | null = null;
   private baselineSeq = 0;
+
+  private flightMode?: FlightMode;
+  private flightBaseSeq = 0;
+  private flightActors = new Map<string, FlightShip>();
+  private onFlightCallback?: (
+    mode: FlightMode,
+    frame: FlightFrame,
+    visible: FlightShip[],
+  ) => void;
+
+  /** Receive a reconstructed flight view from the ordered binary stream. */
+  public onFlight(
+    callback: (
+      mode: FlightMode,
+      frame: FlightFrame,
+      visible: FlightShip[],
+    ) => void,
+  ): void {
+    this.onFlightCallback = callback;
+  }
+
+  public boardHull(hull: HullId): void {
+    this.send({ type: "flight_board", hull });
+  }
+
+  public sendFlightInputs(
+    epoch: number,
+    samples: readonly FlightInputSample[],
+  ): void {
+    this.send({ type: "flight_input", epoch, samples });
+  }
+
+  public landFlight(epoch: number): void {
+    this.send({ type: "flight_land", epoch });
+  }
+
+  private resetFlight(mode?: FlightMode): void {
+    this.flightMode = mode;
+    this.flightBaseSeq = 0;
+    this.flightActors.clear();
+  }
+
+  private handleFlightFrame(buffer: ArrayBuffer): void {
+    const mode = this.flightMode;
+    const frame = decodeFlightFrame(buffer);
+    if (!mode || frame?.epoch !== mode.epoch) return;
+    if (frame.baseSeq !== this.flightBaseSeq && frame.baseSeq !== 0) {
+      this.requestKeyframe();
+      return;
+    }
+    if (frame.baseSeq === 0) this.flightActors.clear();
+    for (const id of frame.removed) this.flightActors.delete(id);
+    for (const actor of frame.upserts) this.flightActors.set(actor.id, actor);
+    this.flightBaseSeq = frame.seq;
+    this.onFlightCallback?.(mode, frame, [...this.flightActors.values()]);
+  }
 
   private onStateCallback?: (state: SerializedState) => void;
   private onConnectedCallback?: (
@@ -98,6 +159,7 @@ export class MultiplayerClient {
       ? new WebSocket(url.toString(), [`pilot.${credential}`])
       : new WebSocket(url.toString());
 
+    this.socket.binaryType = "arraybuffer";
     this.socket.addEventListener("open", () => {
       this.reconnectAttempts = 0;
       if (this.reconnectTimer !== null) {
@@ -277,6 +339,10 @@ export class MultiplayerClient {
   }
 
   private handleMessage(rawData: unknown): void {
+    if (rawData instanceof ArrayBuffer) {
+      this.handleFlightFrame(rawData);
+      return;
+    }
     const text =
       typeof rawData === "string"
         ? rawData
@@ -316,6 +382,7 @@ export class MultiplayerClient {
       this.lastAckedSeq = 0;
       this.stateBaseline = null;
       this.baselineSeq = 0;
+      this.resetFlight();
       this.onConnectedCallback?.(
         message.playerId,
         message.roomId,
@@ -341,7 +408,30 @@ export class MultiplayerClient {
       return;
     }
 
+    if (message.type === "flight_mode") {
+      if (
+        typeof message.actorId !== "string" ||
+        !Number.isSafeInteger(message.epoch) ||
+        !Number.isSafeInteger(message.tick) ||
+        !Number.isFinite(message.width) ||
+        !Number.isFinite(message.height) ||
+        !Array.isArray(message.rocks) ||
+        message.rocks.length > 1024 ||
+        message.rocks.some(
+          (rock) =>
+            !rock ||
+            !Number.isFinite(rock.x) ||
+            !Number.isFinite(rock.y) ||
+            !Number.isFinite(rock.radius) ||
+            rock.radius <= 0,
+        )
+      )
+        return;
+      this.resetFlight(message);
+      return;
+    }
     if (message.type === "state_full") {
+      this.resetFlight();
       if (message.state == null || typeof message.state !== "object") return;
       this.applyAck(message.ackSeq);
       this.stateBaseline = message.state;

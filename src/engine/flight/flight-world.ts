@@ -151,43 +151,49 @@ export function stepFlight(
   state: FlightState,
   inputs: ReadonlyMap<string, FlightControls>,
 ): void {
-  for (const ship of state.ships) {
-    const intent = inputs.get(ship.id) ?? FLIGHT_IDLE;
-    ship.previousX = ship.x;
-    ship.previousY = ship.y;
-    ship.previousHeading = ship.heading;
-    const hull = HULLS[ship.hull];
-    ship.heading =
-      (ship.heading + intent.turn * hull.turn * FLIGHT_STEP_SECONDS + TAU) %
-      TAU;
-    ship.thrusting = intent.brake ? 0 : intent.thrust;
-    if (intent.brake) {
-      const speed = Math.hypot(ship.vx, ship.vy);
-      const fraction =
-        speed > 0 ? Math.max(0, 1 - (310 * FLIGHT_STEP_SECONDS) / speed) : 0;
-      ship.vx *= fraction;
-      ship.vy *= fraction;
-    } else {
-      const impulse =
-        ship.thrusting *
-        hull.thrust *
-        FLIGHT_STEP_SECONDS *
-        (ship.thrusting < 0 ? 0.58 : 1);
-      ship.vx += Math.cos(ship.heading) * impulse;
-      ship.vy += Math.sin(ship.heading) * impulse;
-    }
-    const speed = Math.hypot(ship.vx, ship.vy);
-    if (speed > hull.speed) {
-      ship.vx *= hull.speed / speed;
-      ship.vy *= hull.speed / speed;
-    }
-    ship.x += ship.vx * FLIGHT_STEP_SECONDS;
-    ship.y += ship.vy * FLIGHT_STEP_SECONDS;
-    keepInside(ship, state);
-    for (const rock of state.rocks) resolveRockContact(ship, rock);
-    keepInside(ship, state);
-  }
+  for (const ship of state.ships)
+    stepFlightShip(state, ship, inputs.get(ship.id) ?? FLIGHT_IDLE);
   state.tick++;
+}
+
+/** Integrate one ship, shared by authoritative stepping and local prediction. */
+export function stepFlightShip(
+  state: FlightState,
+  ship: FlightShip,
+  intent: FlightControls,
+): void {
+  ship.previousX = ship.x;
+  ship.previousY = ship.y;
+  ship.previousHeading = ship.heading;
+  const hull = HULLS[ship.hull];
+  ship.heading =
+    (ship.heading + intent.turn * hull.turn * FLIGHT_STEP_SECONDS + TAU) % TAU;
+  ship.thrusting = intent.brake ? 0 : intent.thrust;
+  if (intent.brake) {
+    const speed = Math.hypot(ship.vx, ship.vy);
+    const fraction =
+      speed > 0 ? Math.max(0, 1 - (310 * FLIGHT_STEP_SECONDS) / speed) : 0;
+    ship.vx *= fraction;
+    ship.vy *= fraction;
+  } else {
+    const impulse =
+      ship.thrusting *
+      hull.thrust *
+      FLIGHT_STEP_SECONDS *
+      (ship.thrusting < 0 ? 0.58 : 1);
+    ship.vx += Math.cos(ship.heading) * impulse;
+    ship.vy += Math.sin(ship.heading) * impulse;
+  }
+  const speed = Math.hypot(ship.vx, ship.vy);
+  if (speed > hull.speed) {
+    ship.vx *= hull.speed / speed;
+    ship.vy *= hull.speed / speed;
+  }
+  ship.x += ship.vx * FLIGHT_STEP_SECONDS;
+  ship.y += ship.vy * FLIGHT_STEP_SECONDS;
+  keepInside(ship, state);
+  for (const rock of state.rocks) resolveRockContact(ship, rock);
+  keepInside(ship, state);
 }
 
 function keepInside(ship: FlightShip, state: FlightState): void {

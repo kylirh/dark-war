@@ -1,3 +1,28 @@
+import {
+  FLIGHT_DOCKS,
+  HULLS,
+  HullId,
+} from "../src/engine/flight/flight-content";
+import {
+  canDock,
+  createFlightSystem,
+  FlightShip,
+  FlightState,
+  launchFlightShip,
+  stepFlight,
+} from "../src/engine/flight/flight-world";
+import {
+  FLIGHT_IDLE,
+  FlightControls,
+} from "../src/engine/flight/flight-controls";
+import { atShipyard } from "../src/engine/flight/pilot-progress";
+import { encodeFlightFrame, flightFrame } from "../src/net/flight-snapshot";
+import {
+  FLIGHT_SUBSTEPS,
+  FlightInputSample,
+  FlightMode,
+  isFlightInput,
+} from "../src/net/flight-input";
 import { createHash } from "node:crypto";
 import {
   createRoomCheckpointWriter,
@@ -93,13 +118,23 @@ type IncomingMessage2 =
   | { type: "start_game" }
   | { type: "set_name"; name: string }
   | { type: "request_respawn" }
-  | { type: "request_keyframe" };
+  | { type: "request_keyframe" }
+  | { type: "flight_board"; hull: HullId }
+  | { type: "flight_input"; epoch: number; samples: FlightInputSample[] }
+  | { type: "flight_land"; epoch: number };
 
 interface RoomClient {
   socket: WebSocket;
   playerId: string;
   name: string;
   verifier?: string;
+  flightEpoch: number;
+  flightBaseline: FlightShip[];
+  flightBaseSeq: number;
+  flightInputs: Map<number, FlightInputSample>;
+  flightControl: FlightControls;
+  flightLastApplied: number;
+  flightLastInputTick: number;
   // Highest input seq we have processed from this client, echoed back in
   // state messages so the client can reconcile its prediction.
   lastProcessedSeq: number;
@@ -135,6 +170,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isIncomingMessage(value: unknown): value is IncomingMessage2 {
   if (!isRecord(value) || typeof value.type !== "string") return false;
   if (value.type === "set_name") return typeof value.name === "string";
+  if (value.type === "flight_board")
+    return (
+      typeof value.hull === "string" &&
+      Object.prototype.hasOwnProperty.call(HULLS, value.hull)
+    );
+  if (value.type === "flight_land") return Number.isSafeInteger(value.epoch);
+  if (value.type === "flight_input")
+    return (
+      Number.isSafeInteger(value.epoch) &&
+      Array.isArray(value.samples) &&
+      value.samples.length <= FLIGHT_SUBSTEPS &&
+      value.samples.every(isFlightInput)
+    );
   return (
     value.type === "velocity" ||
     value.type === "action" ||
@@ -169,6 +217,8 @@ class LevelWorld {
 export class RoomSession {
   private readonly id: string;
   private readonly worlds = new Map<string, LevelWorld>();
+  private flightWorld?: FlightState;
+  private readonly flyingPilots = new Map<string, SavedRoomPilot>();
   private readonly playerLocation = new Map<string, string>();
   private readonly clients = new Map<WebSocket, RoomClient>();
   private readonly closeRoom: (roomId: string) => void;
@@ -194,6 +244,7 @@ export class RoomSession {
       : undefined;
     this.worldSeed = saved?.seed ?? RNG.int(0x40000000);
     this.checkpointed = saved !== undefined;
+    this.flightWorld = saved?.flight;
     if (saveDirectory)
       this.checkpointWriter = createRoomCheckpointWriter(saveDirectory, id);
     for (const pilot of saved?.pilots ?? []) {
@@ -257,6 +308,14 @@ export class RoomSession {
       const pending = this.checkpointWriter.write({
         seed: this.worldSeed,
         pilots: [...pilots.values()],
+        ...(this.flightWorld && {
+          flight: {
+            ...this.flightWorld,
+            ships: this.flightWorld.ships.filter(
+              (ship) => !this.flyingPilots.has(ship.id),
+            ),
+          },
+        }),
         worlds: [...this.worlds.values()].map(({ game }) => {
           const state = game.serialize();
           // The serializer requires a player to hydrate. Use a temporary
@@ -271,6 +330,13 @@ export class RoomSession {
   }
 
   private capturePilot(client: RoomClient): SavedRoomPilot | undefined {
+    const flying = this.flyingPilots.get(client.playerId);
+    if (flying && client.verifier) {
+      const ship = this.flightWorld?.ships.find(
+        (actor) => actor.id === client.playerId,
+      );
+      return { ...flying, ...(ship && { ship: { ...ship } }) };
+    }
     const world = this.worldOfPlayer(client.playerId);
     const player = world?.game.getPlayerById(client.playerId);
     if (!client.verifier || !world || !player) return undefined;
@@ -313,6 +379,16 @@ export class RoomSession {
 
   private addPlayerToWorld(playerId: string, depth: number): void {
     const saved = this.suspendedPilots.get(playerId);
+    if (saved?.ship) {
+      this.flightWorld ??= createFlightSystem(this.worldSeed);
+      const { ship, ...pilot } = saved;
+      this.flightWorld.ships.push(ship);
+      this.flyingPilots.set(playerId, pilot);
+      this.suspendedPilots.delete(playerId);
+      const client = this.clientByPlayerId(playerId);
+      if (client) this.resetFlightConnection(client);
+      return;
+    }
     const world = saved
       ? this.getOrCreateWorld(
           saved.address,
@@ -328,6 +404,131 @@ export class RoomSession {
     world.players.add(playerId);
     this.playerLocation.set(playerId, worldAddressKey(world.address));
     world.physics.rebuildAll(world.game.getState());
+  }
+
+  private resetFlightConnection(client: RoomClient): void {
+    client.flightEpoch++;
+    client.flightBaseSeq = 0;
+    client.flightBaseline = [];
+    client.flightInputs.clear();
+    client.flightControl = FLIGHT_IDLE;
+    client.flightLastApplied = 0;
+    client.flightLastInputTick = 0;
+  }
+
+  private boardHull(client: RoomClient, hull: HullId): void {
+    const world = this.worldOfPlayer(client.playerId);
+    const player = world?.game.getPlayerById(client.playerId);
+    if (
+      !world ||
+      !player ||
+      !atShipyard(world.game.getState(), player) ||
+      !player.pilot?.hulls.includes(hull)
+    )
+      return;
+    this.flightWorld ??= createFlightSystem(this.worldSeed);
+    const ship = launchFlightShip(this.flightWorld, player.id, hull, "baddlar");
+    if (!ship) return;
+    const pilot = world.game.serializePilot(player);
+    world.game.detachPlayer(player.id);
+    world.players.delete(player.id);
+    world.physics.syncEntityBodies(world.game.getState());
+    this.playerLocation.delete(player.id);
+    this.flyingPilots.set(player.id, {
+      player: pilot,
+      address: world.address,
+      verifier: client.verifier ?? "",
+    });
+    this.resetFlightConnection(client);
+  }
+
+  private groundPilot(playerId: string, destination: WorldAddress): boolean {
+    const pilot = this.flyingPilots.get(playerId);
+    if (!pilot || !this.flightWorld) return false;
+    const world = this.getOrCreateWorld(destination, 0);
+    const [x, y] = world.game.getState().playerStart;
+    const player = {
+      ...pilot.player,
+      worldX: (x + 0.5) * CELL_CONFIG.w,
+      worldY: (y + 0.5) * CELL_CONFIG.h,
+    };
+    world.game.resumeNetworkPlayer(player);
+    world.players.add(playerId);
+    world.physics.syncEntityBodies(world.game.getState());
+    this.playerLocation.set(playerId, worldAddressKey(world.address));
+    this.flyingPilots.delete(playerId);
+    this.flightWorld.ships = this.flightWorld.ships.filter(
+      (ship) => ship.id !== playerId,
+    );
+    const client = this.clientByPlayerId(playerId);
+    if (client) {
+      this.resetFlightConnection(client);
+      client.needsKeyframe = true;
+    }
+    return true;
+  }
+
+  private stepFlightWorld(): void {
+    const world = this.flightWorld;
+    if (!world || this.flyingPilots.size === 0) return;
+    const inputs = new Map<string, FlightControls>();
+    for (let step = 0; step < FLIGHT_SUBSTEPS; step++) {
+      for (const client of this.clients.values()) {
+        if (!this.flyingPilots.has(client.playerId)) continue;
+        const sample = client.flightInputs.get(world.tick);
+        client.flightInputs.delete(world.tick);
+        if (sample && sample.seq > client.flightLastApplied) {
+          client.flightControl = sample;
+          client.flightLastApplied = sample.seq;
+          client.flightLastInputTick = world.tick;
+        } else if (world.tick - client.flightLastInputTick > 9) {
+          client.flightControl = FLIGHT_IDLE;
+        }
+        inputs.set(client.playerId, client.flightControl);
+      }
+      stepFlight(world, inputs);
+    }
+  }
+
+  private publishFlight(client: RoomClient, world: FlightState): void {
+    if (
+      client.socket.readyState !== WebSocket.OPEN ||
+      client.socket.bufferedAmount > 256 * 1024
+    )
+      return;
+    const actor = world.ships.find((ship) => ship.id === client.playerId);
+    if (!actor) return;
+    const ships = world.ships
+      .filter(
+        (ship) =>
+          ship === actor ||
+          Math.hypot(ship.x - actor.x, ship.y - actor.y) <= 1600,
+      )
+      .slice(0, 255);
+    if (!ships.includes(actor)) ships.unshift(actor);
+    if (!client.flightBaseSeq) {
+      const mode: FlightMode = {
+        type: "flight_mode",
+        epoch: client.flightEpoch,
+        actorId: actor.id,
+        tick: world.tick,
+        width: world.width,
+        height: world.height,
+        rocks: world.rocks,
+      };
+      this.send(client.socket, mode);
+    }
+    const seq = ++client.stateSeq;
+    const frame = flightFrame(ships, client.flightBaseline, {
+      epoch: client.flightEpoch,
+      tick: world.tick,
+      seq,
+      baseSeq: client.flightBaseSeq,
+      ack: client.flightLastApplied,
+    });
+    client.socket.send(encodeFlightFrame(frame));
+    client.flightBaseline = ships.map((ship) => ({ ...ship }));
+    client.flightBaseSeq = seq;
   }
 
   /** Move a player to another depth, carrying their stats and forcing a keyframe. */
@@ -436,6 +637,13 @@ export class RoomSession {
       playerId,
       name,
       verifier,
+      flightEpoch: 0,
+      flightBaseline: [],
+      flightBaseSeq: 0,
+      flightInputs: new Map(),
+      flightControl: FLIGHT_IDLE,
+      flightLastApplied: 0,
+      flightLastInputTick: 0,
       lastProcessedSeq: 0,
       baseline: null,
       stateSeq: 0,
@@ -476,6 +684,11 @@ export class RoomSession {
 
     const savedPilot = this.capturePilot(client);
     if (savedPilot) this.suspendedPilots.set(client.playerId, savedPilot);
+    if (this.flyingPilots.delete(client.playerId) && this.flightWorld) {
+      this.flightWorld.ships = this.flightWorld.ships.filter(
+        (ship) => ship.id !== client.playerId,
+      );
+    }
     this.clients.delete(socket);
 
     if (this.phase === "playing") {
@@ -554,8 +767,44 @@ export class RoomSession {
 
     if (message.type === "request_keyframe") {
       client.needsKeyframe = true;
+      client.flightBaseSeq = 0;
+      client.flightBaseline = [];
       return;
     }
+    if (message.type === "flight_board") {
+      this.boardHull(client, message.hull);
+      return;
+    }
+    if (message.type === "flight_input") {
+      if (
+        !this.flyingPilots.has(client.playerId) ||
+        message.epoch !== client.flightEpoch ||
+        !this.flightWorld
+      )
+        return;
+      const now = this.flightWorld.tick;
+      for (const sample of message.samples) {
+        if (
+          sample.tick >= now &&
+          sample.tick <= now + 12 &&
+          sample.seq > client.flightLastApplied &&
+          !client.flightInputs.has(sample.tick)
+        ) {
+          client.flightInputs.set(sample.tick, sample);
+        }
+      }
+      return;
+    }
+    if (message.type === "flight_land") {
+      if (message.epoch !== client.flightEpoch) return;
+      const ship = this.flightWorld?.ships.find(
+        (actor) => actor.id === client.playerId,
+      );
+      if (ship && canDock(ship, FLIGHT_DOCKS.baddlar))
+        this.groundPilot(client.playerId, FLIGHT_DOCKS.baddlar.address);
+      return;
+    }
+    if (this.flyingPilots.has(client.playerId)) return;
     if (message.type === "request_respawn") {
       const world = this.worldOfPlayer(client.playerId);
       const player = world?.game.getPlayerById(client.playerId);
@@ -944,6 +1193,9 @@ export class RoomSession {
     }
     this.worlds.clear();
     this.playerLocation.clear();
+    this.flyingPilots.clear();
+    this.flightWorld = undefined;
+    for (const pilot of this.suspendedPilots.values()) delete pilot.ship;
     const entryGame = this.getOrCreateDepthWorld(0).game;
     const [spawnX, spawnY] = entryGame.getState().playerStart;
     for (const pilot of this.suspendedPilots.values()) {
@@ -1029,6 +1281,7 @@ export class RoomSession {
       if (world.players.size > 0) this.stepWorld(world);
     }
     // Resolve hole falls after stepping (migrates players between worlds).
+    this.stepFlightWorld();
     const fallingPlayers = new Set<string>();
     for (const world of [...this.worlds.values()]) {
       if (world.players.size > 0) this.handleHoleFalls(world, fallingPlayers);
@@ -1122,6 +1375,10 @@ export class RoomSession {
 
   private broadcastState(): void {
     for (const client of this.clients.values()) {
+      if (this.flightWorld && this.flyingPilots.has(client.playerId)) {
+        this.publishFlight(client, this.flightWorld);
+        continue;
+      }
       const world = this.worldOfPlayer(client.playerId);
       if (!world) continue;
       const next = world.game.serializeForPlayer(client.playerId);

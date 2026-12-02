@@ -1,9 +1,11 @@
+import { decodeFlightFrame, FlightFrame } from "../src/net/flight-snapshot";
+import type { FlightMode } from "../src/net/flight-input";
 /** Durable resume identity preserves pilot purchases and ground location. */
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { Game } from "../src/engine/core/game";
 import {
@@ -67,6 +69,73 @@ it("resumes the same paid hull after closing and reopening a room", async () => 
       }
     }
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("uses the ordered flight stream for a boarded pilot and applies intents on server ticks", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "dark-war-flight-network-"));
+  const credential = "b".repeat(64);
+  const game = new Game({ mode: "online", worldSeed: 124 });
+  game.resetToWorld(BADDLAR_TERMINAL);
+  const player = game.getState().player;
+  startPilot(player);
+  setPositionFromGrid(player, SHIPYARD_POSITION[0], SHIPYARD_POSITION[1] + 1);
+  buyHull(game.getState(), player, "retrowflex");
+  saveRoomCheckpoint(directory, "pilot", {
+    seed: 124,
+    worlds: [game.serialize()],
+    pilots: [
+      {
+        verifier: createHash("sha256").update(credential).digest("hex"),
+        address: BADDLAR_TERMINAL,
+        player: game.serializePilot(player),
+      },
+    ],
+  });
+  vi.useFakeTimers();
+  const room = new RoomSession("pilot", () => {}, directory);
+  let mode: FlightMode | undefined;
+  let frame: FlightFrame | undefined;
+  const socket = {
+    readyState: WebSocket.OPEN,
+    bufferedAmount: 0,
+    send: (raw: string | Uint8Array): void => {
+      if (typeof raw !== "string") {
+        frame = decodeFlightFrame(Uint8Array.from(raw).buffer);
+        return;
+      }
+      const message = JSON.parse(raw) as { type: string };
+      if (message.type === "flight_mode") mode = message as FlightMode;
+    },
+  } as WebSocket;
+  const send = (message: object): void =>
+    room.handleMessage(socket, Buffer.from(JSON.stringify(message)));
+  try {
+    room.addClient(socket, "Pilot", credential);
+    send({ type: "start_game" });
+    send({ type: "flight_board", hull: "retrowflex" });
+    vi.advanceTimersByTime(50);
+    expect(mode?.actorId).toBe(player.id);
+    expect(frame?.baseSeq).toBe(0);
+    const ship = frame!.upserts[0];
+    const initialX = ship.x;
+    const baseline = frame!.seq;
+    send({
+      type: "flight_input",
+      epoch: mode!.epoch,
+      samples: [
+        { seq: 1, tick: frame!.tick, thrust: -1, turn: 0, brake: false },
+      ],
+    });
+    vi.advanceTimersByTime(50);
+    expect(frame?.baseSeq).toBe(baseline);
+    expect(frame?.ack).toBe(1);
+    expect(frame!.upserts[0].x).toBeLessThan(initialX);
+  } finally {
+    room.removeClient(socket);
+    await room.checkpoint();
+    vi.useRealTimers();
     rmSync(directory, { recursive: true, force: true });
   }
 });

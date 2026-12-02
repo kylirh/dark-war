@@ -1,0 +1,149 @@
+/** Bounded binary snapshots for ordered flight streams. */
+import { HULLS, HullId } from "../engine/flight/flight-content";
+import { createFlightShip, FlightShip } from "../engine/flight/flight-world";
+
+const HULL_IDS = Object.keys(HULLS) as HullId[];
+const MAX_SHIPS = 256;
+const HEADER_SIZE = 23;
+const RECORD_SIZE = 42;
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder("utf-8", { fatal: true });
+
+export interface FlightFrame {
+  epoch: number;
+  tick: number;
+  seq: number;
+  baseSeq: number;
+  ack: number;
+  upserts: FlightShip[];
+  removed: string[];
+}
+
+function samePose(left: FlightShip, right: FlightShip): boolean {
+  return (
+    left.hull === right.hull &&
+    left.x === right.x &&
+    left.y === right.y &&
+    left.vx === right.vx &&
+    left.vy === right.vy &&
+    left.heading === right.heading &&
+    left.thrusting === right.thrusting
+  );
+}
+
+/** Build a delta from the recipient's last queued view, or a full frame with base zero. */
+export function flightFrame(
+  ships: readonly FlightShip[],
+  previous: readonly FlightShip[],
+  header: Omit<FlightFrame, "upserts" | "removed">,
+): FlightFrame {
+  const previousById = new Map(previous.map((ship) => [ship.id, ship]));
+  const visible = new Set(ships.map((ship) => ship.id));
+  return {
+    ...header,
+    upserts: ships.filter((ship) => {
+      const old = previousById.get(ship.id);
+      return !old || !samePose(old, ship);
+    }),
+    removed: previous
+      .filter((ship) => !visible.has(ship.id))
+      .map((ship) => ship.id),
+  };
+}
+
+/** Preserve full kinematic precision for authoritative reconciliation. */
+export function encodeFlightFrame(frame: FlightFrame): Uint8Array {
+  const ids = [...frame.upserts.map((ship) => ship.id), ...frame.removed].map(
+    (id) => textEncoder.encode(id),
+  );
+  const bytes = new Uint8Array(
+    HEADER_SIZE +
+      2 +
+      ids.reduce((size, id) => size + 1 + id.length, 0) +
+      RECORD_SIZE * frame.upserts.length,
+  );
+  const data = new DataView(bytes.buffer);
+  data.setUint8(0, 0xf1);
+  [frame.epoch, frame.tick, frame.seq, frame.baseSeq, frame.ack].forEach(
+    (value, index) => data.setUint32(1 + index * 4, value),
+  );
+  data.setUint16(21, frame.upserts.length);
+  data.setUint16(23, frame.removed.length);
+  let offset = 25;
+  for (let index = 0; index < ids.length; index++) {
+    const id = ids[index];
+    data.setUint8(offset++, id.length);
+    bytes.set(id, offset);
+    offset += id.length;
+    const ship = frame.upserts[index];
+    if (!ship) continue;
+    data.setUint8(offset++, HULL_IDS.indexOf(ship.hull));
+    data.setInt8(offset++, ship.thrusting);
+    for (const value of [ship.x, ship.y, ship.vx, ship.vy, ship.heading]) {
+      data.setFloat64(offset, value);
+      offset += 8;
+    }
+  }
+  return bytes;
+}
+
+/** Reject truncated, excessive, or non-finite network payloads. */
+export function decodeFlightFrame(
+  buffer: ArrayBuffer,
+): FlightFrame | undefined {
+  if (buffer.byteLength < 25) return undefined;
+  const data = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  if (data.getUint8(0) !== 0xf1) return undefined;
+  const count = data.getUint16(21);
+  const removals = data.getUint16(23);
+  if (count > MAX_SHIPS || removals > MAX_SHIPS) return undefined;
+  const upserts: FlightShip[] = [];
+  const removed: string[] = [];
+  let offset = 25;
+  const seen = new Set<string>();
+  try {
+    for (let index = 0; index < count + removals; index++) {
+      const length = data.getUint8(offset++);
+      if (!length || length > 64 || offset + length > bytes.length)
+        return undefined;
+      const id = textDecoder.decode(bytes.subarray(offset, offset + length));
+      offset += length;
+      if (seen.has(id)) return undefined;
+      seen.add(id);
+      if (index >= count) {
+        removed.push(id);
+        continue;
+      }
+      if (offset + RECORD_SIZE > bytes.length) return undefined;
+      const hull = HULL_IDS[data.getUint8(offset++)];
+      const thrust = data.getInt8(offset++);
+      if (!hull || (thrust !== -1 && thrust !== 0 && thrust !== 1))
+        return undefined;
+      const values = [0, 8, 16, 24, 32].map((delta) =>
+        data.getFloat64(offset + delta),
+      );
+      offset += 40;
+      if (values.some((value) => !Number.isFinite(value))) return undefined;
+      const [x, y, vx, vy, heading] = values;
+      upserts.push({
+        ...createFlightShip(id, hull, x, y, heading),
+        vx,
+        vy,
+        thrusting: thrust,
+      });
+    }
+  } catch {
+    return undefined;
+  }
+  if (offset !== bytes.length) return undefined;
+  return {
+    epoch: data.getUint32(1),
+    tick: data.getUint32(5),
+    seq: data.getUint32(9),
+    baseSeq: data.getUint32(13),
+    ack: data.getUint32(17),
+    upserts,
+    removed,
+  };
+}

@@ -431,7 +431,12 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
-    onBoardHull: (hull) => this.boardOfflineHull(hull),
+    onBoardHull: (hull) => {
+      if (this.isOnlineMode()) {
+        this.signReaderHandlers.onClose();
+        this.multiplayerClient?.boardHull(hull);
+      } else this.boardOfflineHull(hull);
+    },
     onBuyHull: (hull) => {
       const action = { type: "BUY_HULL", hull } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);
@@ -900,10 +905,43 @@ class DarkWar {
     });
 
     client.onState((serializedState) => {
+      if (this.flight) {
+        this.disposeFlight();
+        this.hasOnlineSnapshot = false;
+        this.predictionTilesRef = null;
+        this.entityDisplay.clear();
+        this.entityInterp.clear();
+      }
       this.applyOnlineState(serializedState);
+    });
+    client.onFlight((mode, frame, visible) => {
+      if (this.flight?.epoch !== mode.epoch) {
+        this.disposeFlight();
+        this.signReader.update(undefined, this.signReaderHandlers);
+        if (!visible.some((ship) => ship.id === mode.actorId)) return;
+        const world: FlightState = {
+          tick: frame.tick,
+          width: mode.width,
+          height: mode.height,
+          rocks: mode.rocks,
+          ships: visible,
+        };
+        this.flight = new FlightSession(
+          world,
+          mode.actorId,
+          FLIGHT_DOCKS.baddlar,
+          () => client.landFlight(mode.epoch),
+          false,
+          () => this.gameMenu.openPauseMenu(),
+          (samples) => client.sendFlightInputs(mode.epoch, samples),
+          mode.epoch,
+        );
+      }
+      this.flight?.reconcile(frame.tick, frame.ack, visible);
     });
 
     client.onDisconnected(() => {
+      this.disposeFlight();
       this.onlineConnected = false;
       this.hasOnlineSnapshot = false;
       this.ui.showAlert("Disconnected from multiplayer server.");
@@ -961,6 +999,7 @@ class DarkWar {
 
     if (
       hadPrediction &&
+      this.hasOnlineSnapshot &&
       predictedX !== undefined &&
       predictedY !== undefined &&
       player.hp > 0

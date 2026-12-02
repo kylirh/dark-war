@@ -1,3 +1,4 @@
+import { FLIGHT_SUBSTEPS, FlightInputSample } from "../../net/flight-input";
 /** Client flight input, display and return-to-ground lifecycle. */
 import { HULLS } from "../../engine/flight/flight-content";
 import { FlightControls } from "../../engine/flight/flight-controls";
@@ -7,6 +8,7 @@ import {
   FlightShip,
   FlightState,
   stepFlight,
+  stepFlightShip,
 } from "../../engine/flight/flight-world";
 import { FlightView } from "./flight-view";
 
@@ -39,6 +41,11 @@ export class FlightSession {
   private readonly controlHint = document.createElement("div");
   private readonly landButton = document.createElement("button");
   private readonly ship: FlightShip;
+  private serverTick = 0;
+  private nextInputTick = 0;
+  private inputSeq = 0;
+  private pending = new Map<number, FlightInputSample>();
+  private batch: FlightInputSample[] = [];
 
   constructor(
     readonly state: FlightState,
@@ -47,6 +54,10 @@ export class FlightSession {
     private readonly onReturn: () => void,
     public readonly practice = false,
     private readonly openMenu?: () => void,
+    private readonly sendInputs?: (
+      samples: readonly FlightInputSample[],
+    ) => void,
+    public readonly epoch = 0,
   ) {
     const ship = state.ships.find((candidate) => candidate.id === actorId);
     if (!ship) throw new Error("Flight session needs a controlled ship");
@@ -121,7 +132,7 @@ export class FlightSession {
 
   /** Advance exactly one flight step. */
   public step(): void {
-    this.inputs.set(this.ship.id, {
+    const controls: FlightControls = {
       turn: axis(
         this.pressed("ArrowLeft", "KeyA"),
         this.pressed("ArrowRight", "KeyD"),
@@ -131,8 +142,58 @@ export class FlightSession {
         this.pressed("ArrowUp", "KeyW"),
       ),
       brake: this.pressed("ShiftLeft", "ShiftRight"),
+    };
+    if (!this.sendInputs) {
+      this.inputs.set(this.ship.id, controls);
+      stepFlight(this.state, this.inputs);
+      return;
+    }
+    const tick = Math.max(
+      this.nextInputTick,
+      this.serverTick + FLIGHT_SUBSTEPS,
+    );
+    if (tick > this.serverTick + 12) return;
+    this.nextInputTick = tick + 1;
+    const sample: FlightInputSample = {
+      ...controls,
+      seq: ++this.inputSeq,
+      tick,
+    };
+    this.pending.set(tick, sample);
+    this.batch.push(sample);
+    stepFlightShip(this.state, this.ship, sample);
+    if (this.batch.length === FLIGHT_SUBSTEPS) {
+      this.sendInputs(this.batch);
+      this.batch = [];
+    }
+  }
+
+  /** Reset motion to the server pose and replay only future local samples. */
+  public reconcile(
+    tick: number,
+    ack: number,
+    visible: readonly FlightShip[],
+  ): void {
+    this.serverTick = tick;
+    this.state.tick = tick;
+    const local = visible.find((actor) => actor.id === this.ship.id);
+    if (!local) return;
+    const prior = new Map(this.state.ships.map((ship) => [ship.id, ship]));
+    Object.assign(this.ship, local);
+    this.state.ships = visible.map((actor) => {
+      if (actor.id === local.id) return this.ship;
+      const previous = prior.get(actor.id);
+      return {
+        ...actor,
+        previousX: previous?.x ?? actor.x,
+        previousY: previous?.y ?? actor.y,
+        previousHeading: previous?.heading ?? actor.heading,
+      };
     });
-    stepFlight(this.state, this.inputs);
+    for (const [step, input] of this.pending) {
+      if (step < tick || input.seq <= ack) this.pending.delete(step);
+      else stepFlightShip(this.state, this.ship, input);
+    }
   }
 
   /** Build the Pixi scene for the requested viewport. */
