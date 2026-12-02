@@ -246,34 +246,26 @@ foundation.
 
 ## Spaceflight expansion
 
-**Status: PLANNED**
+**Status: IMPLEMENTED IN FEATURE WORKTREE**
 
 The [spaceflight design](SPACEFLIGHT.md) defines the world model, LAN pilot
 persistence, gameplay, and verification gates. The
 [implementation sequence](SPACEFLIGHT.md#implementation-sequence) owns the
 detailed exits.
 
-0. Retrowflex practice arena implemented. `/flight practice` launches offline.
-   The Chromium smoke verified steering, acceleration, braking and return.
-1. Baddlar hangar, starter purse and resumable LAN pilot ownership implemented.
-   Five-second ground fixture on the development Mac delivered about 19.6 and
-   19.7 frames per client per second at 8 and 16 clients. Outbound traffic
-   measured about 412 and 622 kB/s per client respectively. This is an initial
-   traffic and event-loop baseline, with subsystem timing and representative
-   load covered by the later benchmark.
-2. Prove offline flight and mid-flight saves, then prove LAN authority and reconnect.
-3. **Space combat.** Prove bullets, missiles, enemy steering and hull rescue
-   with Retrowflex and one raider.
-4. Complete the Baddlar–Jenivice trade, landing and repair loop.
-5. Complete all six hulls, Xennon, both stations, full combat and co-op.
+0. Added the offline Retrowflex practice arena.
+1. Added the Baddlar hangar, starter purse, MegaCorp caches and resumable pilots.
+2. Added offline flight saves, LAN authority, binary frames and mode transfers.
+3. Added guns, missiles, hull utilities, raider warnings, skirmishes and rescue.
+4. Connected the Jenivice surface, pilot-specific freight market, courier job and greenhouse repair.
+5. Opened Xennon and both stations. Completed the six-hull roster, mining,
+   salvage, outfitting, traffic, additional contracts and opt-in PvP practice.
 
-[Scaling beyond LAN](SPACEFLIGHT-SCALING.md) follows the mixed-world
-load gate. The plan measures dedicated host capacity before multi-worker
-worlds and persistent public servers.
-
-Exit checklist includes repeatable ground-to-flight travel, a viable peaceful
-trading loop, distinct and balanced hulls, and LAN play that passes the
-[persistence, balance and load checks](SPACEFLIGHT.md#verification-and-balance-gates).
+The [implementation and validation log](reviews/2026-12-02-spaceflight-implementation.md)
+records slice reviews, build checks, browser and Electron smoke results, the
+32-flight-pilot mixed-room workload, and the scripted hull screening. Human
+balance playtesting and public hosting follow the
+[scaling plan](SPACEFLIGHT-SCALING.md).
 
 ## Deferred work
 
@@ -316,7 +308,7 @@ files without coordination. Before starting:
 | Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
 | Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
-| Spaceflight | Local worktree | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | planned     | `feature/spaceflight`. Plan and reference study ready.            |
+| Spaceflight | Local worktree | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | `feature/spaceflight`. Automated checks and LAN smoke passed.     |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21

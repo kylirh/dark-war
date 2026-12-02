@@ -7,6 +7,15 @@ explains what Zubspace and the other projects demonstrate.
 The [spaceflight plan](SPACEFLIGHT.md) describes the LAN release.
 The stages below extend it when load measurements justify the work.
 
+The feature worktree measured 32 airborne WebSocket clients alongside an
+eight-player ground room on an Apple M5 Pro. The five-minute run recorded 3.43 ms
+p95 for the flight room and 11.05 ms p95 for the ground room. Ground publication
+accounted for 9.02 ms p95 and averaged about 427 kB/s per client. The next
+dedicated-host test should concentrate on ground replication and follow high
+density through the same-fight workload. See the
+[implementation log](reviews/2026-12-02-spaceflight-implementation.md) for
+the fixture and metrics.
+
 1. **Ship the shared game on the current stack.** Keep TypeScript, Pixi and
    WebSocket. Baseline flight and concurrent dungeon/farm rooms before
    raising admission limits. Track room-step time, long frames, queue

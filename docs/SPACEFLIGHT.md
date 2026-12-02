@@ -569,6 +569,9 @@ views use the same behavior.
 
 ## Implementation sequence
 
+The [implementation log](reviews/2026-12-02-spaceflight-implementation.md)
+records commits, review dispositions, and measured results from the feature worktree.
+
 Retrowflex is the first playable ship. The complete feature includes all six
 100-coin hulls. Keep the ground game playable at every exit.
 
