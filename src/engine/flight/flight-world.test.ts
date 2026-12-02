@@ -4,11 +4,25 @@ import { FlightControls } from "./flight-controls";
 import {
   canDock,
   createFlightPractice,
+  createFlightSystem,
+  launchFlightShip,
   PRACTICE_BEACON,
   stepFlight,
 } from "./flight-world";
 
 describe("flight practice physics", () => {
+  it("generates a reproducible asteroid field and launches each actor once", () => {
+    const world = createFlightSystem(190);
+    expect(world.rocks).toEqual(createFlightSystem(190).rocks);
+    const ship = launchFlightShip(world, "pilot", "retrowflex", "baddlar");
+    expect(ship).toBeDefined();
+    expect(
+      launchFlightShip(world, "pilot", "retrowflex", "baddlar"),
+    ).toBeUndefined();
+    const restored = JSON.parse(JSON.stringify(world)) as typeof world;
+    expect(restored).toEqual(world);
+  });
+
   it("preserves momentum while turning, then brakes to a complete stop", () => {
     const state = createFlightPractice();
     const ship = state.ships[0];

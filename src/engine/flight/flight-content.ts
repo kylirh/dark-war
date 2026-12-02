@@ -104,3 +104,50 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     accent: 0xffb453,
   },
 };
+
+/** Shared semantic docking points. */
+export const FLIGHT_DOCKS = {
+  baddlar: {
+    id: "baddlar",
+    name: "Baddlar",
+    x: 3600,
+    y: 7400,
+    radius: 75,
+    address: { spaceId: "baddlar-spaceport", planeId: "terminal" },
+  },
+  jenivice: {
+    id: "jenivice",
+    name: "Jenivice",
+    x: 11400,
+    y: 4000,
+    radius: 75,
+    address: { spaceId: "jenivice", planeId: "surface" },
+  },
+  xennon: {
+    id: "xennon",
+    name: "Xennon",
+    x: 5100,
+    y: 8100,
+    radius: 72,
+    address: { spaceId: "xennon", planeId: "surface" },
+  },
+  lantern: {
+    id: "lantern",
+    name: "Lantern Relay",
+    x: 7400,
+    y: 5700,
+    radius: 62,
+    address: { spaceId: "lantern-relay", planeId: "concourse" },
+  },
+  switchyard: {
+    id: "switchyard",
+    name: "Switchyard",
+    x: 6400,
+    y: 7900,
+    radius: 62,
+    address: { spaceId: "switchyard", planeId: "concourse" },
+  },
+} as const;
+
+export type FlightDockId = keyof typeof FLIGHT_DOCKS;
+export type FlightDock = (typeof FLIGHT_DOCKS)[FlightDockId];

@@ -1,6 +1,11 @@
+import { FLIGHT_DOCKS, HullId } from "../engine/flight/flight-content";
+import { atShipyard } from "../engine/flight/pilot-progress";
 import { FlightSession } from "./systems/flight-session";
 import {
   createFlightPractice,
+  createFlightSystem,
+  FlightState,
+  launchFlightShip,
   PRACTICE_BEACON,
 } from "../engine/flight/flight-world";
 import { InventoryDiscard } from "./systems/inventory-drag";
@@ -347,6 +352,7 @@ class DarkWar {
   private mouseTracker: MouseTracker;
   private renderer: Renderer;
   private flight: FlightSession | null = null;
+  private offlineFlightWorld?: FlightState;
   private worldMap: WorldMap;
   private ui: UI;
   private dialoguePanel: DialoguePanel;
@@ -425,6 +431,7 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
+    onBoardHull: (hull) => this.boardOfflineHull(hull),
     onBuyHull: (hull) => {
       const action = { type: "BUY_HULL", hull } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);
@@ -2687,6 +2694,66 @@ class DarkWar {
   }
 
   /** Open commands after stopping all continuous world actions. */
+  private disposeFlight(): void {
+    this.flight?.dispose();
+    this.flight = null;
+    this.inputHandler?.resetKeys();
+  }
+
+  private boardOfflineHull(hull: HullId): void {
+    const state = this.game.getState();
+    if (this.isOnlineMode()) {
+      this.ui.showAlert("Launch is available offline.");
+      return;
+    }
+    if (
+      this.flight ||
+      !atShipyard(state, state.player) ||
+      !state.player.pilot?.hulls.includes(hull)
+    )
+      return;
+    this.offlineFlightWorld ??= createFlightSystem(state.simulationSeed);
+    const ship = launchFlightShip(
+      this.offlineFlightWorld,
+      state.player.id,
+      hull,
+      "baddlar",
+    );
+    if (!ship) {
+      this.ui.showAlert("The outbound lane is obstructed.");
+      return;
+    }
+    this.signReaderHandlers.onClose();
+    this.signReader.update(undefined, this.signReaderHandlers);
+    this.cancelAutoMove();
+    this.openOfflineFlight(this.offlineFlightWorld, ship.id);
+  }
+
+  private openOfflineFlight(world: FlightState, actorId: string): void {
+    this.flight = new FlightSession(
+      world,
+      actorId,
+      FLIGHT_DOCKS.baddlar,
+      () => {
+        if (
+          !this.game.visitGroundWorld({
+            ...FLIGHT_DOCKS.baddlar.address,
+            entry: "start",
+          })
+        )
+          return;
+        world.ships = world.ships.filter((ship) => ship.id !== actorId);
+        this.disposeFlight();
+        this.reinitializePhysicsForCurrentState();
+        this.renderer.centerOnPlayer(this.game.getState().player, false);
+        this.ui.showAlert("Landed at Baddlar Spaceport.");
+      },
+      false,
+      () => this.gameMenu.openPauseMenu(),
+    );
+    this.inputHandler.resetKeys();
+  }
+
   private openCommandPrompt(): void {
     if (this.characterModal.isOpen()) return;
     this.cancelAutoMove();
@@ -3140,6 +3207,8 @@ class DarkWar {
 
   private startNewSinglePlayerGame(): void {
     this.worldCalloutManager.clear();
+    this.disposeFlight();
+    this.offlineFlightWorld = undefined;
     this.game.reset(0);
     this.showOpeningAlert();
 
@@ -3196,11 +3265,21 @@ class DarkWar {
   private async saveGameToSlot(slot: number): Promise<boolean> {
     try {
       this.render();
-      const serializedState = { ...this.game.serialize(), callouts: [] };
-      const screenshotDataUrl = await this.renderer.capturePlayerSnapshot(
-        this.game.getState(),
-        4,
-      );
+      const state = this.game.serialize();
+      const active = this.flight && !this.flight.practice ? this.flight : null;
+      const serializedState = {
+        ...state,
+        callouts: [],
+        ...(this.offlineFlightWorld && {
+          offlineFlight: {
+            world: structuredClone(this.offlineFlightWorld),
+            actorId: active?.actorId,
+          },
+        }),
+      };
+      const screenshotDataUrl = active
+        ? await this.renderer.captureFlightSnapshot(active)
+        : await this.renderer.capturePlayerSnapshot(this.game.getState(), 4);
       const record = createSaveSlotRecord(
         slot,
         serializedState,
@@ -3233,7 +3312,16 @@ class DarkWar {
       const record = await readSaveSlot(slot);
       if (!record) return false;
       this.worldCalloutManager.clear();
+      this.disposeFlight();
       this.game.deserialize(record.state);
+      this.offlineFlightWorld = record.state.offlineFlight?.world;
+      const actorId = record.state.offlineFlight?.actorId;
+      if (
+        actorId &&
+        this.offlineFlightWorld?.ships.some((ship) => ship.id === actorId)
+      ) {
+        this.openOfflineFlight(this.offlineFlightWorld, actorId);
+      }
       this.reinitializePhysicsForCurrentState();
       this.syncGameOverOverlay(this.game.getState().player.hp <= 0);
       this.render();

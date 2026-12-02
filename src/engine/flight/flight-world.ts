@@ -1,5 +1,6 @@
+import { RandomNumberGenerator } from "../utils/rng";
 /** Tileless, platform-independent 60 Hz flight world. */
-import { HULLS, HullId } from "./flight-content";
+import { FLIGHT_DOCKS, FlightDockId, HULLS, HullId } from "./flight-content";
 import {
   FLIGHT_IDLE,
   FLIGHT_STEP_SECONDS,
@@ -31,6 +32,7 @@ export interface FlightState {
   tick: number;
   width: number;
   height: number;
+  seed?: number;
   ships: FlightShip[];
   rocks: FlightRock[];
 }
@@ -77,6 +79,71 @@ export function createFlightPractice(): FlightState {
       { x: 760, y: 790, radius: 31 },
     ],
   };
+}
+
+/** Create the bounded Baddlar system from its persistent world seed. */
+export function createFlightSystem(seed: number): FlightState {
+  const random = new RandomNumberGenerator(seed);
+  const rocks: FlightRock[] = [];
+  for (let index = 0; index < 150; index++) {
+    const x = 2100 + random.int(11900);
+    const y = 2400 + random.int(7900);
+    const radius = 12 + random.int(45);
+    if (
+      Object.values(FLIGHT_DOCKS).some(
+        (dock) => Math.hypot(dock.x - x, dock.y - y) < 480,
+      )
+    )
+      continue;
+    if (
+      rocks.some(
+        (rock) =>
+          Math.hypot(rock.x - x, rock.y - y) < rock.radius + radius + 28,
+      )
+    )
+      continue;
+    rocks.push({ x, y, radius });
+  }
+  return { tick: 0, width: 16000, height: 12000, seed, ships: [], rocks };
+}
+
+/** Position an owned hull at a clear outbound point. */
+export function launchFlightShip(
+  state: FlightState,
+  id: string,
+  hull: HullId,
+  from: FlightDockId,
+): FlightShip | undefined {
+  if (state.ships.some((ship) => ship.id === id)) return undefined;
+  const dock = FLIGHT_DOCKS[from];
+  for (const heading of [
+    0,
+    Math.PI / 3,
+    -Math.PI / 3,
+    Math.PI,
+    (Math.PI * 2) / 3,
+    (-Math.PI * 2) / 3,
+  ]) {
+    const x = dock.x + Math.cos(heading) * (dock.radius + 45);
+    const y = dock.y + Math.sin(heading) * (dock.radius + 45);
+    if (
+      state.ships.some(
+        (ship) => Math.hypot(ship.x - x, ship.y - y) < SHIP_RADIUS * 3,
+      )
+    )
+      continue;
+    if (
+      state.rocks.some(
+        (rock) =>
+          Math.hypot(rock.x - x, rock.y - y) < rock.radius + SHIP_RADIUS,
+      )
+    )
+      continue;
+    const ship = createFlightShip(id, hull, x, y, heading);
+    state.ships.push(ship);
+    return ship;
+  }
+  return undefined;
 }
 
 /** Step exactly one simulation frame from authoritative held intents. */

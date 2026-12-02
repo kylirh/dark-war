@@ -45,7 +45,8 @@ export class FlightSession {
     actorId: string,
     private readonly dock: FlightRock,
     private readonly onReturn: () => void,
-    private readonly practice = false,
+    public readonly practice = false,
+    private readonly openMenu?: () => void,
   ) {
     const ship = state.ships.find((candidate) => candidate.id === actorId);
     if (!ship) throw new Error("Flight session needs a controlled ship");
@@ -55,7 +56,8 @@ export class FlightSession {
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
     this.controlHint.textContent =
-      "Arrows / WASD to fly · Shift to brake · O to dock";
+      "Arrows / WASD to fly · Shift to brake · O to dock · Esc for " +
+      (practice ? "ground" : "menu");
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
     this.landButton.addEventListener("click", this.land);
@@ -80,6 +82,10 @@ export class FlightSession {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (document.body.classList.contains("imb-modal-open")) {
+      this.clearControls();
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
       return;
     if (FLIGHT_KEYS.has(event.code)) {
@@ -93,7 +99,10 @@ export class FlightSession {
       event.stopImmediatePropagation();
       if (event.repeat) return;
       if (event.code === "Escape" && this.practice) this.onReturn();
-      else if (event.code === "KeyO") this.land();
+      else if (event.code === "Escape") {
+        this.clearControls();
+        this.openMenu?.();
+      } else if (event.code === "KeyO") this.land();
       return;
     }
     if (event.code !== "Tab" && event.code !== "Enter")
@@ -104,6 +113,11 @@ export class FlightSession {
     this.held.delete(event.code);
     if (FLIGHT_KEYS.has(event.code)) event.stopImmediatePropagation();
   };
+
+  /** Stable ID of the actor controlled by this view. */
+  get actorId(): string {
+    return this.ship.id;
+  }
 
   /** Advance exactly one flight step. */
   public step(): void {
@@ -130,7 +144,13 @@ export class FlightSession {
     const speed = Math.round(Math.hypot(this.ship.vx, this.ship.vy));
     const clear = canDock(this.ship, this.dock);
     this.landButton.disabled = !clear;
-    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${distance}`}`;
+    const bearing = Math.atan2(
+      this.dock.y - this.ship.y,
+      this.dock.x - this.ship.x,
+    );
+    const sectors = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
+    const direction = sectors[(Math.round(bearing / (Math.PI / 4)) + 8) % 8];
+    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${direction} ${distance}`}`;
     if (this.readout.textContent !== message)
       this.readout.textContent = message;
   }

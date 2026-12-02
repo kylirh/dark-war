@@ -1495,6 +1495,19 @@ export class Game {
     );
   }
 
+  /** Land the offline actor at a validated ground destination. */
+  public visitGroundWorld(destination: WorldPortalDestination): boolean {
+    const snapshot =
+      this.levels.get(worldAddressKey(destination)) ??
+      this.buildWorld(destination);
+    const landing = this.resolveLevelLanding(snapshot, destination);
+    if (!landing) return false;
+    this.saveCurrentLevelSnapshot();
+    this.applyLevelSnapshot(snapshot, landing);
+    this.updateFOV();
+    return true;
+  }
+
   /** Resolve a snapshot landing before mutating the current world's occupants. */
   private resolveLevelLanding(
     snapshot: LevelSnapshot,

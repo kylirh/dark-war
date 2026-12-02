@@ -19,6 +19,7 @@ export interface SignReaderHandlers {
   onClose(): void;
   onCraft(recipeId: string): void;
   onBuyHull(hull: HullId): void;
+  onBoardHull(hull: HullId): void;
 }
 
 export class SignReader {
@@ -138,7 +139,10 @@ export class SignReader {
       button.type = "button";
       button.className = "sign-reader-close";
       button.setAttribute("aria-label", `Buy ${definition.name}`);
-      button.addEventListener("click", () => this.handlers?.onBuyHull(hull));
+      button.addEventListener("click", () => {
+        if (button.dataset.owned === "true") this.handlers?.onBoardHull(hull);
+        else this.handlers?.onBuyHull(hull);
+      });
       row.append(description, button);
       this.shipyardList.append(row);
       this.hullButtons.set(hull, button);
@@ -192,10 +196,15 @@ export class SignReader {
     if (shipyard) {
       for (const [hull, button] of this.hullButtons) {
         const owned = player.pilot?.hulls.includes(hull) ?? false;
-        const label = owned ? "Owned" : `Buy · ${HULL_PRICE}`;
+        const label = owned ? "Board" : `Buy · ${HULL_PRICE}`;
+        button.dataset.owned = String(owned);
+        button.setAttribute(
+          "aria-label",
+          `${owned ? "Board" : "Buy"} ${HULLS[hull].name}`,
+        );
         if (button.textContent !== label) button.textContent = label;
         button.disabled =
-          owned || (player.itemCounts[ItemType.COIN] ?? 0) < HULL_PRICE;
+          !owned && (player.itemCounts[ItemType.COIN] ?? 0) < HULL_PRICE;
       }
     }
     if (view.id !== this.renderedId) {

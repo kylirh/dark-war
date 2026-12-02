@@ -2517,6 +2517,30 @@ export class Renderer {
     this.pixi.render(this.stage);
   }
 
+  /** Render a centered preview of the flight scene for a save slot. */
+  public async captureFlightSnapshot(
+    session: FlightSession,
+  ): Promise<string | null> {
+    if (!this.ready) return null;
+    const width = this.pixi.screen.width;
+    const height = this.pixi.screen.height;
+    const size = Math.min(width, height, 320);
+    try {
+      const canvas = this.pixi.extract.canvas({
+        target: session.view.stage,
+        frame: new Rectangle(
+          (width - size) / 2,
+          (height - size) / 2,
+          size,
+          size,
+        ),
+      });
+      return this.canvasToPreviewDataUrl(canvas as HTMLCanvasElement);
+    } catch {
+      return null;
+    }
+  }
+
   /** Render the flight view through the existing WebGL context. */
   public renderFlight(session: FlightSession, alpha: number): void {
     if (!this.ready) return;

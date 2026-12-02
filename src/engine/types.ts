@@ -1,3 +1,4 @@
+import type { FlightState } from "./flight/flight-world";
 import type { HullId } from "./flight/flight-content";
 import type { PilotProgress } from "./flight/pilot-progress";
 // Type-only imports: concrete classes live in core/. Imported as types so
@@ -979,6 +980,8 @@ export interface GameState {
 // ========================================
 
 export interface SerializedState {
+  /** Offline host flight layer and controlled actor, if the pilot is airborne. */
+  offlineFlight?: { world: FlightState; actorId?: string };
   depth: number;
   worldSpaceId: string;
   worldPlaneId: string;

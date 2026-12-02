@@ -25,19 +25,25 @@ export function startPilot(player: Player): void {
   player.pilot = { hulls: [], salvageClaims: [] };
 }
 
+/** Both hosts require a living actor to stand adjacent to the shipyard. */
+export function atShipyard(state: GameState, player: Player): boolean {
+  return (
+    state.worldSpaceId === BADDLAR_TERMINAL.spaceId &&
+    state.worldPlaneId === BADDLAR_TERMINAL.planeId &&
+    player.hp > 0 &&
+    Math.abs(player.gridX - SHIPYARD_POSITION[0]) +
+      Math.abs(player.gridY - SHIPYARD_POSITION[1]) <=
+      1
+  );
+}
+
 /** Validate proximity and debit the actual ground inventory coin stack. */
 export function buyHull(
   state: GameState,
   player: Player,
   hull: HullId,
 ): string {
-  if (
-    state.worldSpaceId !== BADDLAR_TERMINAL.spaceId ||
-    state.worldPlaneId !== BADDLAR_TERMINAL.planeId ||
-    Math.abs(player.gridX - SHIPYARD_POSITION[0]) +
-      Math.abs(player.gridY - SHIPYARD_POSITION[1]) >
-      1
-  )
+  if (!atShipyard(state, player))
     return "Visit the Baddlar shipyard to buy a hull.";
   const pilot =
     player.pilot ?? (player.pilot = { hulls: [], salvageClaims: [] });

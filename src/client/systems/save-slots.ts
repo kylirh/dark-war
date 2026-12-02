@@ -86,6 +86,8 @@ function parseSaveRecord(
 }
 
 function getSaveRegionName(state: SerializedState): string {
+  if (state.offlineFlight?.actorId) return "Baddlar System · In flight";
+  if (state.worldSpaceId === "baddlar-spaceport") return "Baddlar Spaceport";
   if (state.levelKind === "outside" || state.depth <= 0) {
     return "Megacorp Exterior";
   }
