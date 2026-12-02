@@ -31,7 +31,6 @@ export const FLIGHT_SUBSTEPS = 3;
 export const FLIGHT_INPUT_LEAD = 8;
 export const FLIGHT_INPUT_WINDOW = 16;
 export const FLIGHT_INPUT_HOLD = 9;
-export const FLIGHT_MAX_SEQUENCE_GAP = 120;
 
 export function isFlightInput(sample: unknown): sample is FlightInputSample {
   if (!sample || typeof sample !== "object") return false;

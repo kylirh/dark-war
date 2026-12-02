@@ -132,6 +132,32 @@ it("uses the ordered flight stream for a boarded pilot and applies intents on se
     expect(frame?.baseSeq).toBe(baseline);
     expect(frame?.ack).toBe(1);
     expect(frame!.upserts[0].x).toBeLessThan(initialX);
+    send({
+      type: "flight_input",
+      epoch: mode!.epoch - 1,
+      samples: [
+        { seq: 2, tick: frame!.tick, thrust: 1, turn: 0, brake: false },
+      ],
+    });
+    send({
+      type: "flight_input",
+      epoch: mode!.epoch,
+      samples: [
+        { seq: 3, tick: frame!.tick - 1, thrust: 1, turn: 0, brake: false },
+        { seq: 4, tick: frame!.tick + 99, thrust: 1, turn: 0, brake: false },
+      ],
+    });
+    vi.advanceTimersByTime(50);
+    expect(frame?.ack).toBe(1);
+    send({
+      type: "flight_input",
+      epoch: mode!.epoch,
+      samples: [
+        { seq: 133, tick: frame!.tick, thrust: 0, turn: 0, brake: true },
+      ],
+    });
+    vi.advanceTimersByTime(50);
+    expect(frame?.ack).toBe(133);
   } finally {
     room.removeClient(socket);
     await room.checkpoint();

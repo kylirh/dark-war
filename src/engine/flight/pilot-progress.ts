@@ -1,17 +1,28 @@
 /** Persistent spaceport ownership and coin transactions shared by both hosts. */
+import type { CommodityId } from "./port-services";
 import { GameState, ItemType, Player } from "../types";
 import { addToInventory, consumeItem } from "../utils/inventory";
-import { HULL_PRICE, HULLS, HullId } from "./flight-content";
-import { BADDLAR_TERMINAL, SHIPYARD_POSITION } from "../core/spaceport-world";
+import { FlightDockId, HULL_PRICE, HULLS, HullId } from "./flight-content";
+import {
+  flightDockFor,
+  PORT_CONSOLES,
+} from "../core/flight-destination-worlds";
 
 export interface PilotProgress {
   hulls: HullId[];
   salvageClaims: number[];
+  lastDock?: FlightDockId;
+  selectedHull?: HullId;
+  cargo?: Partial<Record<CommodityId, number>>;
+  demand?: Partial<Record<FlightDockId, Partial<Record<CommodityId, number>>>>;
+  courier?: "en-route" | "delivered";
+  greenhouseRepaired?: boolean;
+  surveyed?: string[];
 }
 
 export const STARTER_COINS = 100;
 
-function giveCoins(player: Player, amount: number): boolean {
+export function giveCoins(player: Player, amount: number): boolean {
   if (!addToInventory(player, ItemType.COIN)) return false;
   player.itemCounts[ItemType.COIN] =
     (player.itemCounts[ItemType.COIN] ?? 0) + amount;
@@ -27,14 +38,7 @@ export function startPilot(player: Player): void {
 
 /** Both hosts require a living actor to stand adjacent to the shipyard. */
 export function atShipyard(state: GameState, player: Player): boolean {
-  return (
-    state.worldSpaceId === BADDLAR_TERMINAL.spaceId &&
-    state.worldPlaneId === BADDLAR_TERMINAL.planeId &&
-    player.hp > 0 &&
-    Math.abs(player.gridX - SHIPYARD_POSITION[0]) +
-      Math.abs(player.gridY - SHIPYARD_POSITION[1]) <=
-      1
-  );
+  return atFlightPort(state, player) === "baddlar";
 }
 
 /** Validate proximity and debit the actual ground inventory coin stack. */
@@ -53,6 +57,7 @@ export function buyHull(
     return `A hull costs ${HULL_PRICE} coins.`;
   consumeItem(player, ItemType.COIN, HULL_PRICE);
   pilot.hulls.push(hull);
+  pilot.selectedHull ??= hull;
   return `${HULLS[hull].name} is ready in your hangar.`;
 }
 
@@ -68,4 +73,17 @@ export function claimFacilityCache(state: GameState, player: Player): string {
     return "Free an inventory slot for the coins.";
   pilot.salvageClaims.push(state.depth);
   return `You collect ${HULL_PRICE} coins from the salvage cache.`;
+}
+
+/** Validate the shared launch console beside each landed pilot. */
+export function atFlightPort(
+  state: GameState,
+  player: Player,
+): FlightDockId | undefined {
+  const dock = flightDockFor(state.worldSpaceId, state.worldPlaneId);
+  if (!dock || player.hp <= 0) return undefined;
+  const [x, y] = PORT_CONSOLES[dock];
+  return Math.abs(player.gridX - x) + Math.abs(player.gridY - y) <= 1
+    ? dock
+    : undefined;
 }

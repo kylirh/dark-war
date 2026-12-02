@@ -1,4 +1,4 @@
-import type { HullId } from "../engine/flight/flight-content";
+import type { FlightDockId, HullId } from "../engine/flight/flight-content";
 import type { FlightShip } from "../engine/flight/flight-world";
 import type {
   FlightInputSample,
@@ -110,8 +110,8 @@ export class MultiplayerClient {
     this.send({ type: "flight_input", epoch, samples });
   }
 
-  public landFlight(epoch: number): void {
-    this.send({ type: "flight_land", epoch });
+  public landFlight(epoch: number, dock: FlightDockId): void {
+    this.send({ type: "flight_land", epoch, dock });
   }
 
   private resetFlight(mode?: FlightMode): void {

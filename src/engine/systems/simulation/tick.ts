@@ -1,3 +1,4 @@
+import { tickPortDemand } from "../../flight/port-services";
 import {
   GameState,
   EntityKind,
@@ -143,6 +144,7 @@ export function stepSimulationTick(state: GameState): void {
   }
 
   tickFarming(state);
+  tickPortDemand(state);
   state.sim.nowTick++;
 }
 

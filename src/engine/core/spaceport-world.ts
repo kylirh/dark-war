@@ -42,6 +42,12 @@ export function createSpaceportTerminal(): AuthoredWorldPlaneData {
     worldPlane: plane,
     signs: [
       {
+        id: "baddlar:market-baddlar",
+        definitionId: "spaceport.market-baddlar",
+        x: 18,
+        y: 11,
+      },
+      {
         id: "baddlar-spaceport/terminal:shipyard",
         definitionId: "spaceport.shipyard",
         x: SHIPYARD_POSITION[0],

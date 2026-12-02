@@ -7,7 +7,12 @@ import {
   FlightInputSample,
 } from "../../net/flight-input";
 /** Client flight input, display and return-to-ground lifecycle. */
-import { HULLS } from "../../engine/flight/flight-content";
+import {
+  FLIGHT_DOCKS,
+  FlightDockId,
+  HULLS,
+  OPEN_DOCKS,
+} from "../../engine/flight/flight-content";
 import {
   FLIGHT_IDLE,
   FLIGHT_STEP_SECONDS,
@@ -54,6 +59,9 @@ export class FlightSession {
   private readonly readout = document.createElement("div");
   private readonly controlHint = document.createElement("div");
   private readonly landButton = document.createElement("button");
+  private readonly chart = document.createElement("select");
+  private currentDock: FlightRock;
+  private selectedDock: FlightDockId | undefined;
   private readonly ship: FlightShip;
   private serverTick = 0;
   private nextInputTick = 0;
@@ -66,8 +74,8 @@ export class FlightSession {
   constructor(
     readonly state: FlightState,
     actorId: string,
-    private readonly dock: FlightRock,
-    private readonly onReturn: () => void,
+    dock: FlightRock,
+    private readonly onReturn: (dock?: FlightDockId) => void,
     public readonly practice = false,
     private readonly openMenu?: () => void,
     private readonly sendInputs?: (
@@ -78,12 +86,37 @@ export class FlightSession {
     const ship = state.ships.find((candidate) => candidate.id === actorId);
     if (!ship) throw new Error("Flight session needs a controlled ship");
     this.ship = ship;
-    this.view = new FlightView(dock);
+    this.currentDock = dock;
+    this.view = new FlightView(dock, !practice);
+    if (!practice) {
+      this.chart.setAttribute("aria-label", "Flight destination");
+      for (const id of OPEN_DOCKS) {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = FLIGHT_DOCKS[id].name;
+        this.chart.append(option);
+      }
+      this.selectedDock = OPEN_DOCKS.reduce((closest, id) =>
+        Math.hypot(ship.x - FLIGHT_DOCKS[id].x, ship.y - FLIGHT_DOCKS[id].y) <
+        Math.hypot(
+          ship.x - FLIGHT_DOCKS[closest].x,
+          ship.y - FLIGHT_DOCKS[closest].y,
+        )
+          ? id
+          : closest,
+      );
+      this.chart.value = this.selectedDock;
+      this.chart.addEventListener("change", () =>
+        this.selectDock(this.chart.value as FlightDockId),
+      );
+      this.hud.append(this.chart);
+      this.selectDock(this.selectedDock);
+    }
     this.view.setRocks(state.rocks);
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
     this.controlHint.textContent =
-      "Arrows / WASD to fly · Shift to brake · Space guns · F missile · Q utility · O to dock · Esc for " +
+      "Arrows / WASD to fly · Shift to brake · Space guns · F missile · Q utility · N to cycle beacons · O to dock · Esc for " +
       (practice ? "ground" : "menu");
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
@@ -105,8 +138,19 @@ export class FlightSession {
   private readonly clearControls = (): void => this.held.clear();
 
   private readonly land = (): void => {
-    if (canDock(this.ship, this.dock)) this.onReturn();
+    const nearby = OPEN_DOCKS.find((id) =>
+      canDock(this.ship, FLIGHT_DOCKS[id]),
+    );
+    if (this.practice && canDock(this.ship, this.currentDock)) this.onReturn();
+    else if (!this.practice && nearby) this.onReturn(nearby);
   };
+
+  private selectDock(id: FlightDockId): void {
+    this.selectedDock = id;
+    this.chart.value = id;
+    this.currentDock = FLIGHT_DOCKS[id];
+    this.view.selectBeacon(this.currentDock);
+  }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (document.body.classList.contains("imb-modal-open")) {
@@ -114,6 +158,22 @@ export class FlightSession {
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
+      return;
+    if (event.code === "KeyN" && this.selectedDock) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat)
+        this.selectDock(
+          OPEN_DOCKS[
+            (OPEN_DOCKS.indexOf(this.selectedDock) + 1) % OPEN_DOCKS.length
+          ],
+        );
+      return;
+    }
+    if (
+      event.target === this.chart &&
+      (event.code.startsWith("Arrow") || event.code === "Space")
+    )
       return;
     if (FLIGHT_KEYS.has(event.code)) {
       event.preventDefault();
@@ -271,14 +331,19 @@ export class FlightSession {
   public render(width: number, height: number, alpha: number): void {
     this.view.update(this.state, this.ship, width, height, alpha);
     const distance = Math.round(
-      Math.hypot(this.ship.x - this.dock.x, this.ship.y - this.dock.y),
+      Math.hypot(
+        this.ship.x - this.currentDock.x,
+        this.ship.y - this.currentDock.y,
+      ),
     );
     const speed = Math.round(Math.hypot(this.ship.vx, this.ship.vy));
-    const clear = canDock(this.ship, this.dock);
+    const clear = this.practice
+      ? canDock(this.ship, this.currentDock)
+      : OPEN_DOCKS.some((id) => canDock(this.ship, FLIGHT_DOCKS[id]));
     this.landButton.disabled = !clear;
     const bearing = Math.atan2(
-      this.dock.y - this.ship.y,
-      this.dock.x - this.ship.x,
+      this.currentDock.y - this.ship.y,
+      this.currentDock.x - this.ship.x,
     );
     const sectors = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
     const direction = sectors[(Math.round(bearing / (Math.PI / 4)) + 8) % 8];

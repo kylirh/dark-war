@@ -1,4 +1,8 @@
 import {
+  createFlightDestination,
+  flightDockFor,
+} from "./flight-destination-worlds";
+import {
   BADDLAR_TERMINAL,
   createSpaceportTerminal,
   SPACEPORT_ENTRANCE,
@@ -1091,65 +1095,40 @@ export class Game {
   }): LevelSnapshot {
     const progressionDepth = depthForWorldAddress(address);
     if (progressionDepth !== null) return this.buildNewLevel(progressionDepth);
-    if (
-      address.spaceId === CAVE_ENTRY_ADDRESS.spaceId &&
-      address.planeId === CAVE_ENTRY_ADDRESS.planeId
-    ) {
-      const cave = createParkGrotto();
+    const key = worldAddressKey(address);
+    const isWorkshop = key === worldAddressKey(WORKSHOP_INTERIOR_ADDRESS);
+    const dock = flightDockFor(address.spaceId, address.planeId);
+    const plane =
+      key === worldAddressKey(CAVE_ENTRY_ADDRESS)
+        ? createParkGrotto()
+        : isWorkshop
+          ? createWorkshopInterior()
+          : dock === "baddlar"
+            ? createSpaceportTerminal()
+            : dock
+              ? createFlightDestination(dock)
+              : undefined;
+    if (plane) {
       return {
-        depth: cave.depth,
-        worldSpaceId: cave.address.spaceId,
-        worldPlaneId: cave.address.planeId,
+        depth: plane.depth,
+        worldSpaceId: plane.address.spaceId,
+        worldPlaneId: plane.address.planeId,
         levelKind: "dungeon",
-        mapWidth: cave.width,
-        mapHeight: cave.height,
-        floorVariant: cave.floorVariant,
-        wallSet: cave.wallSet,
-        explored: new Set(),
-        exploredByPlayer: new Map(
-          this.state.players.map((player) => [player.id, new Set<number>()]),
-        ),
-        entities: [],
-        stairsDown: cave.stairsDown,
-        stairsUp: cave.stairsUp,
-        enhancedVision: false,
-        worldPlane: cave.worldPlane,
-        portals: cave.portals,
-        signs: cave.signs,
-        consumedSpawnMarkers: new Set(),
-      };
-    }
-    if (
-      [WORKSHOP_INTERIOR_ADDRESS, BADDLAR_TERMINAL].some(
-        (entry) =>
-          address.spaceId === entry.spaceId &&
-          address.planeId === entry.planeId,
-      )
-    ) {
-      const isWorkshop = address.spaceId === WORKSHOP_INTERIOR_ADDRESS.spaceId;
-      const workshop = isWorkshop
-        ? createWorkshopInterior()
-        : createSpaceportTerminal();
-      return {
-        depth: workshop.depth,
-        worldSpaceId: workshop.address.spaceId,
-        worldPlaneId: workshop.address.planeId,
-        levelKind: "dungeon",
-        mapWidth: workshop.width,
-        mapHeight: workshop.height,
-        floorVariant: workshop.floorVariant,
-        wallSet: workshop.wallSet,
+        mapWidth: plane.width,
+        mapHeight: plane.height,
+        floorVariant: plane.floorVariant,
+        wallSet: plane.wallSet,
         explored: new Set(),
         exploredByPlayer: new Map(
           this.state.players.map((player) => [player.id, new Set<number>()]),
         ),
         entities: isWorkshop ? [createArcadeKeeper()] : [],
-        stairsDown: workshop.stairsDown,
-        stairsUp: workshop.stairsUp,
+        stairsDown: plane.stairsDown,
+        stairsUp: plane.stairsUp,
         enhancedVision: false,
-        worldPlane: workshop.worldPlane,
-        portals: workshop.portals,
-        signs: workshop.signs,
+        worldPlane: plane.worldPlane,
+        portals: plane.portals,
+        signs: plane.signs,
         consumedSpawnMarkers: new Set(),
       };
     }

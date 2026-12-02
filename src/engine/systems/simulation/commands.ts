@@ -1,3 +1,4 @@
+import { runPortService } from "../../flight/port-services";
 import { buyHull, claimFacilityCache } from "../../flight/pilot-progress";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
 import { discardInventoryItem } from "./inventory-discard";
@@ -327,6 +328,17 @@ export function resolveCommand(state: GameState, cmd: Command): void {
       ) {
         discardInventoryItem(state, actor, cmd.data);
       }
+      commandExecuted = false;
+      break;
+    }
+    case CommandType.PORT_SERVICE: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      if (actor?.kind === EntityKind.PLAYER && cmd.data.type === "PORT_SERVICE")
+        alertMsg(
+          state,
+          runPortService(state, actor as Player, cmd.data),
+          actor.id,
+        );
       commandExecuted = false;
       break;
     }

@@ -1,5 +1,11 @@
-import { FLIGHT_DOCKS, HullId } from "../engine/flight/flight-content";
-import { atShipyard } from "../engine/flight/pilot-progress";
+import { cargoUnits } from "../engine/flight/port-services";
+import {
+  FlightDockId,
+  FLIGHT_DOCKS,
+  HULLS,
+  HullId,
+} from "../engine/flight/flight-content";
+import { atFlightPort } from "../engine/flight/pilot-progress";
 import { FlightSession } from "./systems/flight-session";
 import {
   createFlightPractice,
@@ -431,6 +437,10 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
+    onPortService: (action) => {
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.PORT_SERVICE, action);
+    },
     onBoardHull: (hull) => {
       if (this.isOnlineMode()) {
         this.signReaderHandlers.onClose();
@@ -930,7 +940,9 @@ class DarkWar {
           world,
           mode.actorId,
           FLIGHT_DOCKS.baddlar,
-          () => client.landFlight(mode.epoch),
+          (dock) => {
+            if (dock) client.landFlight(mode.epoch, dock);
+          },
           false,
           () => this.gameMenu.openPauseMenu(),
           (samples) => client.sendFlightInputs(mode.epoch, samples),
@@ -1646,24 +1658,12 @@ class DarkWar {
         this.flight.destroyed &&
         !this.flight.practice
       ) {
-        const actorId = this.flight.actorId;
-        if (
-          this.game.visitGroundWorld({
-            ...FLIGHT_DOCKS.baddlar.address,
-            entry: "start",
-          })
-        ) {
-          if (this.offlineFlightWorld)
-            this.offlineFlightWorld.ships =
-              this.offlineFlightWorld.ships.filter(
-                (ship) => ship.id !== actorId,
-              );
-          this.disposeFlight();
-          this.reinitializePhysicsForCurrentState();
-          this.ui.showAlert(
-            "A rescue tug returned you to Baddlar. Your hull license is safe.",
-          );
-        }
+        const pilot = this.game.getState().player.pilot;
+        this.landOfflineFlight(
+          this.flight.actorId,
+          pilot?.lastDock ?? "baddlar",
+          true,
+        );
       }
       return;
     }
@@ -2773,10 +2773,13 @@ class DarkWar {
       this.ui.showAlert("Launch is available offline.");
       return;
     }
+    const from = atFlightPort(state, state.player);
+    const pilot = state.player.pilot;
     if (
       this.flight ||
-      !atShipyard(state, state.player) ||
-      !state.player.pilot?.hulls.includes(hull)
+      !from ||
+      !pilot?.hulls.includes(hull) ||
+      cargoUnits(state.player) > HULLS[hull].cargo
     )
       return;
     this.offlineFlightWorld ??= createFlightSystem(state.simulationSeed);
@@ -2784,12 +2787,14 @@ class DarkWar {
       this.offlineFlightWorld,
       state.player.id,
       hull,
-      "baddlar",
+      from,
     );
     if (!ship) {
       this.ui.showAlert("The outbound lane is obstructed.");
       return;
     }
+    pilot.selectedHull = hull;
+    pilot.lastDock = from;
     this.signReaderHandlers.onClose();
     this.signReader.update(undefined, this.signReaderHandlers);
     this.cancelAutoMove();
@@ -2801,24 +2806,37 @@ class DarkWar {
       world,
       actorId,
       FLIGHT_DOCKS.baddlar,
-      () => {
-        if (
-          !this.game.visitGroundWorld({
-            ...FLIGHT_DOCKS.baddlar.address,
-            entry: "start",
-          })
-        )
-          return;
-        world.ships = world.ships.filter((ship) => ship.id !== actorId);
-        this.disposeFlight();
-        this.reinitializePhysicsForCurrentState();
-        this.renderer.centerOnPlayer(this.game.getState().player, false);
-        this.ui.showAlert("Landed at Baddlar Spaceport.");
+      (dock) => {
+        if (dock) this.landOfflineFlight(actorId, dock);
       },
       false,
       () => this.gameMenu.openPauseMenu(),
     );
     this.inputHandler.resetKeys();
+  }
+
+  private landOfflineFlight(
+    actorId: string,
+    id: FlightDockId,
+    rescue = false,
+  ): void {
+    const dock = FLIGHT_DOCKS[id];
+    if (!this.game.visitGroundWorld({ ...dock.address, entry: "start" }))
+      return;
+    const player = this.game.getState().player;
+    if (player.pilot) player.pilot.lastDock = id;
+    if (this.offlineFlightWorld)
+      this.offlineFlightWorld.ships = this.offlineFlightWorld.ships.filter(
+        (ship) => ship.id !== actorId,
+      );
+    this.disposeFlight();
+    this.reinitializePhysicsForCurrentState();
+    this.renderer.centerOnPlayer(player, false);
+    this.ui.showAlert(
+      rescue
+        ? `A rescue tug returned you to ${dock.name}. Your hull license is safe.`
+        : `Landed at ${dock.name}.`,
+    );
   }
 
   private openCommandPrompt(): void {

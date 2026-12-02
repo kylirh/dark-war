@@ -151,6 +151,13 @@ export const FLIGHT_DOCKS = {
 
 export type FlightDockId = keyof typeof FLIGHT_DOCKS;
 export type FlightDock = (typeof FLIGHT_DOCKS)[FlightDockId];
+export const OPEN_DOCKS: readonly FlightDockId[] = ["baddlar", "jenivice"];
+
+export function isOpenFlightDock(value: unknown): value is FlightDockId {
+  return (
+    typeof value === "string" && OPEN_DOCKS.includes(value as FlightDockId)
+  );
+}
 
 /** PvE baseline: guns, missiles and utility compete for energy and heat. */
 export const FLIGHT_WEAPONS = {

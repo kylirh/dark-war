@@ -1,3 +1,5 @@
+import { flightScenery } from "./flight-scenery";
+import { FLIGHT_DOCKS, OPEN_DOCKS } from "../../engine/flight/flight-content";
 /** Pixi presentation of a tileless flight world, using the main game renderer. */
 import { Container, Graphics, GraphicsContext } from "pixi.js";
 import { HULLS } from "../../engine/flight/flight-content";
@@ -79,7 +81,7 @@ export class FlightView {
   private width = 0;
   private height = 0;
 
-  constructor(dock: FlightRock) {
+  constructor(dock: FlightRock, system = false) {
     const random = new RandomNumberGenerator(1810);
     this.stars = STAR_LAYERS.map(({ count, color, depth, size }) => {
       const context = new GraphicsContext();
@@ -89,13 +91,31 @@ export class FlightView {
       context.fill(color);
       return { depth, context, tiles: [] };
     });
-    this.beacon
-      .circle(0, 0, dock.radius)
-      .stroke({ color: 0x71d6bd, width: 2, alpha: 0.7 });
-    this.beacon.circle(0, 0, 10).stroke({ color: 0xafefe2, width: 2 });
-    this.beacon.position.set(dock.x, dock.y);
+    if (system) {
+      this.world.addChild(flightScenery());
+      for (const id of OPEN_DOCKS) {
+        const marker = FLIGHT_DOCKS[id];
+        const beacon = new Graphics()
+          .circle(0, 0, marker.radius)
+          .stroke({ color: 0x71d6bd, width: 1, alpha: 0.48 });
+        beacon.position.set(marker.x, marker.y);
+        this.world.addChild(beacon);
+      }
+    }
+    this.selectBeacon(dock);
     this.world.addChild(this.rockLayer, this.beacon, this.projectiles);
     this.stage.addChild(this.background, this.world);
+  }
+
+  /** Highlight the beacon selected by the navigator. */
+  public selectBeacon(dock: FlightRock): void {
+    this.beacon
+      .clear()
+      .circle(0, 0, dock.radius)
+      .stroke({ color: 0x71d6bd, width: 2, alpha: 0.8 })
+      .circle(0, 0, 10)
+      .stroke({ color: 0xafefe2, width: 2 });
+    this.beacon.position.set(dock.x, dock.y);
   }
 
   /** Rebuild the cached rock layer when entering a world or its field changes. */

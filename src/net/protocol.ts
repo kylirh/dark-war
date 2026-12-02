@@ -1,3 +1,4 @@
+import { isPortAction } from "../engine/flight/port-services";
 import { HULLS } from "../engine/flight/flight-content";
 import {
   CommandData,
@@ -22,7 +23,7 @@ import {
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 
 export type NetworkAction =
   | {
@@ -51,7 +52,7 @@ export type NetworkAction =
   | { type: "ASCEND" }
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
-  | Extract<CommandData, { type: "BUY_HULL" }>
+  | Extract<CommandData, { type: "BUY_HULL" | "PORT_SERVICE" }>
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
   | { type: "SHAPE_TERRAIN"; tileX: number; tileY: number; delta: -1 | 1 }
   | { type: "SPEAK"; kind: "speech" | "thought"; text: string }
@@ -129,6 +130,7 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
     BUY_HULL: (): boolean =>
       typeof action.hull === "string" &&
       Object.prototype.hasOwnProperty.call(HULLS, action.hull),
+    PORT_SERVICE: (): boolean => isPortAction(action),
     CRAFT: (): boolean =>
       typeof action.recipeId === "string" &&
       /^[a-z][a-z-]{0,39}$/.test(action.recipeId),

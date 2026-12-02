@@ -1,3 +1,4 @@
+import type { PortAction } from "./flight/port-services";
 import type { FlightState } from "./flight/flight-world";
 import type { HullId } from "./flight/flight-content";
 import type { PilotProgress } from "./flight/pilot-progress";
@@ -289,7 +290,7 @@ export interface SignView {
   text: string;
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
-  activity?: "beacon-relay" | "crafting" | "shipyard";
+  activity?: "beacon-relay" | "crafting" | "shipyard" | "flight-services";
 }
 
 export interface BaseEntity {
@@ -676,6 +677,7 @@ export enum CommandType {
   HARVEST = "HARVEST",
   CRAFT = "CRAFT",
   BUY_HULL = "BUY_HULL",
+  PORT_SERVICE = "PORT_SERVICE",
   EQUIPMENT = "EQUIPMENT",
   DISCARD_ITEM = "DISCARD_ITEM",
   SHAPE_TERRAIN = "SHAPE_TERRAIN",
@@ -731,6 +733,7 @@ export type CommandData =
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
   | { type: "BUY_HULL"; hull: HullId }
+  | PortAction
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
   | {
       type: "DISCARD_ITEM";

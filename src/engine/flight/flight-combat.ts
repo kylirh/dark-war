@@ -94,7 +94,7 @@ function warnPilot(
   source: string,
 ): number {
   const threats = target.vitals.threats ?? (target.vitals.threats = {});
-  if (!Object.hasOwn(threats, source)) {
+  if (!Object.prototype.hasOwnProperty.call(threats, source)) {
     threats[source] = state.tick + WARNING_STEPS;
     target.vitals.warningUntil = Math.max(
       target.vitals.warningUntil,
