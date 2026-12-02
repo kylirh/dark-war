@@ -1497,12 +1497,12 @@ export class Game {
 
   /** Land the offline actor at a validated ground destination. */
   public visitGroundWorld(destination: WorldPortalDestination): boolean {
+    this.saveCurrentLevelSnapshot();
     const snapshot =
       this.levels.get(worldAddressKey(destination)) ??
       this.buildWorld(destination);
     const landing = this.resolveLevelLanding(snapshot, destination);
     if (!landing) return false;
-    this.saveCurrentLevelSnapshot();
     this.applyLevelSnapshot(snapshot, landing);
     this.updateFOV();
     return true;

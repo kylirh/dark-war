@@ -3311,9 +3311,11 @@ class DarkWar {
     try {
       const record = await readSaveSlot(slot);
       if (!record) return false;
+      const loaded = new Game({ mode: "offline" });
+      loaded.deserialize(record.state);
       this.worldCalloutManager.clear();
       this.disposeFlight();
-      this.game.deserialize(record.state);
+      this.game = loaded;
       this.offlineFlightWorld = record.state.offlineFlight?.world;
       const actorId = record.state.offlineFlight?.actorId;
       if (
