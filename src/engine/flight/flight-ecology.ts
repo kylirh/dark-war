@@ -18,6 +18,26 @@ export const TRAFFIC_ROUTES = [
   [FLIGHT_DOCKS.xennon, FLIGHT_DOCKS.switchyard],
 ] as const;
 
+/** Freight routes offer a narrow corridor through active encounter space. */
+export function inShippingLane(x: number, y: number): boolean {
+  for (const route of TRAFFIC_ROUTES) {
+    for (let index = 1; index < route.length; index++) {
+      const from = route[index - 1];
+      const to = route[index];
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const t = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+      if (
+        t >= 0 &&
+        t <= 1 &&
+        (x - from.x - t * dx) ** 2 + (y - from.y - t * dy) ** 2 <= 85 ** 2
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 export const ENCOUNTERS = [
   { id: "sentry:debris", hull: "dromvok", npc: "sentry", x: 5650, y: 8580 },
   {
@@ -83,6 +103,25 @@ export function hitRock(
   }
 }
 
+function canTow(state: FlightState, ship: FlightShip): boolean {
+  return (
+    !ship.practice &&
+    state.tick - ship.vitals.damagedAt > 360 &&
+    state.tick >= ship.vitals.warningUntil &&
+    !state.ships.some(
+      (other) =>
+        other.hostile && other.vitals.armor > 0 && distance(ship, other) < 600,
+    )
+  );
+}
+
+/** A queued tow can be interrupted until the authoritative transfer commits. */
+export function flightTowReady(state: FlightState, ship: FlightShip): boolean {
+  return (
+    ship.towAt !== undefined && state.tick >= ship.towAt && canTow(state, ship)
+  );
+}
+
 function stepTraining(
   state: FlightState,
   ship: FlightShip,
@@ -102,6 +141,7 @@ function stepTraining(
     state.tick >= ship.vitals.warningUntil &&
     state.tick - ship.vitals.damagedAt > 180
   ) {
+    ship.towAt = undefined;
     ship.practiceVitals = ship.vitals;
     ship.vitals = createFlightVitals(ship.hull);
     ship.practice = true;
@@ -136,26 +176,26 @@ export function stepFlightServices(
   if (input.scan)
     ship.scanUntil =
       state.tick + (ship.outfits?.includes("scanner") ? 360 : 150);
-  const peaceful =
-    state.tick - ship.vitals.damagedAt > 360 &&
-    state.tick >= ship.vitals.warningUntil &&
-    !state.ships.some(
-      (other) =>
-        other.hostile && other.vitals.armor > 0 && distance(ship, other) < 600,
-    );
-  if (!peaceful || input.primary || input.secondary) ship.towAt = undefined;
-  else if (input.tow) ship.towAt ??= state.tick + 180;
+  if (input.tow || ship.towAt !== undefined) {
+    if (!canTow(state, ship) || input.primary || input.secondary)
+      ship.towAt = undefined;
+    else if (input.tow) ship.towAt ??= state.tick + 180;
+  }
   if (!input.scoop || Math.hypot(ship.vx, ship.vy) > 52) return;
   const upgraded = ship.outfits?.includes("scoop");
   const crate = state.salvage?.find(
-    (item) => distance(ship, item) < (upgraded ? 90 : 45),
+    (item) =>
+      distance(ship, item) < (upgraded ? 90 : 45) &&
+      (!item.ownerId ||
+        item.ownerId === ship.id ||
+        state.tick >= (item.exclusiveUntil ?? 0)),
   );
   if (!crate) return;
   const cargo = (ship.freight ??= {});
   let free =
     maxCargo(ship.hull, ship.outfits) -
     freightUnits(cargo) -
-    Number(ship.missionFreight === true);
+    (ship.missionFreight ?? 0);
   if (free <= 0) return;
   for (const commodity of Object.keys(crate.cargo) as (keyof typeof cargo)[]) {
     const amount = Math.min(free, crate.cargo[commodity] ?? 0);

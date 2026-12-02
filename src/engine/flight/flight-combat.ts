@@ -1,11 +1,12 @@
-import { hitRock, PRACTICE_ZONE } from "./flight-ecology";
-import { maxShield } from "./flight-equipment";
 /** Host-authoritative flight AI, weapons, and swept projectile contacts. */
+import { hitRock, inShippingLane, PRACTICE_ZONE } from "./flight-ecology";
+import { maxShield } from "./flight-equipment";
 import {
   FLIGHT_DOCKS,
   FLIGHT_HARDPOINTS,
   FLIGHT_WEAPONS,
   HULLS,
+  MISSILE_GUIDANCE,
 } from "./flight-content";
 import {
   FLIGHT_IDLE,
@@ -52,6 +53,8 @@ export interface FlightProjectile {
   vy: number;
   damage: number;
   born: number;
+  guidanceSpeed?: number;
+  guidanceTurn?: number;
   expires: number;
 }
 
@@ -118,7 +121,10 @@ function warnPilot(
     target.waitingForWarning
       ? state.tick + WARNING_STEPS
       : previous.until;
-  threats[source] = { until, lastSeen: state.tick };
+  if (previous) {
+    previous.until = until;
+    previous.lastSeen = state.tick;
+  } else threats[source] = { until, lastSeen: state.tick };
   target.vitals.warningUntil = Math.max(target.vitals.warningUntil, until);
   return until;
 }
@@ -135,7 +141,8 @@ export function raiderInput(
     return (
       distance < 590 &&
       canSense(actor, ship, distance) &&
-      !inProtectedAirspace(ship.x, ship.y)
+      !inProtectedAirspace(ship.x, ship.y) &&
+      !inShippingLane(ship.x, ship.y)
     );
   });
   if (!target) {
@@ -166,7 +173,20 @@ export function raiderInput(
       (fleeing ? Math.PI : 0),
     actor.heading,
   );
-  const armed = !fleeing && warningUntil <= state.tick;
+  const aligned = Math.abs(aim) < 0.23 && range < 510;
+  const cover =
+    aligned &&
+    [...flightRockGrid(state).query(actor.x, actor.y, target.x, target.y)].some(
+      (rock) =>
+        segmentCircleTime(
+          actor.x - rock.x,
+          actor.y - rock.y,
+          target.x - rock.x,
+          target.y - rock.y,
+          rock.radius,
+        ) !== Infinity,
+    );
+  const armed = !fleeing && warningUntil <= state.tick && !cover;
   return {
     turn:
       Math.abs(aim) <= HULLS[actor.hull].turn * DT * 0.5 ? 0 : aim > 0 ? 1 : -1,
@@ -203,6 +223,10 @@ function spawnProjectile(
     hostile: ship.hostile === true,
     practice: ship.practice === true,
     targetId,
+    ...(type === "missile" && {
+      guidanceSpeed: speed,
+      guidanceTurn: MISSILE_GUIDANCE[ship.hull][1],
+    }),
     x: ship.x + dx * forward - dy * offset,
     y: ship.y + dy * forward + dx * offset,
     vx: dx * speed + ship.vx * (type === "mine" ? 0 : 0.65),
@@ -260,7 +284,7 @@ export function stepFlightWeapons(
     if (ship.hull === "vezrik") vitals.cloaked = !vitals.cloaked;
     else if (ship.hull === "dromvok") {
       if (input.brake) spawnProjectile(state, ship, "mine", 38, 0);
-      else spawnProjectile(state, ship, "plasma", 42, 235);
+      else spawnProjectile(state, ship, "plasma", 34, 235);
     } else {
       vitals.activeUntil = tick + (ship.hull === "tarkoz" ? 95 : 72);
     }
@@ -335,11 +359,19 @@ export function stepFlightWeapons(
     vitals.energy >= 16 &&
     vitals.heat <= 84
   ) {
-    spawnProjectile(state, ship, "missile", weapon.missile, 340, 0, target.id);
+    spawnProjectile(
+      state,
+      ship,
+      "missile",
+      weapon.missile,
+      MISSILE_GUIDANCE[ship.hull][0],
+      0,
+      target.id,
+    );
     vitals.missiles--;
     vitals.energy -= 16;
     vitals.heat += 13;
-    vitals.missileReady = tick + 110;
+    vitals.missileReady = tick + (ship.hull === "dromvok" ? 148 : 110);
     vitals.cloaked = false;
   }
 }
@@ -358,7 +390,7 @@ function applyFlightDamage(
     ship.hull === "retrowflex" &&
     vitals.activeUntil > state.tick &&
     Math.abs(direction) < Math.PI / 3;
-  let damage = projectile.damage * (braced ? 0.45 : 1);
+  let damage = projectile.damage * (braced ? 0.67 : 1);
   const shieldDamage = Math.min(vitals.shield, damage);
   vitals.shield -= shieldDamage;
   damage -= shieldDamage;
@@ -396,9 +428,11 @@ export function stepProjectiles(state: FlightState): void {
           Math.atan2(target.y - shot.y, target.x - shot.x),
           direction,
         );
-        const heading = direction + Math.max(-0.055, Math.min(0.055, offset));
-        shot.vx = Math.cos(heading) * 360;
-        shot.vy = Math.sin(heading) * 360;
+        const turn = shot.guidanceTurn ?? 0.055;
+        const speed = shot.guidanceSpeed ?? 360;
+        const heading = direction + Math.max(-turn, Math.min(turn, offset));
+        shot.vx = Math.cos(heading) * speed;
+        shot.vy = Math.sin(heading) * speed;
       } else shot.targetId = undefined;
     }
     const x = shot.x + shot.vx * DT;
@@ -449,6 +483,7 @@ export function stepProjectiles(state: FlightState): void {
     if (impact !== Infinity) {
       if (asteroid && !shot.practice) hitRock(state, asteroid, shot.damage);
       const damage = (body: FlightShip, factor = 1): void => {
+        if (shot.hostile && inShippingLane(body.x, body.y)) return;
         if (shot.hostile && state.tick < warnPilot(state, body, shot.ownerId))
           return;
         applyFlightDamage(
@@ -457,6 +492,10 @@ export function stepProjectiles(state: FlightState): void {
           factor === 1 ? shot : { ...shot, damage: shot.damage * factor },
         );
         if (body.practice && body.vitals.armor <= 0) {
+          const scorer = state.ships.find(
+            (actor) => actor.id === shot.ownerId && actor.practice,
+          );
+          if (scorer) scorer.practiceWins = (scorer.practiceWins ?? 0) + 1;
           body.vitals = createFlightVitals(body.hull);
           body.x = body.previousX = PRACTICE_ZONE.x - 195;
           body.y = body.previousY = PRACTICE_ZONE.y + (state.tick % 97);

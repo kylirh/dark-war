@@ -1,3 +1,4 @@
+import { validFlightSave } from "../engine/flight/flight-save";
 import {
   loadFlightHull,
   maxCargo,
@@ -846,6 +847,7 @@ class DarkWar {
   }
 
   private handlePreferencesChange(preferences: UserPreferences): void {
+    this.flight?.updatePreferences(preferences);
     this.preferences = {
       ...preferences,
       keyBindings: { ...preferences.keyBindings },
@@ -953,6 +955,7 @@ class DarkWar {
           mode.epoch,
         );
       }
+      if (frame.baseSeq === 0) this.flight?.updateRocks(mode.rocks);
       this.flight?.reconcile(frame.tick, frame.ack, visible);
     });
 
@@ -1665,7 +1668,10 @@ class DarkWar {
         const pilot = this.game.getState().player.pilot;
         this.landOfflineFlight(
           this.flight.actorId,
-          pilot?.lastDock ?? "baddlar",
+          pilot?.lastDock &&
+            Object.prototype.hasOwnProperty.call(FLIGHT_DOCKS, pilot.lastDock)
+            ? pilot.lastDock
+            : "baddlar",
           this.flight.destroyed,
         );
       }
@@ -2827,8 +2833,8 @@ class DarkWar {
     const world = this.offlineFlightWorld;
     const ship = world?.ships.find((actor) => actor.id === actorId);
     if (!this.game.visitGroundWorld({ ...dock.address, entry: "start" })) {
-      if (rescue && id !== "baddlar")
-        this.landOfflineFlight(actorId, "baddlar", true);
+      if (id !== "baddlar") this.landOfflineFlight(actorId, "baddlar", rescue);
+      else if (ship && !rescue) ship.towAt = undefined;
       return;
     }
     const player = this.game.getState().player;
@@ -3406,6 +3412,17 @@ class DarkWar {
       if (!record) return false;
       const loaded = new Game({ mode: "offline" });
       loaded.deserialize(record.state);
+      const flight = record.state.offlineFlight;
+      if (
+        flight &&
+        (!validFlightSave(flight.world) ||
+          (flight.actorId !== undefined &&
+            (loaded.getState().player.id !== flight.actorId ||
+              !flight.world.ships.some(
+                (ship) => ship.id === flight.actorId && !ship.npc,
+              ))))
+      )
+        throw new Error("Invalid flight save");
       this.worldCalloutManager.clear();
       this.disposeFlight();
       this.game = loaded;

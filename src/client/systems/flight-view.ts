@@ -1,10 +1,10 @@
+/** Pixi presentation of a tileless flight world, using the main game renderer. */
 import { flightScenery } from "./flight-scenery";
 import {
   FLIGHT_DOCKS,
   FLIGHT_HARDPOINTS,
   OPEN_DOCKS,
 } from "../../engine/flight/flight-content";
-/** Pixi presentation of a tileless flight world, using the main game renderer. */
 import { Container, Graphics, GraphicsContext } from "pixi.js";
 import { drawHull } from "./flight-hull-art";
 import { PRACTICE_ZONE } from "../../engine/flight/flight-ecology";

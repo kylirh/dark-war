@@ -1,3 +1,4 @@
+import { TRAFFIC_ROUTES } from "../../engine/flight/flight-ecology";
 /** Original pixel-cluster art for the Baddlar system's navigable bodies. */
 import { Container, Graphics } from "pixi.js";
 import {
@@ -139,6 +140,24 @@ function station(id: FlightDockId): Graphics {
 export function flightScenery(): Container {
   const layer = new Container();
   layer.addChild(planet(BODIES.star));
+  const lanes = new Graphics();
+  for (const route of TRAFFIC_ROUTES) {
+    for (let index = 1; index < route.length; index++) {
+      const from = route[index - 1];
+      const to = route[index];
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      for (let along = 160; along < distance - 130; along += 72) {
+        lanes.rect(
+          from.x + ((to.x - from.x) * along) / distance,
+          from.y + ((to.y - from.y) * along) / distance,
+          5,
+          3,
+        );
+      }
+    }
+  }
+  lanes.fill({ color: 0x80c7c0, alpha: 0.43 });
+  layer.addChild(lanes);
   for (const id of OPEN_DOCKS) {
     if (id === "lantern" || id === "switchyard") layer.addChild(station(id));
     else layer.addChild(planet(BODIES[id]));

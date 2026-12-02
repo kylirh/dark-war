@@ -80,9 +80,11 @@ export function loadFlightHull(
   ship.freight = pilot.cargo ?? {};
   ship.contract = pilot.contract ? { ...pilot.contract } : undefined;
   ship.missionFreight =
-    pilot.courier === "en-route" ||
-    pilot.contract?.kind === "freight" ||
-    pilot.contract?.kind === "passenger";
+    Number(pilot.courier === "en-route") +
+    Number(
+      pilot.contract?.kind === "freight" ||
+        pilot.contract?.kind === "passenger",
+    );
   delete pilot.cargo;
   const condition = pilot.parked?.[ship.hull];
   if (condition) {
@@ -101,19 +103,24 @@ export function parkFlightHull(
 ): void {
   const pilot = player.pilot;
   if (!pilot) return;
+  if (ship.practiceVitals) ship.vitals = ship.practiceVitals;
+  ship.practiceVitals = undefined;
+  ship.practice = false;
   pilot.lastDock = port;
   const parked = (pilot.parked ??= {});
   if (rescue) {
     delete pilot.contract;
     delete parked[ship.hull];
-    if (freightUnits(ship.freight)) {
+    if (freightUnits(ship.freight) && (state.salvage?.length ?? 0) < 128) {
       const id = (state.nextSalvageId ??= 1);
       state.nextSalvageId = id + 1;
       (state.salvage ??= []).push({
         id,
         x: ship.x,
         y: ship.y,
-        cargo: ship.freight!,
+        cargo: { ...ship.freight },
+        ownerId: ship.id,
+        exclusiveUntil: state.tick + 900,
         expires: state.tick + 3600,
       });
     }

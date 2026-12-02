@@ -76,16 +76,19 @@ function installFixture(directory: string): void {
       selectedHull: hull,
       lastDock: "baddlar",
     };
+    const ship = createFlightShip(
+      player.id,
+      hull,
+      4870 + (index % 8) * 50,
+      4380 + Math.floor(index / 8) * 66,
+    );
+    // Keep the synthetic clients airborne for the whole measurement.
+    ship.vitals.armor = 50000;
     pilots.push({
       verifier: createHash("sha256").update(credential(index)).digest("hex"),
       address: FLIGHT_DOCKS.baddlar.address,
       player: terminal.serializePilot(player),
-      ship: createFlightShip(
-        player.id,
-        hull,
-        4870 + (index % 8) * 50,
-        4380 + Math.floor(index / 8) * 66,
-      ),
+      ship,
     });
   }
   saveRoomCheckpoint(directory, "flight-mixed", {
@@ -106,6 +109,7 @@ interface Robot {
   frames: number;
   invalid: number;
   active: boolean;
+  flightFrames: number;
 }
 function send(robot: Robot, message: object): void {
   if (robot.socket.readyState === WebSocket.OPEN)
@@ -131,6 +135,7 @@ async function joinRoom(
     frames: 0,
     invalid: 0,
     active: false,
+    flightFrames: 0,
   };
   socket.on("message", (data, binary) => {
     const raw = data as Buffer;
@@ -143,6 +148,7 @@ async function joinRoom(
       }
       robot.serverTick = frame.tick;
       robot.frames++;
+      robot.flightFrames++;
       robot.active = true;
       return;
     }
@@ -267,6 +273,7 @@ async function main(): Promise<void> {
           seconds
         ).toFixed(2),
       ),
+      flightFrames: robots.reduce((sum, bot) => sum + bot.flightFrames, 0),
       invalid: robots.reduce((sum, bot) => sum + bot.invalid, 0),
     });
     console.log(

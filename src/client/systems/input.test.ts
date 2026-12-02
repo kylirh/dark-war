@@ -89,13 +89,21 @@ describe("keyboard routing", () => {
     vi.unstubAllGlobals();
   });
 
-  it("has exactly one visible definition and distinct default for every action", () => {
+  it("defines one binding per action and distinct defaults in each input context", () => {
     expect(KEY_BINDING_DEFINITIONS.map((entry) => entry.action).sort()).toEqual(
       Object.keys(DEFAULT_KEY_BINDINGS).sort(),
     );
-    expect(new Set(Object.values(DEFAULT_KEY_BINDINGS)).size).toBe(
-      KEY_BINDING_DEFINITIONS.length,
+    const flight = KEY_BINDING_DEFINITIONS.filter(({ action }) =>
+      action.startsWith("flight"),
     );
+    const ground = KEY_BINDING_DEFINITIONS.filter(
+      ({ action }) => !action.startsWith("flight"),
+    );
+    for (const context of [flight, ground]) {
+      expect(
+        new Set(context.map(({ action }) => DEFAULT_KEY_BINDINGS[action])).size,
+      ).toBe(context.length);
+    }
   });
 
   it("routes modifiers separately and never moves on a save shortcut", () => {

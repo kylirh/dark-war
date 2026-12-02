@@ -1,3 +1,4 @@
+/** Deterministic per-pilot freight, market, and repair transactions. */
 import {
   canFitOutfit,
   FLIGHT_OUTFITS,
@@ -6,9 +7,11 @@ import {
   freightUnits,
   maxCargo,
 } from "./flight-equipment";
-/** Deterministic per-pilot freight, market, and repair transactions. */
-import { flightDockFor } from "../core/flight-destination-worlds";
-import { FixtureType } from "../core/world-semantics";
+import {
+  flightDockFor,
+  JENIVICE_BRIDGE,
+} from "../core/flight-destination-worlds";
+import { FixtureType, StructureType } from "../core/world-semantics";
 import { GameState, ItemType, Player } from "../types";
 import { consumeItem } from "../utils/inventory";
 import { FlightDockId, HULLS } from "./flight-content";
@@ -37,7 +40,9 @@ export type PortAction = {
     | "service"
     | "contract"
     | "claim"
-    | "abandon";
+    | "abandon"
+    | "store"
+    | "withdraw";
   commodity?: CommodityId;
   outfit?: FlightOutfitId;
   contract?: FlightContract["kind"];
@@ -137,6 +142,9 @@ export function isPortAction(value: Partial<PortAction>): boolean {
         Number.isSafeInteger(value.total) &&
         value.total >= 0
       );
+    case "store":
+    case "withdraw":
+      return !!value.commodity && CARGO_IDS.includes(value.commodity);
     case "fit":
     case "unfit":
       return !!value.outfit && OUTFIT_IDS.includes(value.outfit);
@@ -198,6 +206,22 @@ export function portOptions(player: Player, signId: string): PortOption[] {
     action: { type: "PORT_SERVICE", signId, service, commodity, total },
     disabled,
   });
+  if (station === "meltwater-bridge" || station === "moon-tram") {
+    const bridge = station === "meltwater-bridge";
+    const item = bridge ? "ceramics" : "seals";
+    const repaired = pilot.surfaceRepairs?.includes(signId);
+    return [
+      choice(
+        "repair",
+        repaired
+          ? "Restored"
+          : `Restore ${bridge ? "meltwater bridge" : "mining tram"} · 1 ${COMMODITIES[item]}`,
+        undefined,
+        undefined,
+        repaired || !(pilot.cargo?.[item] ?? 0),
+      ),
+    ];
+  }
   if (station === "greenhouse")
     return [
       choice(
@@ -265,6 +289,32 @@ export function portOptions(player: Player, signId: string): PortOption[] {
         !(pilot.cargo?.[commodity] ?? 0),
       ),
     );
+  }
+  if (dock === "baddlar") {
+    for (const commodity of CARGO_IDS) {
+      const carried = pilot.cargo?.[commodity] ?? 0;
+      const stored = pilot.locker?.[commodity] ?? 0;
+      if (carried)
+        options.push(
+          choice(
+            "store",
+            `Store ${COMMODITIES[commodity]} in locker (${carried} aboard)`,
+            commodity,
+            undefined,
+            freightUnits(pilot.locker) + carried > 128,
+          ),
+        );
+      if (stored)
+        options.push(
+          choice(
+            "withdraw",
+            `Withdraw ${COMMODITIES[commodity]} (${stored} stored)`,
+            commodity,
+            undefined,
+            cargoUnits(player) >= cargoCapacity(player),
+          ),
+        );
+    }
   }
   if (pilot.contract) {
     const contract = CONTRACTS[pilot.contract.kind];
@@ -355,6 +405,23 @@ export function runPortService(
     return "The posted total changed. Review the updated order.";
   const cargo = pilot.cargo ?? (pilot.cargo = {});
   const commodity = action.commodity;
+  if (
+    commodity &&
+    (action.service === "store" || action.service === "withdraw")
+  ) {
+    const locker = (pilot.locker ??= {});
+    const stored = locker[commodity] ?? 0;
+    const carried = cargo[commodity] ?? 0;
+    const delta =
+      action.service === "store"
+        ? -carried
+        : Math.min(stored, cargoCapacity(player) - cargoUnits(player));
+    cargo[commodity] = carried + delta;
+    locker[commodity] = stored - delta;
+    return delta > 0
+      ? "Freight withdrawn from the locker."
+      : "Freight stored at Baddlar.";
+  }
   if (action.service === "buy" && commodity && action.total) {
     consumeItem(player, ItemType.COIN, action.total);
     cargo[commodity] = (cargo[commodity] ?? 0) + 1;
@@ -378,6 +445,24 @@ export function runPortService(
     pilot.courier = "delivered";
     cargo.filters = (cargo.filters ?? 0) + 1;
     return "Delivery complete. The greenhouse crew left one filter kit for the pump.";
+  }
+  if (action.service === "repair" && !sign.id.endsWith(":greenhouse")) {
+    const bridge = sign.id.endsWith(":meltwater-bridge");
+    const commodity = bridge ? "ceramics" : "seals";
+    cargo[commodity] = (cargo[commodity] ?? 0) - 1;
+    (pilot.surfaceRepairs ??= []).push(sign.id);
+    if (bridge) {
+      state.worldPlane.editCell(...JENIVICE_BRIDGE, {
+        structure: StructureType.BRIDGE_HORIZONTAL,
+      });
+      state.mapDirty = true;
+    } else {
+      for (const x of [5, 8, 11])
+        state.worldPlane.editCell(x, 14, { fixture: FixtureType.LIGHT });
+    }
+    return bridge
+      ? "The meltwater bridge is open."
+      : "The tram signal lights are running.";
   }
   if (action.service === "repair") {
     cargo.filters = (cargo.filters ?? 0) - 1;

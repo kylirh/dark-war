@@ -10,6 +10,8 @@ import {
   StructureType,
 } from "./world-semantics";
 
+export const JENIVICE_BRIDGE = [50, 15] as const;
+
 export const PORT_CONSOLES: Readonly<
   Record<FlightDockId, readonly [number, number]>
 > = {
@@ -161,14 +163,22 @@ export function createFlightDestination(
           structure: StructureType.NONE,
           fixture: FixtureType.NONE,
         });
+    plane.editCell(...JENIVICE_BRIDGE, {
+      ground: GroundType.WATER_RIVER,
+      structure: StructureType.NONE,
+    });
     signs.push(
+      addSign("meltwater-bridge", 49, 14),
       addSign("greenhouse", 32, 10),
       addSign("solar-relay", 8, 15),
       addSign("weather-beacon", 55, 15),
     );
   }
-  if (moon)
+  if (moon) {
+    for (let x = 4; x <= 12; x++)
+      plane.editCell(x, 14, { ground: GroundType.ASPHALT });
     signs.push(addSign("moon-tram", 8, 15), addSign("moon-relay", 47, 15));
+  }
   return {
     address,
     depth: 0,

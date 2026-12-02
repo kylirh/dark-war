@@ -63,14 +63,14 @@ describe("flight combat", () => {
       stepProjectiles(state);
     }
     impact();
-    expect(state.ships[0].vitals.shield).toBe(70);
+    expect(state.ships[0].vitals.shield).toBe(HULLS.retrowflex.shield);
     expect(state.ships[0].vitals.warningUntil).toBe(48);
     state.tick = 47;
     impact();
-    expect(state.ships[0].vitals.shield).toBe(70);
+    expect(state.ships[0].vitals.shield).toBe(HULLS.retrowflex.shield);
     state.tick = 48;
     impact();
-    expect(state.ships[0].vitals.shield).toBe(50);
+    expect(state.ships[0].vitals.shield).toBe(HULLS.retrowflex.shield - 20);
   });
 
   test("a swept hit reaches the first body and a rock blocks it first", () => {
@@ -93,7 +93,7 @@ describe("flight combat", () => {
     ];
     stepProjectiles(state);
     expect(state.projectiles).toEqual([]);
-    expect(state.ships[1].vitals.shield).toBe(70);
+    expect(state.ships[1].vitals.shield).toBe(HULLS.tarkoz.shield);
   });
 
   test("a fired shot breaks the Vezrik cloak", () => {

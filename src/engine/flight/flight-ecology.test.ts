@@ -1,4 +1,5 @@
 /** Salvage custody, fittings, and opt-in combat cannot leak into normal play. */
+import { HULLS } from "./flight-content";
 import { expect, it } from "vitest";
 import { Game } from "../core/game";
 import { createFlightShip, FlightState, stepFlight } from "./flight-world";
@@ -75,7 +76,7 @@ it("keeps practice damage and aft weapons out of normal PvE", () => {
   const training = { ...FLIGHT_IDLE, practice: true };
   stepFlight(state, new Map([[pilot.id, training]]));
   expect(pilot.practice).toBe(true);
-  expect(pilot.vitals.armor).toBe(70);
+  expect(pilot.vitals.armor).toBe(HULLS.retrowflex.armor);
   state.projectiles = [
     {
       id: 5,
@@ -93,7 +94,7 @@ it("keeps practice damage and aft weapons out of normal PvE", () => {
     },
   ];
   stepProjectiles(state);
-  expect(bystander.vitals.shield).toBe(55);
+  expect(bystander.vitals.shield).toBe(HULLS.vyssaro.shield);
   pilot.x = x + PRACTICE_ZONE.radius + 10;
   stepFlight(state, new Map([[pilot.id, FLIGHT_IDLE]]));
   expect(pilot.practice).toBe(false);
@@ -105,4 +106,26 @@ it("enforces slots and a fitting budget while preserving freight specializations
   expect(canFitOutfit("avarren", ["rack", "scoop"], "scanner")).toBe(true);
   expect(canFitOutfit("avarren", ["shield", "sink"], "scanner")).toBe(false);
   expect(maxCargo("avarren", ["rack"])).toBeLessThan(maxCargo("dromvok"));
+});
+
+it("retains real hull condition when a pilot leaves practice during a transfer", () => {
+  const state = world();
+  const pilot = new Game().getState().player;
+  pilot.pilot = { hulls: ["retrowflex"], salvageClaims: [] };
+  const ship = createFlightShip(
+    pilot.id,
+    "retrowflex",
+    PRACTICE_ZONE.x,
+    PRACTICE_ZONE.y,
+  );
+  const groundedArmor = ship.vitals.armor - 15;
+  ship.vitals.armor = groundedArmor;
+  ship.towAt = state.tick + 50;
+  state.ships.push(ship);
+  stepFlight(state, new Map([[ship.id, { ...FLIGHT_IDLE, practice: true }]]));
+  expect(ship.practice).toBe(true);
+  expect(ship.towAt).toBeUndefined();
+  expect(ship.vitals.armor).toBeGreaterThan(groundedArmor);
+  parkFlightHull(state, ship, pilot, "baddlar", false);
+  expect(pilot.pilot.parked?.retrowflex?.armor).toBe(groundedArmor);
 });

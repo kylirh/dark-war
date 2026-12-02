@@ -69,6 +69,12 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
     artKey: "workshop-notice",
     activity: "flight-services",
   },
+  "spaceport.meltwater-bridge": {
+    title: "Meltwater Crossing",
+    text: "A ceramic deck panel from Xennon would restore this shortcut. The raised return trail remains open.",
+    artKey: "park-wayfinding",
+    activity: "flight-services",
+  },
   "spaceport.solar-relay": {
     title: "Twilight Solar Relay",
     text: "The solar array follows Jenivice’s long day. Its western trail leads back to the landing pad.",
@@ -83,7 +89,7 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
   },
   "spaceport.moon-tram": {
     title: "Xennon Mining Tram",
-    text: "The old tram follows the inner rim. A signal relay overlooks the outer rim.",
+    text: "The tram follows the inner crater rim. A machine seal would restore the signal lights.",
     artKey: "workshop-notice",
     activity: "flight-services",
   },

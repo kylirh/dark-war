@@ -75,8 +75,10 @@ export class InputHandler {
     if (this.isWorldInputBlocked()) return;
 
     const preferences = this.getPreferences();
-    const action = KEY_BINDING_DEFINITIONS.find((definition) =>
-      matchesBinding(e, definition.action, preferences),
+    const action = KEY_BINDING_DEFINITIONS.find(
+      (definition) =>
+        !definition.action.startsWith("flight") &&
+        matchesBinding(e, definition.action, preferences),
     )?.action;
     if (!action) return;
     const modal = document.body.classList.contains("imb-modal-open");

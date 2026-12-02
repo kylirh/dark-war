@@ -1,3 +1,4 @@
+/** Tileless, platform-independent 60 Hz flight world. */
 import type {
   FlightContract,
   FlightOutfitId,
@@ -19,7 +20,6 @@ import {
 } from "./flight-combat";
 import { FlightGrid } from "./flight-grid";
 import { RandomNumberGenerator } from "../utils/rng";
-/** Tileless, platform-independent 60 Hz flight world. */
 import { FLIGHT_DOCKS, FlightDockId, HULLS, HullId } from "./flight-content";
 import {
   FLIGHT_IDLE,
@@ -52,13 +52,14 @@ export interface FlightShip extends FlightPoint {
   npc?: "raider" | "sentry" | "skirmisher" | "courier";
   practice?: boolean;
   practiceHeld?: boolean;
+  practiceWins?: number;
   practiceVitals?: FlightVitals;
   routeIndex?: number;
   respawnAt?: number;
   home?: FlightPoint;
   outfits?: FlightOutfitId[];
   freight?: Freight;
-  missionFreight?: boolean;
+  missionFreight?: number;
   scanUntil?: number;
   waitingForWarning?: boolean;
   towAt?: number;
@@ -69,6 +70,8 @@ export interface FlightShip extends FlightPoint {
 export interface FlightSalvage extends FlightPoint {
   id: number;
   cargo: Freight;
+  ownerId?: string;
+  exclusiveUntil?: number;
   expires: number;
 }
 
@@ -200,6 +203,12 @@ export function launchFlightShip(
     Math.PI,
     (Math.PI * 2) / 3,
     (-Math.PI * 2) / 3,
+    Math.PI / 6,
+    -Math.PI / 6,
+    Math.PI / 2,
+    -Math.PI / 2,
+    (Math.PI * 5) / 6,
+    (-Math.PI * 5) / 6,
   ]) {
     const x = dock.x + Math.cos(heading) * (dock.radius + 45);
     const y = dock.y + Math.sin(heading) * (dock.radius + 45);

@@ -1,5 +1,5 @@
-import { FixtureType } from "../core/world-semantics";
 /** Ground economy, bounded walking routes, and save tests for the new ports. */
+import { FixtureType } from "../core/world-semantics";
 import { describe, expect, it } from "vitest";
 import { createFlightDestination } from "../core/flight-destination-worlds";
 import { Game } from "../core/game";

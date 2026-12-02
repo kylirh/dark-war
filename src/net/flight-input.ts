@@ -26,6 +26,7 @@ export interface FlightObjects {
   upserts: FlightProjectile[];
   removed: number[];
   rocks?: FlightRock[];
+  rockRemovals?: number[];
   salvage?: Pick<FlightSalvage, "id" | "x" | "y" | "expires">[];
   status?: {
     cargo: number;

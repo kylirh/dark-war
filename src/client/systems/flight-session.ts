@@ -1,11 +1,16 @@
+/** Client flight input, display and return-to-ground lifecycle. */
 import { Sound, SoundEffect } from "./sound";
-import { PRACTICE_ZONE } from "../../engine/flight/flight-ecology";
+import {
+  flightTowReady,
+  PRACTICE_ZONE,
+} from "../../engine/flight/flight-ecology";
 import { freightUnits, maxCargo } from "../../engine/flight/flight-equipment";
 import {
   bindingFromEvent,
   keyCodeToLabel,
   KeyBindingAction,
   loadPreferences,
+  UserPreferences,
 } from "./preferences";
 import type { FlightProjectile } from "../../engine/flight/flight-combat";
 import {
@@ -16,7 +21,6 @@ import {
   FlightInputSample,
   FlightObjects,
 } from "../../net/flight-input";
-/** Client flight input, display and return-to-ground lifecycle. */
 import {
   FLIGHT_DOCKS,
   FlightDockId,
@@ -71,7 +75,7 @@ export class FlightSession {
   readonly view: FlightView;
   private readonly abort = new AbortController();
   private readonly held = new Map<string, KeyBindingAction>();
-  private readonly preferences = loadPreferences();
+  private preferences = loadPreferences();
   private readonly map = document.createElement("canvas");
   private readonly detail = document.createElement("div");
   private sceneStatus?: FlightObjects["status"];
@@ -147,12 +151,7 @@ export class FlightSession {
     this.view.setRocks(state.rocks);
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
-    const bind = (action: KeyBindingAction): string =>
-      keyCodeToLabel(this.preferences.keyBindings[action]);
-    this.controlHint.textContent = `${bind("flightForward")} / ${bind("flightReverse")} thrust · ${bind("flightLeft")} / ${bind("flightRight")} turn · ${bind("flightBrake")} brake · ${bind("interact")} dock`;
-    if (!practice)
-      this.controlHint.textContent += ` · ${bind("flightChart")} chart`;
-    this.controlHint.title = `${bind("flightGuns")} guns · ${bind("flightMissile")} missiles · ${bind("flightUtility")} ability · ${bind("flightBeacon")} beacons · ${bind("flightScan")} scan · ${bind("flightScoop")} scoop · ${bind("flightCruise")} cruise · ${bind("flightTow")} tow · ${bind("flightPractice")} practice zone`;
+    this.updatePreferences(this.preferences);
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
     this.landButton.addEventListener("click", this.land);
@@ -175,6 +174,18 @@ export class FlightSession {
     window.addEventListener("blur", this.clearControls, {
       signal: options.signal,
     });
+  }
+
+  /** Apply changed bindings on return from the game settings. */
+  public updatePreferences(preferences: UserPreferences): void {
+    this.preferences = preferences;
+    this.clearControls();
+    const bind = (action: KeyBindingAction): string =>
+      keyCodeToLabel(this.preferences.keyBindings[action]);
+    this.controlHint.textContent = `${bind("flightForward")} / ${bind("flightReverse")} thrust · ${bind("flightLeft")} / ${bind("flightRight")} turn · ${bind("flightBrake")} brake · ${bind("interact")} dock`;
+    if (!this.practice)
+      this.controlHint.textContent += ` · ${bind("flightChart")} chart`;
+    this.controlHint.title = `${bind("flightGuns")} guns · ${bind("flightMissile")} missiles · ${bind("flightUtility")} ability · ${bind("flightBeacon")} beacons · ${bind("flightScan")} scan · ${bind("flightScoop")} scoop · ${bind("flightCruise")} cruise · ${bind("flightTow")} tow · ${bind("flightPractice")} practice zone`;
   }
 
   private pressed(action: KeyBindingAction): boolean {
@@ -282,7 +293,13 @@ export class FlightSession {
   }
 
   get towReady(): boolean {
-    return this.ship.towAt !== undefined && this.state.tick >= this.ship.towAt;
+    return flightTowReady(this.state, this.ship);
+  }
+
+  /** Update geometry from the host before replaying motion. */
+  public updateRocks(rocks: FlightRock[]): void {
+    this.state.rocks = rocks;
+    this.view.setRocks(rocks);
   }
 
   /** Keyframe births and removals maintain the client's cosmetic shot set. */
@@ -292,12 +309,19 @@ export class FlightSession {
     removed,
     reset,
     rocks,
+    rockRemovals,
     salvage,
     status,
   }: FlightObjects): void {
-    if (rocks) {
-      this.state.rocks = rocks;
-      this.view.setRocks(rocks);
+    if (rocks && rockRemovals) {
+      const removedIds = new Set(rockRemovals);
+      this.updateRocks(
+        this.state.rocks
+          .filter(
+            (rock) => rock.rockId === undefined || !removedIds.has(rock.rockId),
+          )
+          .concat(rocks),
+      );
     }
     if (salvage)
       this.state.salvage = salvage.map((item) => ({ ...item, cargo: {} }));
@@ -385,7 +409,9 @@ export class FlightSession {
     };
     this.pending.set(tick, sample);
     this.batch.push(sample);
+    this.state.tick = tick;
     stepFlightShip(this.state, this.ship, sample);
+    this.state.tick = this.serverTick;
     if (
       this.batch.length === FLIGHT_SUBSTEPS ||
       tick === this.serverTick + FLIGHT_INPUT_WINDOW
@@ -490,14 +516,18 @@ export class FlightSession {
     const status = this.practice
       ? ""
       : ` · Hull ${Math.ceil(vitals.armor)} · Shield ${Math.ceil(vitals.shield)} · Missiles ${vitals.missiles} · Energy ${Math.round(vitals.energy)} · Heat ${Math.round(vitals.heat)}${threat}`;
-    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${direction} ${distance}`}${status}`;
+    const approach = clear
+      ? "Cleared to dock"
+      : distance <= this.currentDock.radius
+        ? "Brake to 32 to dock"
+        : `Beacon ${direction} ${distance}`;
+    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${approach}${status}`;
     if (this.readout.textContent !== message)
       this.readout.textContent = message;
     if (!this.practice) {
       const cargo =
         this.sceneStatus?.cargo ??
-        freightUnits(this.ship.freight) +
-          Number(this.ship.missionFreight === true);
+        freightUnits(this.ship.freight) + (this.ship.missionFreight ?? 0);
       const scan =
         this.sceneStatus?.scanning ??
         (this.ship.scanUntil ?? 0) > this.state.tick;

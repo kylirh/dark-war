@@ -461,7 +461,11 @@ export class MultiplayerClient {
       if (
         message.epoch !== this.flightMode?.epoch ||
         !Number.isSafeInteger(message.tick) ||
-        (message.rocks !== undefined && !validFlightRocks(message.rocks)) ||
+        (message.rocks !== undefined &&
+          (!validFlightRocks(message.rocks) ||
+            !Array.isArray(message.rockRemovals) ||
+            message.rockRemovals.length > 1024 ||
+            message.rockRemovals.some((id) => !Number.isSafeInteger(id)))) ||
         (message.salvage !== undefined &&
           (!Array.isArray(message.salvage) ||
             message.salvage.length > 128 ||

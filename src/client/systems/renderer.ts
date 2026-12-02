@@ -1435,6 +1435,17 @@ export class Renderer {
           const sprite = this.createSpriteFromFrame(frame, screenX, screenY);
           if (sprite) {
             applyFovAlpha(sprite);
+            if (state.worldSpaceId === "jenivice") {
+              if (productionGround === GroundType.STONE) sprite.tint = 0xb9d8ff;
+              else if (productionGround === GroundType.DIRT)
+                sprite.tint = 0xffcc94;
+              else if (productionGround === GroundType.GRASS)
+                sprite.tint = 0xbee8b2;
+            } else if (
+              state.worldSpaceId === "xennon" &&
+              productionGround !== GroundType.SIDEWALK
+            )
+              sprite.tint = 0xc3b6e0;
             this.mapContainer.addChild(sprite);
           }
         };

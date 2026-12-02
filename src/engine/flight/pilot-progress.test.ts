@@ -1,6 +1,6 @@
+/** Pilot purchase, portal and save integration for the ground spaceport. */
 import { resolveCommand } from "../systems/simulation/commands";
 import { CommandType } from "../types";
-/** Pilot purchase, portal and save integration for the ground spaceport. */
 import { describe, expect, it } from "vitest";
 import { Game } from "../core/game";
 import {

@@ -1,9 +1,13 @@
+/** Versioned, atomic checkpoints for named multiplayer room worlds. */
+import {
+  validFlightSave,
+  validSavedShip,
+} from "../src/engine/flight/flight-save";
 import type {
   FlightShip,
   FlightState,
 } from "../src/engine/flight/flight-world";
 import type { WorldAddress } from "../src/engine/core/world-space";
-/** Versioned, atomic checkpoints for named multiplayer room worlds. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Player, SerializedState } from "../src/engine/types";
@@ -38,7 +42,18 @@ export function loadRoomCheckpoint(
   if (
     checkpoint.version !== PROTOCOL_VERSION ||
     !Number.isSafeInteger(checkpoint.seed) ||
-    !Array.isArray(checkpoint.worlds)
+    !Array.isArray(checkpoint.worlds) ||
+    (checkpoint.flight !== undefined && !validFlightSave(checkpoint.flight)) ||
+    (checkpoint.pilots !== undefined &&
+      (!Array.isArray(checkpoint.pilots) ||
+        checkpoint.pilots.some(
+          (pilot) =>
+            !pilot?.player ||
+            !pilot.address ||
+            (pilot.ship !== undefined &&
+              (!validSavedShip(pilot.ship) ||
+                pilot.ship.id !== pilot.player.id)),
+        )))
   ) {
     throw new Error(`Unsupported Dark War room checkpoint for ${roomId}`);
   }

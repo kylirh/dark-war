@@ -145,7 +145,7 @@ export class SignReader {
       const definition = HULLS[hull];
       const row = document.createElement("li");
       const description = document.createElement("span");
-      description.textContent = `${definition.name} · ${definition.role} · ${definition.ability}`;
+      description.textContent = `${definition.name} · ${definition.role} · ${definition.ability} · Hold ${definition.cargo} · ${definition.weakness}`;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "sign-reader-close";
