@@ -1,3 +1,5 @@
+import { resolveCommand } from "../systems/simulation/commands";
+import { CommandType } from "../types";
 /** Pilot purchase, portal and save integration for the ground spaceport. */
 import { describe, expect, it } from "vitest";
 import { Game } from "../core/game";
@@ -26,8 +28,17 @@ describe("spaceport ownership", () => {
       ...SPACEPORT_ENTRANCE,
     );
     expect(entrance?.destination.spaceId).toBe(BADDLAR_TERMINAL.spaceId);
-    outside.pendingPortalId = entrance!.id;
     setPositionFromGrid(outside.player, ...SPACEPORT_ENTRANCE);
+    resolveCommand(outside, {
+      id: "descend",
+      source: "PLAYER",
+      tick: outside.sim.nowTick,
+      actorId: outside.player.id,
+      type: CommandType.DESCEND,
+      data: { type: "DESCEND" },
+      priority: 0,
+    });
+    expect(outside.pendingPortalId).toBe(entrance?.id);
     game.descend();
     const terminal = game.getState();
     expect(terminal.worldSpaceId).toBe(BADDLAR_TERMINAL.spaceId);

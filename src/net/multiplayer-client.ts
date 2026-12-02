@@ -110,11 +110,17 @@ export class MultiplayerClient {
       this.handleMessage(event.data);
     });
 
-    this.socket.addEventListener("close", () => {
+    this.socket.addEventListener("close", (event) => {
       this.socket = null;
       this.localPlayerId = null;
       this.isHost = false;
       this.onDisconnectedCallback?.();
+      if (event.code === 1008) {
+        this.shouldReconnect = false;
+        this.onErrorCallback?.(
+          event.reason || "This pilot connection was rejected.",
+        );
+      }
       this.scheduleReconnect();
     });
 
@@ -124,6 +130,7 @@ export class MultiplayerClient {
   }
 
   private resumeCredential(url: URL): string | undefined {
+    if (typeof window === "undefined") return undefined;
     try {
       const room = this.roomId.trim().toLowerCase();
       const key = `dark-war.pilot:${url.origin}${url.pathname}:${room}`;

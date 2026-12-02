@@ -25,26 +25,27 @@ parentPort.once("message", async ({ file, temp, version, data }) => {
 
 export class RoomCheckpointWriter {
   private pending?: RoomCheckpoint;
-  private draining?: Promise<void>;
+  private draining?: Promise<boolean>;
   private revision = 0;
 
   constructor(private readonly file: string) {}
 
   /** Queue immutable captured state, replacing an older unpublished capture. */
-  public write(data: RoomCheckpoint): Promise<void> {
+  public write(data: RoomCheckpoint): Promise<boolean> {
     this.pending = data;
     this.draining ??= this.drain();
     return this.draining;
   }
 
-  private async drain(): Promise<void> {
+  private async drain(): Promise<boolean> {
+    let saved = false;
     try {
       while (this.pending) {
         const data = this.pending;
         this.pending = undefined;
         const temp = `${this.file}.${process.pid}.${++this.revision}.tmp`;
         const worker = new Worker(WRITE_CHECKPOINT, { eval: true });
-        await new Promise<void>((resolve, reject) => {
+        saved = await new Promise<void>((resolve, reject) => {
           worker.once("message", (error: string | null) =>
             error === null ? resolve() : reject(new Error(error)),
           );
@@ -60,10 +61,16 @@ export class RoomCheckpointWriter {
             version: PROTOCOL_VERSION,
             data,
           });
-        }).catch((error: unknown) =>
-          console.error("[dark-war-server] Could not save room", error),
+        }).then(
+          () => true,
+          (error: unknown) => {
+            console.error("[dark-war-server] Could not save room", error);
+            void worker.terminate();
+            return false;
+          },
         );
       }
+      return saved;
     } finally {
       this.draining = undefined;
     }

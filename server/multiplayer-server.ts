@@ -34,6 +34,7 @@ import {
 import { computeStateDelta, requiresKeyframe } from "../src/net/state-delta";
 import { Sound } from "../src/client/systems/sound";
 import {
+  CELL_CONFIG,
   CommandData,
   CommandType,
   EntityKind,
@@ -209,7 +210,7 @@ export class RoomSession {
       world.game.deserialize(state);
       world.game.getState().playerStart = start;
       for (const player of [...world.game.getState().players]) {
-        world.game.removeNetworkPlayer(player.id);
+        world.game.detachPlayer(player.id);
       }
       world.physics.rebuildAll(world.game.getState());
     }
@@ -222,7 +223,11 @@ export class RoomSession {
     if (
       !this.checkpointWriter ||
       (!this.checkpointed &&
-        this.pilotVerifiers.size === 0 &&
+        this.suspendedPilots.size === 0 &&
+        ![...this.clients.values()].some(
+          (client) =>
+            client.verifier && this.playerLocation.has(client.playerId),
+        ) &&
         ![...this.worlds.values()].some(({ game }) => {
           const state = game.getState();
           if (state.worldPlane.plots.size > 0) return true;
@@ -259,8 +264,7 @@ export class RoomSession {
           return { ...state, players: [state.player] };
         }),
       });
-      this.checkpointed = true;
-      await pending;
+      if (await pending) this.checkpointed = true;
     } catch (error) {
       console.error(`[dark-war-server] Could not save room ${this.id}`, error);
     }
@@ -932,11 +936,22 @@ export class RoomSession {
   private resetRoomState(): void {
     const clientIds = Array.from(this.clients.values()).map((c) => c.playerId);
 
-    // Tear every world down and start fresh from the entry world.
+    // Keep durable pilot progress when the host resets the generated terrain.
+    const entry = worldAddressForDepth(0);
+    for (const client of this.clients.values()) {
+      const saved = this.capturePilot(client);
+      if (saved) this.suspendedPilots.set(client.playerId, saved);
+    }
     this.worlds.clear();
     this.playerLocation.clear();
-    this.suspendedPilots.clear();
-    this.getOrCreateDepthWorld(0).game.addStory("New game started.");
+    const entryGame = this.getOrCreateDepthWorld(0).game;
+    const [spawnX, spawnY] = entryGame.getState().playerStart;
+    for (const pilot of this.suspendedPilots.values()) {
+      pilot.address = entry;
+      pilot.player.worldX = (spawnX + 0.5) * CELL_CONFIG.w;
+      pilot.player.worldY = (spawnY + 0.5) * CELL_CONFIG.h;
+    }
+    entryGame.addStory("New game started.");
     for (const playerId of clientIds) this.addPlayerToWorld(playerId, 0);
 
     this.checkpoint();
@@ -1268,7 +1283,20 @@ export function startMultiplayerServer(
 
   const wss = new WebSocketServer({ server: httpServer });
 
+  const responsive = new Set<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const socket of wss.clients) {
+      if (!responsive.delete(socket)) socket.terminate();
+      else if (socket.readyState === WebSocket.OPEN) socket.ping();
+    }
+  }, 15_000);
+  heartbeat.unref();
+  wss.on("close", () => clearInterval(heartbeat));
+
   wss.on("connection", (socket: WebSocket, request: IncomingMessage) => {
+    responsive.add(socket);
+    socket.on("pong", () => responsive.add(socket));
+    socket.once("close", () => responsive.delete(socket));
     const url = new URL(request.url ?? "/", `http://localhost:${port}`);
     const roomId = sanitizeRoomId(url.searchParams.get("room"));
     const playerName = sanitizePlayerName(url.searchParams.get("name"));
