@@ -244,6 +244,31 @@ Ongoing game-content work will add more biomes, settlements, NPC activities,
 companions, upgrades, and non-combat animation polish without changing this
 foundation.
 
+## Spaceflight expansion
+
+**Status: PLANNED**
+
+The [spaceflight design](SPACEFLIGHT.md) defines the world model, LAN pilot
+persistence, gameplay, and verification gates. The
+[implementation sequence](SPACEFLIGHT.md#implementation-sequence) owns the
+detailed exits.
+
+0. Playtest Retrowflex movement, braking, camera and parallax in a practice arena.
+1. Prove durable pilot ownership and one Retrowflex purchase. Measure a shared ground world at 8 and 16 clients.
+2. Prove offline flight and mid-flight saves, then prove LAN authority and reconnect.
+3. **Space combat.** Prove bullets, missiles, enemy steering and hull rescue
+   with Retrowflex and one raider.
+4. Complete the Baddlar–Jenivice trade, landing and repair loop.
+5. Complete all six hulls, Xennon, both stations, full combat and co-op.
+
+[Scaling beyond LAN](SPACEFLIGHT-SCALING.md) follows the mixed-world
+load gate. The plan measures dedicated host capacity before multi-worker
+worlds and persistent public servers.
+
+Exit checklist includes repeatable ground-to-flight travel, a viable peaceful
+trading loop, distinct and balanced hulls, and LAN play that passes the
+[persistence, balance and load checks](SPACEFLIGHT.md#verification-and-balance-gates).
+
 ## Deferred work
 
 **Status: DEFERRED**
@@ -285,6 +310,7 @@ files without coordination. Before starting:
 | Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
 | Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
+| Spaceflight | Local worktree | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | planned     | `feature/spaceflight`. Plan and reference study ready.            |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21
