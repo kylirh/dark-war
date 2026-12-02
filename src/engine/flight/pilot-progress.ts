@@ -1,3 +1,8 @@
+import type {
+  FlightContract,
+  FlightOutfitId,
+  ParkedHull,
+} from "./flight-equipment";
 /** Persistent spaceport ownership and coin transactions shared by both hosts. */
 import type { CommodityId } from "./port-services";
 import { GameState, ItemType, Player } from "../types";
@@ -18,6 +23,9 @@ export interface PilotProgress {
   courier?: "en-route" | "delivered";
   greenhouseRepaired?: boolean;
   surveyed?: string[];
+  outfits?: Partial<Record<HullId, FlightOutfitId[]>>;
+  parked?: Partial<Record<HullId, ParkedHull>>;
+  contract?: FlightContract;
 }
 
 export const STARTER_COINS = 100;

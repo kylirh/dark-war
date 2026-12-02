@@ -1,3 +1,12 @@
+import { Sound, SoundEffect } from "./sound";
+import { PRACTICE_ZONE } from "../../engine/flight/flight-ecology";
+import { freightUnits, maxCargo } from "../../engine/flight/flight-equipment";
+import {
+  bindingFromEvent,
+  keyCodeToLabel,
+  KeyBindingAction,
+  loadPreferences,
+} from "./preferences";
 import type { FlightProjectile } from "../../engine/flight/flight-combat";
 import {
   FLIGHT_INPUT_HOLD,
@@ -5,6 +14,7 @@ import {
   FLIGHT_INPUT_WINDOW,
   FLIGHT_SUBSTEPS,
   FlightInputSample,
+  FlightObjects,
 } from "../../net/flight-input";
 /** Client flight input, display and return-to-ground lifecycle. */
 import {
@@ -28,21 +38,28 @@ import {
 } from "../../engine/flight/flight-world";
 import { FlightView } from "./flight-view";
 
-const FLIGHT_KEYS = new Set([
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "KeyW",
-  "KeyA",
-  "KeyS",
-  "KeyD",
-  "ShiftLeft",
-  "ShiftRight",
-  "Space",
-  "KeyF",
-  "KeyQ",
-]);
+const FLIGHT_ALIASES: Partial<Record<string, KeyBindingAction>> = {
+  KeyW: "flightForward",
+  KeyS: "flightReverse",
+  KeyA: "flightLeft",
+  KeyD: "flightRight",
+  ShiftRight: "flightBrake",
+};
+
+const HELD_ACTIONS: readonly KeyBindingAction[] = [
+  "flightForward",
+  "flightReverse",
+  "flightLeft",
+  "flightRight",
+  "flightBrake",
+  "flightGuns",
+  "flightMissile",
+  "flightUtility",
+  "flightScan",
+  "flightScoop",
+  "flightTow",
+  "flightPractice",
+];
 
 function axis(negative: boolean, positive: boolean): -1 | 0 | 1 {
   if (negative === positive) return 0;
@@ -53,7 +70,15 @@ function axis(negative: boolean, positive: boolean): -1 | 0 | 1 {
 export class FlightSession {
   readonly view: FlightView;
   private readonly abort = new AbortController();
-  private readonly held = new Set<string>();
+  private readonly held = new Map<string, KeyBindingAction>();
+  private readonly preferences = loadPreferences();
+  private readonly map = document.createElement("canvas");
+  private readonly detail = document.createElement("div");
+  private sceneStatus?: FlightObjects["status"];
+  private cruise = false;
+  private lastChartTick = -100;
+  private warned = false;
+  private lastShot = 0;
   private readonly inputs = new Map<string, FlightControls>();
   private readonly hud = document.createElement("section");
   private readonly readout = document.createElement("div");
@@ -85,7 +110,13 @@ export class FlightSession {
   ) {
     const ship = state.ships.find((candidate) => candidate.id === actorId);
     if (!ship) throw new Error("Flight session needs a controlled ship");
-    this.ship = ship;
+    this.ship = this.sendInputs
+      ? { ...ship, vitals: { ...ship.vitals } }
+      : ship;
+    if (this.sendInputs)
+      this.state.ships = state.ships.map((actor) =>
+        actor.id === actorId ? this.ship : actor,
+      );
     this.currentDock = dock;
     this.view = new FlightView(dock, !practice);
     if (!practice) {
@@ -106,22 +137,37 @@ export class FlightSession {
           : closest,
       );
       this.chart.value = this.selectedDock;
-      this.chart.addEventListener("change", () =>
-        this.selectDock(this.chart.value as FlightDockId),
-      );
+      this.chart.addEventListener("change", () => {
+        this.selectDock(this.chart.value as FlightDockId);
+        this.chart.blur();
+      });
       this.hud.append(this.chart);
       this.selectDock(this.selectedDock);
     }
     this.view.setRocks(state.rocks);
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
-    this.controlHint.textContent =
-      "Arrows / WASD to fly · Shift to brake · Space guns · F missile · Q utility · N to cycle beacons · O to dock · Esc for " +
-      (practice ? "ground" : "menu");
+    const bind = (action: KeyBindingAction): string =>
+      keyCodeToLabel(this.preferences.keyBindings[action]);
+    this.controlHint.textContent = `${bind("flightForward")} / ${bind("flightReverse")} thrust · ${bind("flightLeft")} / ${bind("flightRight")} turn · ${bind("flightBrake")} brake · ${bind("interact")} dock`;
+    if (!practice)
+      this.controlHint.textContent += ` · ${bind("flightChart")} chart`;
+    this.controlHint.title = `${bind("flightGuns")} guns · ${bind("flightMissile")} missiles · ${bind("flightUtility")} ability · ${bind("flightBeacon")} beacons · ${bind("flightScan")} scan · ${bind("flightScoop")} scoop · ${bind("flightCruise")} cruise · ${bind("flightTow")} tow · ${bind("flightPractice")} practice zone`;
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
     this.landButton.addEventListener("click", this.land);
-    this.hud.append(this.readout, this.controlHint, this.landButton);
+    this.map.hidden = true;
+    this.map.width = 210;
+    this.map.height = 155;
+    this.map.setAttribute("aria-label", "Baddlar system chart");
+    this.detail.className = "flight-detail";
+    this.hud.append(
+      this.readout,
+      this.detail,
+      this.controlHint,
+      this.landButton,
+      this.map,
+    );
     document.querySelector(".game-area")?.append(this.hud);
     const options = { capture: true, signal: this.abort.signal };
     window.addEventListener("keydown", this.onKeyDown, options);
@@ -131,11 +177,15 @@ export class FlightSession {
     });
   }
 
-  private pressed(...codes: string[]): boolean {
-    return codes.some((code) => this.held.has(code));
+  private pressed(action: KeyBindingAction): boolean {
+    for (const held of this.held.values()) if (held === action) return true;
+    return false;
   }
 
-  private readonly clearControls = (): void => this.held.clear();
+  private readonly clearControls = (): void => {
+    this.held.clear();
+    this.cruise = false;
+  };
 
   private readonly land = (): void => {
     const nearby = OPEN_DOCKS.find((id) =>
@@ -157,48 +207,68 @@ export class FlightSession {
       this.clearControls();
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing)
-      return;
-    if (event.code === "KeyN" && this.selectedDock) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (!event.repeat)
-        this.selectDock(
-          OPEN_DOCKS[
-            (OPEN_DOCKS.indexOf(this.selectedDock) + 1) % OPEN_DOCKS.length
-          ],
-        );
-      return;
-    }
+    if (event.isComposing) return;
     if (
       event.target === this.chart &&
       (event.code.startsWith("Arrow") || event.code === "Space")
     )
       return;
-    if (FLIGHT_KEYS.has(event.code)) {
+    const binding = bindingFromEvent(event) ?? event.code;
+    const keys = this.preferences.keyBindings;
+    const device =
+      event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+        ? event.code
+        : binding;
+    const actions = Object.keys(keys) as KeyBindingAction[];
+    const action =
+      actions.find(
+        (id) =>
+          (id.startsWith("flight") || id === "interact" || id === "gameMenu") &&
+          keys[id] === binding,
+      ) ??
+      actions.find((id) => HELD_ACTIONS.includes(id) && keys[id] === device) ??
+      FLIGHT_ALIASES[device];
+    if (action && HELD_ACTIONS.includes(action)) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      this.held.add(event.code);
+      this.held.set(event.code, action);
+      if (
+        [
+          "flightForward",
+          "flightReverse",
+          "flightLeft",
+          "flightRight",
+          "flightBrake",
+        ].includes(action)
+      )
+        this.cruise = false;
       return;
     }
-    if (event.code === "Escape" || event.code === "KeyO") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (event.repeat) return;
-      if (event.code === "Escape" && this.practice) this.onReturn();
-      else if (event.code === "Escape") {
+    if (action === "flightBeacon" && this.selectedDock && !event.repeat)
+      this.selectDock(
+        OPEN_DOCKS[
+          (OPEN_DOCKS.indexOf(this.selectedDock) + 1) % OPEN_DOCKS.length
+        ],
+      );
+    else if (action === "flightChart" && !event.repeat)
+      this.map.hidden = !this.map.hidden;
+    else if (action === "flightCruise" && !event.repeat)
+      this.cruise = !this.cruise;
+    else if (action === "interact" && !event.repeat) this.land();
+    else if (action === "gameMenu" && !event.repeat) {
+      if (this.practice) this.onReturn();
+      else {
         this.clearControls();
         this.openMenu?.();
-      } else if (event.code === "KeyO") this.land();
+      }
+    } else if (!action && (event.code === "Tab" || event.code === "Enter"))
       return;
-    }
-    if (event.code !== "Tab" && event.code !== "Enter")
-      event.stopImmediatePropagation();
+    if (action) event.preventDefault();
+    event.stopImmediatePropagation();
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    this.held.delete(event.code);
-    if (FLIGHT_KEYS.has(event.code)) event.stopImmediatePropagation();
+    if (this.held.delete(event.code)) event.stopImmediatePropagation();
   };
 
   /** Stable ID of the actor controlled by this view. */
@@ -211,13 +281,27 @@ export class FlightSession {
     return this.ship.vitals.armor <= 0;
   }
 
+  get towReady(): boolean {
+    return this.ship.towAt !== undefined && this.state.tick >= this.ship.towAt;
+  }
+
   /** Keyframe births and removals maintain the client's cosmetic shot set. */
-  public updateProjectiles(
-    tick: number,
-    upserts: FlightProjectile[],
-    removed: number[],
-    reset = false,
-  ): void {
+  public updateObjects({
+    tick,
+    upserts,
+    removed,
+    reset,
+    rocks,
+    salvage,
+    status,
+  }: FlightObjects): void {
+    if (rocks) {
+      this.state.rocks = rocks;
+      this.view.setRocks(rocks);
+    }
+    if (salvage)
+      this.state.salvage = salvage.map((item) => ({ ...item, cargo: {} }));
+    if (status) this.sceneStatus = status;
     const active = new Map(
       (reset ? [] : (this.state.projectiles ?? [])).map((shot) => [
         shot.id,
@@ -234,19 +318,46 @@ export class FlightSession {
 
   /** Advance exactly one flight step. */
   public step(): void {
+    if (
+      this.cruise &&
+      (this.ship.vitals.warningUntil > this.state.tick ||
+        (this.ship.vitals.damagedAt >= 0 &&
+          this.state.tick - this.ship.vitals.damagedAt < 120) ||
+        Math.hypot(
+          this.ship.x - this.currentDock.x,
+          this.ship.y - this.currentDock.y,
+        ) < 340)
+    )
+      this.cruise = false;
+    const heading = Math.atan2(
+      this.currentDock.y - this.ship.y,
+      this.currentDock.x - this.ship.x,
+    );
+    const angle = Math.atan2(
+      Math.sin(heading - this.ship.heading),
+      Math.cos(heading - this.ship.heading),
+    );
     const controls: FlightControls = {
-      turn: axis(
-        this.pressed("ArrowLeft", "KeyA"),
-        this.pressed("ArrowRight", "KeyD"),
-      ),
-      thrust: axis(
-        this.pressed("ArrowDown", "KeyS"),
-        this.pressed("ArrowUp", "KeyW"),
-      ),
-      brake: this.pressed("ShiftLeft", "ShiftRight"),
-      primary: this.pressed("Space"),
-      secondary: this.pressed("KeyF"),
-      utility: this.pressed("KeyQ"),
+      turn: this.cruise
+        ? Math.abs(angle) < 0.07
+          ? 0
+          : angle > 0
+            ? 1
+            : -1
+        : axis(this.pressed("flightLeft"), this.pressed("flightRight")),
+      thrust: this.cruise
+        ? Math.abs(angle) < 0.45
+          ? 1
+          : 0
+        : axis(this.pressed("flightReverse"), this.pressed("flightForward")),
+      brake: this.pressed("flightBrake"),
+      primary: this.pressed("flightGuns"),
+      secondary: this.pressed("flightMissile"),
+      utility: this.pressed("flightUtility"),
+      scan: this.pressed("flightScan"),
+      scoop: this.pressed("flightScoop"),
+      tow: this.pressed("flightTow"),
+      practice: this.pressed("flightPractice"),
     };
     if (!this.sendInputs) {
       this.inputs.set(this.ship.id, controls);
@@ -296,6 +407,9 @@ export class FlightSession {
     if (!local) return;
     const prior = new Map(this.state.ships.map((ship) => [ship.id, ship]));
     Object.assign(this.ship, local);
+    this.ship.practice = local.practice;
+    this.ship.outfits = local.outfits;
+    this.ship.hostile = local.hostile;
     this.state.ships = visible.map((actor) => {
       if (actor.id === local.id) return this.ship;
       const previous = prior.get(actor.id);
@@ -330,6 +444,25 @@ export class FlightSession {
   /** Build the Pixi scene for the requested viewport. */
   public render(width: number, height: number, alpha: number): void {
     this.view.update(this.state, this.ship, width, height, alpha);
+    const warning = this.ship.vitals.warningUntil > this.state.tick;
+    if (warning && !this.warned) Sound.play(SoundEffect.DOOR_SCAN);
+    this.warned = warning;
+    const recent = (this.state.projectiles ?? []).find(
+      (shot) => shot.ownerId === this.ship.id && shot.id > this.lastShot,
+    );
+    if (recent) {
+      this.lastShot = recent.id;
+      Sound.play(
+        recent.type === "missile"
+          ? SoundEffect.THROW_2
+          : SoundEffect.LASER_SHOOT_1,
+        this.preferences.sfxVolume * 0.42,
+      );
+    }
+    if (!this.map.hidden && this.state.tick - this.lastChartTick >= 4) {
+      this.drawChart();
+      this.lastChartTick = this.state.tick;
+    }
     const distance = Math.round(
       Math.hypot(
         this.ship.x - this.currentDock.x,
@@ -360,6 +493,76 @@ export class FlightSession {
     const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${direction} ${distance}`}${status}`;
     if (this.readout.textContent !== message)
       this.readout.textContent = message;
+    if (!this.practice) {
+      const cargo =
+        this.sceneStatus?.cargo ??
+        freightUnits(this.ship.freight) +
+          Number(this.ship.missionFreight === true);
+      const scan =
+        this.sceneStatus?.scanning ??
+        (this.ship.scanUntil ?? 0) > this.state.tick;
+      const tow = this.sceneStatus?.towing ?? this.ship.towAt !== undefined;
+      const zone =
+        Math.hypot(
+          this.ship.x - PRACTICE_ZONE.x,
+          this.ship.y - PRACTICE_ZONE.y,
+        ) < PRACTICE_ZONE.radius;
+      const detail =
+        `Hold ${cargo}/${maxCargo(this.ship.hull, this.ship.outfits)}` +
+        (scan ? " · Scan active" : "") +
+        (tow ? " · Tow en route" : "") +
+        (this.cruise ? " · Cruise assist" : "") +
+        (zone
+          ? this.ship.practice
+            ? " · PvP practice active"
+            : " · Practice zone · opt in"
+          : "");
+      if (this.detail.textContent !== detail) this.detail.textContent = detail;
+    }
+  }
+
+  private drawChart(): void {
+    const context = this.map.getContext("2d");
+    if (!context) return;
+    const width = this.map.width;
+    const height = this.map.height;
+    const x = (value: number): number =>
+      4 + (value / this.state.width) * (width - 8);
+    const y = (value: number): number =>
+      4 + (value / this.state.height) * (height - 8);
+    context.fillStyle = "#121c35";
+    context.fillRect(0, 0, width, height);
+    context.strokeStyle = "#4f8094";
+    context.beginPath();
+    for (const [from, to] of [
+      ["baddlar", "lantern"],
+      ["lantern", "jenivice"],
+      ["baddlar", "xennon"],
+      ["xennon", "switchyard"],
+    ] as const) {
+      context.moveTo(x(FLIGHT_DOCKS[from].x), y(FLIGHT_DOCKS[from].y));
+      context.lineTo(x(FLIGHT_DOCKS[to].x), y(FLIGHT_DOCKS[to].y));
+    }
+    context.stroke();
+    context.font = "10px sans-serif";
+    for (const id of OPEN_DOCKS) {
+      const dock = FLIGHT_DOCKS[id];
+      context.fillStyle = id === this.selectedDock ? "#ffd391" : "#9be3cc";
+      context.fillRect(x(dock.x) - 2, y(dock.y) - 2, 4, 4);
+      context.fillText(dock.name, x(dock.x) + 3, y(dock.y) - 4);
+    }
+    for (const ship of this.state.ships) {
+      if (ship.vitals.armor <= 0 || (ship !== this.ship && ship.vitals.cloaked))
+        continue;
+      if (
+        ship !== this.ship &&
+        Math.hypot(ship.x - this.ship.x, ship.y - this.ship.y) > 1700
+      )
+        continue;
+      context.fillStyle =
+        ship === this.ship ? "#fff4dc" : ship.hostile ? "#ff987b" : "#7abfdb";
+      context.fillRect(x(ship.x) - 1, y(ship.y) - 1, 3, 3);
+    }
   }
 
   /** Release flight input and restore the ground presentation owner. */

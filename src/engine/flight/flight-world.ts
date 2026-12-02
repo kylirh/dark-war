@@ -1,3 +1,14 @@
+import type {
+  FlightContract,
+  FlightOutfitId,
+  Freight,
+} from "./flight-equipment";
+import {
+  ENCOUNTERS,
+  courierInput,
+  stepFlightServices,
+  updateFlightEcology,
+} from "./flight-ecology";
 import {
   createFlightVitals,
   FlightProjectile,
@@ -23,6 +34,8 @@ export interface FlightPoint {
 
 export interface FlightRock extends FlightPoint {
   radius: number;
+  rockId?: number;
+  integrity?: number;
 }
 
 export interface FlightShip extends FlightPoint {
@@ -36,7 +49,27 @@ export interface FlightShip extends FlightPoint {
   previousHeading: number;
   thrusting: -1 | 0 | 1;
   hostile?: boolean;
+  npc?: "raider" | "sentry" | "skirmisher" | "courier";
+  practice?: boolean;
+  practiceHeld?: boolean;
+  practiceVitals?: FlightVitals;
+  routeIndex?: number;
+  respawnAt?: number;
+  home?: FlightPoint;
+  outfits?: FlightOutfitId[];
+  freight?: Freight;
+  missionFreight?: boolean;
+  scanUntil?: number;
+  waitingForWarning?: boolean;
+  towAt?: number;
+  contract?: FlightContract;
   vitals: FlightVitals;
+}
+
+export interface FlightSalvage extends FlightPoint {
+  id: number;
+  cargo: Freight;
+  expires: number;
 }
 
 export interface FlightState {
@@ -49,6 +82,11 @@ export interface FlightState {
   combat?: boolean;
   projectiles?: FlightProjectile[];
   nextProjectileId?: number;
+  salvage?: FlightSalvage[];
+  nextSalvageId?: number;
+  nextRockId?: number;
+  rockRevision?: number;
+  replenishAt?: number;
 }
 
 export const SHIP_RADIUS = 15;
@@ -117,7 +155,7 @@ export function createFlightSystem(seed: number): FlightState {
       )
     )
       continue;
-    rocks.push({ x, y, radius });
+    rocks.push({ rockId: index + 1, x, y, radius, integrity: radius * 0.9 });
   }
   return {
     tick: 0,
@@ -125,11 +163,22 @@ export function createFlightSystem(seed: number): FlightState {
     height: 12000,
     seed,
     combat: true,
+    nextRockId: 151,
     ships: [
       {
         ...createFlightShip("raider:approach", "tarkoz", 4210, 7210, Math.PI),
         hostile: true,
+        npc: "raider",
+        home: { x: 4210, y: 7210 },
       },
+      ...ENCOUNTERS.map(
+        ({ id, hull, npc, x, y }): FlightShip => ({
+          ...createFlightShip(id, hull, x, y, Math.PI),
+          hostile: npc !== "courier",
+          npc,
+          home: { x, y },
+        }),
+      ),
     ],
     rocks,
   };
@@ -174,25 +223,46 @@ export function launchFlightShip(
   return undefined;
 }
 
+const rockGrids = new WeakMap<
+  FlightState,
+  { grid: FlightGrid<FlightRock>; revision: number; rocks: FlightRock[] }
+>();
+
+/** Reuse the static collision grid until a rock is created or removed. */
+export function flightRockGrid(state: FlightState): FlightGrid<FlightRock> {
+  const revision = state.rockRevision ?? 0;
+  const cached = rockGrids.get(state);
+  if (cached && cached.revision === revision && cached.rocks === state.rocks)
+    return cached.grid;
+  const grid = new FlightGrid<FlightRock>();
+  for (const rock of state.rocks)
+    grid.insert(rock, rock.x, rock.y, rock.x, rock.y, rock.radius);
+  rockGrids.set(state, { grid, revision, rocks: state.rocks });
+  return grid;
+}
+
 /** Step exactly one simulation frame from authoritative held intents. */
 export function stepFlight(
   state: FlightState,
   inputs: ReadonlyMap<string, FlightControls>,
 ): void {
-  const rocks =
-    state.rocks.length > 16 ? new FlightGrid<FlightRock>() : undefined;
-  if (rocks)
-    for (const rock of state.rocks)
-      rocks.insert(rock, rock.x, rock.y, rock.x, rock.y, rock.radius);
+  const rocks = state.rocks.length > 16 ? flightRockGrid(state) : undefined;
   for (const ship of state.ships) {
-    if (ship.vitals.armor <= 0) continue;
-    const control = ship.hostile
-      ? raiderInput(state, ship)
-      : (inputs.get(ship.id) ?? FLIGHT_IDLE);
+    if (ship.vitals.armor <= 0 && !ship.practice) continue;
+    const control =
+      ship.npc === "courier"
+        ? courierInput(state, ship)
+        : ship.hostile
+          ? raiderInput(state, ship)
+          : (inputs.get(ship.id) ?? FLIGHT_IDLE);
+    if (state.combat && !ship.npc) stepFlightServices(state, ship, control);
     stepFlightShip(state, ship, control, rocks, true);
     if (state.combat) stepFlightWeapons(state, ship, control);
   }
-  if (state.combat) stepProjectiles(state);
+  if (state.combat) {
+    stepProjectiles(state);
+    updateFlightEcology(state);
+  }
   state.tick++;
 }
 
@@ -211,6 +281,11 @@ export function stepFlightShip(
   const active = ship.vitals.activeUntil > state.tick;
   const turnRate =
     active && ship.hull === "retrowflex" ? hull.turn * 0.65 : hull.turn;
+  const steering = ship.outfits?.includes("vanes")
+    ? 1.12
+    : ship.outfits?.includes("rack")
+      ? 0.94
+      : 1;
   const maxSpeed =
     active && ship.hull === "vyssaro" ? hull.speed * 1.34 : hull.speed;
   if (active && ship.hull === "avarren") {
@@ -221,12 +296,22 @@ export function stepFlightShip(
     ship.vy -= lateralY * lateralSpeed * 0.1;
   }
   ship.heading =
-    (ship.heading + intent.turn * turnRate * FLIGHT_STEP_SECONDS + TAU) % TAU;
+    (ship.heading +
+      intent.turn * turnRate * steering * FLIGHT_STEP_SECONDS +
+      TAU) %
+    TAU;
   ship.thrusting = intent.brake ? 0 : intent.thrust;
   if (intent.brake) {
     const speed = Math.hypot(ship.vx, ship.vy);
     const fraction =
-      speed > 0 ? Math.max(0, 1 - (310 * FLIGHT_STEP_SECONDS) / speed) : 0;
+      speed > 0
+        ? Math.max(
+            0,
+            1 -
+              ((ship.hull === "dromvok" ? 235 : 310) * FLIGHT_STEP_SECONDS) /
+                speed,
+          )
+        : 0;
     ship.vx *= fraction;
     ship.vy *= fraction;
   } else {
@@ -234,7 +319,8 @@ export function stepFlightShip(
       ship.thrusting *
       hull.thrust *
       FLIGHT_STEP_SECONDS *
-      (ship.thrusting < 0 ? 0.58 : 1);
+      (ship.thrusting < 0 ? (ship.hull === "tarkoz" ? 0.47 : 0.58) : 1) *
+      (active && ship.hull === "avarren" ? 0.55 : 1);
     ship.vx += Math.cos(ship.heading) * impulse;
     ship.vy += Math.sin(ship.heading) * impulse;
   }
@@ -246,7 +332,9 @@ export function stepFlightShip(
   ship.x += ship.vx * FLIGHT_STEP_SECONDS;
   ship.y += ship.vy * FLIGHT_STEP_SECONDS;
   keepInside(ship, state);
-  for (const rock of rocks?.query(
+  const candidates =
+    rocks ?? (state.rocks.length > 16 ? flightRockGrid(state) : undefined);
+  for (const rock of candidates?.query(
     ship.previousX,
     ship.previousY,
     ship.x,
@@ -256,7 +344,7 @@ export function stepFlightShip(
     resolveRockContact(
       ship,
       rock,
-      authoritative && state.combat ? state.tick : undefined,
+      authoritative && state.combat && !ship.practice ? state.tick : undefined,
     );
   keepInside(ship, state);
 }

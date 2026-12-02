@@ -151,7 +151,13 @@ export const FLIGHT_DOCKS = {
 
 export type FlightDockId = keyof typeof FLIGHT_DOCKS;
 export type FlightDock = (typeof FLIGHT_DOCKS)[FlightDockId];
-export const OPEN_DOCKS: readonly FlightDockId[] = ["baddlar", "jenivice"];
+export const OPEN_DOCKS: readonly FlightDockId[] = [
+  "baddlar",
+  "lantern",
+  "jenivice",
+  "xennon",
+  "switchyard",
+];
 
 export function isOpenFlightDock(value: unknown): value is FlightDockId {
   return (
@@ -180,3 +186,22 @@ export const FLIGHT_WEAPONS = {
   avarren: { bullet: 9, cadence: 14, missile: 33, energy: 5, bulletSpeed: 630 },
   vyssaro: { bullet: 9, cadence: 10, missile: 29, energy: 9, bulletSpeed: 590 },
 } as const;
+
+/** Forward and lateral positions in sprite pixels, along the hull heading. */
+export const FLIGHT_HARDPOINTS: Readonly<
+  Record<
+    HullId,
+    {
+      gun: readonly [number, number];
+      missile: readonly [number, number];
+      engine: readonly [number, number];
+    }
+  >
+> = {
+  retrowflex: { gun: [19, 0], missile: [9, 5], engine: [-13, 5] },
+  vezrik: { gun: [16, 0], missile: [8, 8], engine: [-15, 10] },
+  dromvok: { gun: [18, 0], missile: [8, 12], engine: [-17, 7] },
+  tarkoz: { gun: [17, 8], missile: [16, 0], engine: [-15, 6] },
+  avarren: { gun: [22, 0], missile: [7, 8], engine: [-14, 5] },
+  vyssaro: { gun: [21, 0], missile: [12, 6], engine: [-18, 11] },
+};

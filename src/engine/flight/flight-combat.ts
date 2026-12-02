@@ -1,11 +1,19 @@
+import { hitRock, PRACTICE_ZONE } from "./flight-ecology";
+import { maxShield } from "./flight-equipment";
 /** Host-authoritative flight AI, weapons, and swept projectile contacts. */
-import { FLIGHT_DOCKS, FLIGHT_WEAPONS, HULLS } from "./flight-content";
+import {
+  FLIGHT_DOCKS,
+  FLIGHT_HARDPOINTS,
+  FLIGHT_WEAPONS,
+  HULLS,
+} from "./flight-content";
 import {
   FLIGHT_IDLE,
   FLIGHT_STEP_SECONDS,
   FlightControls,
 } from "./flight-controls";
 import { FlightGrid, segmentCircleTime } from "./flight-grid";
+import { flightRockGrid } from "./flight-world";
 import type { FlightRock, FlightShip, FlightState } from "./flight-world";
 
 const DT = FLIGHT_STEP_SECONDS;
@@ -28,7 +36,7 @@ export interface FlightVitals {
   utilityHeld: boolean;
   damagedAt: number;
   warningUntil: number;
-  threats?: Record<string, number>;
+  threats?: Record<string, { until: number; lastSeen: number }>;
 }
 
 export interface FlightProjectile {
@@ -36,6 +44,7 @@ export interface FlightProjectile {
   type: "bullet" | "missile" | "mine" | "plasma";
   ownerId: string;
   hostile: boolean;
+  practice?: boolean;
   targetId?: string;
   x: number;
   y: number;
@@ -82,10 +91,16 @@ function canSense(
 ): boolean {
   return (
     observer !== target &&
-    (observer.hostile === true) !== (target.hostile === true) &&
     target.vitals.armor > 0 &&
+    combatOpponents(observer, target) &&
     (!target.vitals.cloaked || distance < 95)
   );
+}
+
+function combatOpponents(observer: FlightShip, target: FlightShip): boolean {
+  if (observer.practice || target.practice)
+    return observer.practice === true && target.practice === true;
+  return (observer.hostile === true) !== (target.hostile === true);
 }
 
 function warnPilot(
@@ -94,14 +109,18 @@ function warnPilot(
   source: string,
 ): number {
   const threats = target.vitals.threats ?? (target.vitals.threats = {});
-  if (!Object.prototype.hasOwnProperty.call(threats, source)) {
-    threats[source] = state.tick + WARNING_STEPS;
-    target.vitals.warningUntil = Math.max(
-      target.vitals.warningUntil,
-      threats[source],
-    );
-  }
-  return threats[source];
+  const previous = Object.prototype.hasOwnProperty.call(threats, source)
+    ? threats[source]
+    : undefined;
+  const until =
+    !previous ||
+    state.tick - previous.lastSeen > 360 ||
+    target.waitingForWarning
+      ? state.tick + WARNING_STEPS
+      : previous.until;
+  threats[source] = { until, lastSeen: state.tick };
+  target.vitals.warningUntil = Math.max(target.vitals.warningUntil, until);
+  return until;
 }
 
 /** Choose steering and weapon intent using the same controls as a player. */
@@ -119,12 +138,29 @@ export function raiderInput(
       !inProtectedAirspace(ship.x, ship.y)
     );
   });
-  if (!target) return { ...FLIGHT_IDLE, brake: true };
+  if (!target) {
+    const home = actor.home;
+    if (home && Math.hypot(actor.x - home.x, actor.y - home.y) > 110) {
+      const angle = angleDifference(
+        Math.atan2(home.y - actor.y, home.x - actor.x),
+        actor.heading,
+      );
+      return {
+        turn: Math.abs(angle) < 0.05 ? 0 : angle > 0 ? 1 : -1,
+        thrust: Math.abs(angle) < 0.6 ? 1 : 0,
+        brake: Math.abs(angle) > 1.2,
+      };
+    }
+    return { ...FLIGHT_IDLE, brake: true };
+  }
   const warningUntil = warnPilot(state, target, actor.id);
   const dx = target.x - actor.x;
   const dy = target.y - actor.y;
   const range = Math.hypot(dx, dy);
-  const fleeing = actor.vitals.armor < 15;
+  const fleeing =
+    actor.vitals.armor < 15 || (actor.npc === "skirmisher" && range < 220);
+  const preferred =
+    actor.npc === "skirmisher" ? 380 : actor.npc === "sentry" ? 295 : 235;
   const aim = angleDifference(
     Math.atan2(dy + target.vy * 0.25, dx + target.vx * 0.25) +
       (fleeing ? Math.PI : 0),
@@ -134,8 +170,8 @@ export function raiderInput(
   return {
     turn:
       Math.abs(aim) <= HULLS[actor.hull].turn * DT * 0.5 ? 0 : aim > 0 ? 1 : -1,
-    thrust: fleeing || (range > 230 && Math.abs(aim) < 1.1) ? 1 : 0,
-    brake: !fleeing && range < 190,
+    thrust: fleeing || (range > preferred && Math.abs(aim) < 1.1) ? 1 : 0,
+    brake: !fleeing && range < preferred - 25,
     primary: armed && Math.abs(aim) < 0.13 && range < 385,
     secondary: armed && Math.abs(aim) < 0.23 && range < 510,
   };
@@ -152,14 +188,23 @@ function spawnProjectile(
 ): void {
   const dx = Math.cos(ship.heading);
   const dy = Math.sin(ship.heading);
+  const mounts = FLIGHT_HARDPOINTS[ship.hull];
+  const [forward, port] =
+    type === "missile"
+      ? mounts.missile
+      : type === "mine"
+        ? [-21, 0]
+        : mounts.gun;
+  const offset = type === "missile" ? port : lateral;
   const projectile: FlightProjectile = {
     id: state.nextProjectileId ?? 1,
     type,
     ownerId: ship.id,
     hostile: ship.hostile === true,
+    practice: ship.practice === true,
     targetId,
-    x: ship.x + dx * (type === "mine" ? -21 : 21) - dy * lateral,
-    y: ship.y + dy * (type === "mine" ? -21 : 21) + dx * lateral,
+    x: ship.x + dx * forward - dy * offset,
+    y: ship.y + dy * forward + dx * offset,
     vx: dx * speed + ship.vx * (type === "mine" ? 0 : 0.65),
     vy: dy * speed + ship.vy * (type === "mine" ? 0 : 0.65),
     damage,
@@ -182,13 +227,19 @@ export function stepFlightWeapons(
   const vitals = ship.vitals;
   if (vitals.armor <= 0) return;
   const { tick } = state;
-  const hull = HULLS[ship.hull];
   const weapon = FLIGHT_WEAPONS[ship.hull];
   vitals.energy = Math.min(100, vitals.energy + 0.25);
-  vitals.heat = Math.max(0, vitals.heat - 0.45);
+  vitals.heat = Math.max(
+    0,
+    vitals.heat - (ship.outfits?.includes("sink") ? 0.64 : 0.45),
+  );
+  if (ship.hull === "vyssaro" && vitals.activeUntil > tick) {
+    vitals.heat += 0.82;
+    if (vitals.heat >= 100) vitals.activeUntil = tick;
+  }
   if (tick - vitals.damagedAt > 160 && vitals.activeUntil <= tick) {
     vitals.shield = Math.min(
-      hull.shield,
+      maxShield(ship),
       vitals.shield + (ship.hull === "retrowflex" ? 0.19 : 0.12),
     );
   }
@@ -236,7 +287,7 @@ export function stepFlightWeapons(
         "bullet",
         weapon.bullet,
         weapon.bulletSpeed,
-        -8,
+        -FLIGHT_HARDPOINTS[ship.hull].gun[1],
       );
       spawnProjectile(
         state,
@@ -244,7 +295,7 @@ export function stepFlightWeapons(
         "bullet",
         weapon.bullet,
         weapon.bulletSpeed,
-        8,
+        FLIGHT_HARDPOINTS[ship.hull].gun[1],
       );
     } else
       spawnProjectile(state, ship, "bullet", weapon.bullet, weapon.bulletSpeed);
@@ -319,9 +370,8 @@ function applyFlightDamage(
 /** Resolve earliest relative-motion contacts on the authoritative simulation. */
 export function stepProjectiles(state: FlightState): void {
   if (!state.projectiles?.length) return;
-  const grid = new FlightGrid<FlightRock | FlightShip>();
-  for (const rock of state.rocks)
-    grid.insert(rock, rock.x, rock.y, rock.x, rock.y, rock.radius);
+  const grid = new FlightGrid<FlightShip>();
+  const rocks = flightRockGrid(state);
   for (const ship of state.ships)
     grid.insert(
       ship,
@@ -356,24 +406,28 @@ export function stepProjectiles(state: FlightState): void {
     if (x < 0 || y < 0 || x > state.width || y > state.height) return false;
     let impact = Infinity;
     let hit: FlightShip | undefined;
-    for (const body of grid.query(shot.x, shot.y, x, y)) {
-      if ("radius" in body) {
-        const contact = segmentCircleTime(
-          shot.x - body.x,
-          shot.y - body.y,
-          x - body.x,
-          y - body.y,
-          body.radius,
-        );
-        if (contact <= impact) {
-          impact = contact;
-          hit = undefined;
-        }
-        continue;
+    let asteroid: FlightRock | undefined;
+    for (const body of rocks.query(shot.x, shot.y, x, y)) {
+      if (body.integrity !== undefined && body.integrity <= 0) continue;
+      const contact = segmentCircleTime(
+        shot.x - body.x,
+        shot.y - body.y,
+        x - body.x,
+        y - body.y,
+        body.radius,
+      );
+      if (contact <= impact) {
+        impact = contact;
+        hit = undefined;
+        asteroid = body;
       }
+    }
+    for (const body of grid.query(shot.x, shot.y, x, y)) {
       if (
         body.id === shot.ownerId ||
-        (body.hostile === true) === shot.hostile ||
+        (shot.practice
+          ? !body.practice
+          : body.practice || (body.hostile === true) === shot.hostile) ||
         body.vitals.armor <= 0 ||
         inProtectedAirspace(body.x, body.y) ||
         (shot.type === "mine" && state.tick - shot.born < 36)
@@ -389,14 +443,50 @@ export function stepProjectiles(state: FlightState): void {
       if (contact < impact || (contact === impact && hit && body.id < hit.id)) {
         impact = contact;
         hit = body;
+        asteroid = undefined;
       }
     }
     if (impact !== Infinity) {
+      if (asteroid && !shot.practice) hitRock(state, asteroid, shot.damage);
+      const damage = (body: FlightShip, factor = 1): void => {
+        if (shot.hostile && state.tick < warnPilot(state, body, shot.ownerId))
+          return;
+        applyFlightDamage(
+          state,
+          body,
+          factor === 1 ? shot : { ...shot, damage: shot.damage * factor },
+        );
+        if (body.practice && body.vitals.armor <= 0) {
+          body.vitals = createFlightVitals(body.hull);
+          body.x = body.previousX = PRACTICE_ZONE.x - 195;
+          body.y = body.previousY = PRACTICE_ZONE.y + (state.tick % 97);
+          body.vx = body.vy = 0;
+        }
+      };
+      if (hit) damage(hit);
       if (
-        hit &&
-        (!shot.hostile || state.tick >= warnPilot(state, hit, shot.ownerId))
-      )
-        applyFlightDamage(state, hit, shot);
+        shot.type === "plasma" ||
+        shot.type === "mine" ||
+        shot.type === "missile"
+      ) {
+        const atX = shot.x + (x - shot.x) * impact;
+        const atY = shot.y + (y - shot.y) * impact;
+        const radius = shot.type === "mine" ? 55 : 38;
+        for (const body of grid.query(atX, atY, atX, atY, radius)) {
+          if (
+            hit === body ||
+            body.id === shot.ownerId ||
+            body.vitals.armor <= 0 ||
+            inProtectedAirspace(body.x, body.y) ||
+            (shot.practice
+              ? !body.practice
+              : body.practice || (body.hostile === true) === shot.hostile)
+          )
+            continue;
+          const distance = Math.hypot(body.x - atX, body.y - atY);
+          if (distance < radius) damage(body, 0.7 * (1 - distance / radius));
+        }
+      }
       return false;
     }
     shot.x = x;

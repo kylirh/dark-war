@@ -1,8 +1,13 @@
 import { flightScenery } from "./flight-scenery";
-import { FLIGHT_DOCKS, OPEN_DOCKS } from "../../engine/flight/flight-content";
+import {
+  FLIGHT_DOCKS,
+  FLIGHT_HARDPOINTS,
+  OPEN_DOCKS,
+} from "../../engine/flight/flight-content";
 /** Pixi presentation of a tileless flight world, using the main game renderer. */
 import { Container, Graphics, GraphicsContext } from "pixi.js";
-import { HULLS } from "../../engine/flight/flight-content";
+import { drawHull } from "./flight-hull-art";
+import { PRACTICE_ZONE } from "../../engine/flight/flight-ecology";
 import {
   FlightRock,
   FlightShip,
@@ -39,28 +44,6 @@ function rockArt(rock: FlightRock): Graphics {
   return body;
 }
 
-function shipArt(ship: FlightShip): Graphics {
-  const hull = HULLS[ship.hull];
-  return new Graphics()
-    .poly([
-      -12, -13, 1, -13, 7, -7, 16, -3, 20, 0, 16, 3, 7, 7, 1, 13, -12, 13, -9,
-      5, -14, 4, -14, -4, -9, -5,
-    ])
-    .fill(hull.color)
-    .poly([-14, -4, 4, -4, 19, 0, 4, 4, -14, 4])
-    .fill(hull.accent)
-    .poly([-11, -13, 1, -13, 7, -7, -9, -5])
-    .fill(0xe8dccc)
-    .rect(-4, -2, 9, 4)
-    .fill(0x234a63)
-    .rect(0, -2, 5, 2)
-    .fill(0x86e1d7)
-    .rect(-15, -7, 5, 3)
-    .fill(0x343f61)
-    .rect(-15, 4, 5, 3)
-    .fill(0x343f61);
-}
-
 /** Draws flight with no dependency on ground tiles or camera state. */
 export class FlightView {
   readonly stage = new Container();
@@ -73,9 +56,14 @@ export class FlightView {
   private readonly world = new Container();
   private readonly rockLayer = new Container();
   private readonly projectiles = new Graphics();
+  private readonly indicators = new Graphics();
+  private readonly reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  );
+  private target?: FlightRock;
   private readonly ships = new Map<
     string,
-    { root: Container; exhaust: Graphics }
+    { root: Container; exhaust: Graphics; flash: Graphics }
   >();
   private readonly beacon = new Graphics();
   private width = 0;
@@ -93,6 +81,11 @@ export class FlightView {
     });
     if (system) {
       this.world.addChild(flightScenery());
+      this.world.addChild(
+        new Graphics()
+          .circle(PRACTICE_ZONE.x, PRACTICE_ZONE.y, PRACTICE_ZONE.radius)
+          .stroke({ color: 0xa777cf, width: 2, alpha: 0.5 }),
+      );
       for (const id of OPEN_DOCKS) {
         const marker = FLIGHT_DOCKS[id];
         const beacon = new Graphics()
@@ -104,11 +97,12 @@ export class FlightView {
     }
     this.selectBeacon(dock);
     this.world.addChild(this.rockLayer, this.beacon, this.projectiles);
-    this.stage.addChild(this.background, this.world);
+    this.stage.addChild(this.background, this.world, this.indicators);
   }
 
   /** Highlight the beacon selected by the navigator. */
   public selectBeacon(dock: FlightRock): void {
+    this.target = dock;
     this.beacon
       .clear()
       .circle(0, 0, dock.radius)
@@ -145,11 +139,12 @@ export class FlightView {
     for (const layer of this.stars) {
       const columns = Math.ceil(width / STAR_TILE) + 1;
       const rows = Math.ceil(height / STAR_TILE) + 1;
+      const depth = this.reducedMotion.matches ? 0.16 : layer.depth;
       const offsetX =
-        ((((-cameraX * layer.depth) % STAR_TILE) + STAR_TILE) % STAR_TILE) -
+        ((((-cameraX * depth) % STAR_TILE) + STAR_TILE) % STAR_TILE) -
         STAR_TILE;
       const offsetY =
-        ((((-cameraY * layer.depth) % STAR_TILE) + STAR_TILE) % STAR_TILE) -
+        ((((-cameraY * depth) % STAR_TILE) + STAR_TILE) % STAR_TILE) -
         STAR_TILE;
       while (layer.tiles.length < rows * columns) {
         const tile = new Graphics(layer.context);
@@ -168,6 +163,62 @@ export class FlightView {
       Math.round(width / 2 - cameraX),
       Math.round(height / 2 - cameraY),
     );
+    for (const node of this.rockLayer.children) {
+      node.visible =
+        Math.abs(node.x - cameraX) < width / 2 + 70 &&
+        Math.abs(node.y - cameraY) < height / 2 + 70;
+    }
+    this.indicators.clear();
+    const target = this.target;
+    if (target) {
+      const dx = target.x - cameraX;
+      const dy = target.y - cameraY;
+      if (Math.abs(dx) > width / 2 - 22 || Math.abs(dy) > height / 2 - 22) {
+        const scale = Math.min(
+          (width / 2 - 22) / Math.abs(dx),
+          (height / 2 - 22) / Math.abs(dy),
+        );
+        const x = width / 2 + dx * scale;
+        const y = height / 2 + dy * scale;
+        const a = Math.atan2(dy, dx);
+        this.indicators
+          .poly([
+            x + Math.cos(a) * 8,
+            y + Math.sin(a) * 8,
+            x + Math.cos(a + 2.45) * 10,
+            y + Math.sin(a + 2.45) * 10,
+            x + Math.cos(a - 2.45) * 10,
+            y + Math.sin(a - 2.45) * 10,
+          ])
+          .fill(0x83e6cc);
+      }
+    }
+    const radarX = width - 72;
+    const radarY = height - 72;
+    const radarRadius = 50;
+    if (width > 330 && height > 260) {
+      this.indicators
+        .circle(radarX, radarY, radarRadius)
+        .fill({ color: 0x202c48, alpha: 0.8 })
+        .circle(radarX, radarY, radarRadius)
+        .stroke({ color: 0x548196, width: 1 })
+        .circle(radarX, radarY, 3)
+        .fill(0xf6e8ca);
+      for (const ship of state.ships) {
+        if (ship === focus || ship.vitals.armor <= 0 || ship.vitals.cloaked)
+          continue;
+        const dx = ship.x - focus.x;
+        const dy = ship.y - focus.y;
+        if (Math.hypot(dx, dy) >= 1600) continue;
+        this.indicators
+          .circle(
+            radarX + (dx / 1600) * radarRadius,
+            radarY + (dy / 1600) * radarRadius,
+            2,
+          )
+          .fill(ship.hostile ? 0xff987b : 0x9ff4d8);
+      }
+    }
     this.projectiles.clear();
     for (const shot of state.projectiles ?? []) {
       if (
@@ -185,18 +236,51 @@ export class FlightView {
           .stroke({ color, width: shot.type === "bullet" ? 2 : 5 });
       }
     }
+    for (const item of state.salvage ?? []) {
+      if (
+        Math.abs(item.x - cameraX) > width / 2 + 50 ||
+        Math.abs(item.y - cameraY) > height / 2 + 50
+      )
+        continue;
+      this.projectiles
+        .rect(item.x - 4, item.y - 4, 8, 8)
+        .fill(0xd9a16d)
+        .rect(item.x - 2, item.y - 3, 2, 6)
+        .fill(0xffdf94);
+    }
+    const flashes = new Set(
+      (state.projectiles ?? [])
+        .filter((shot) => state.tick - shot.born <= 3)
+        .map((shot) => shot.ownerId),
+    );
     const visibleIds = new Set<string>();
     for (const ship of state.ships) {
+      if (
+        ship.vitals.armor <= 0 ||
+        (ship !== focus &&
+          ship.vitals.cloaked &&
+          Math.hypot(ship.x - focus.x, ship.y - focus.y) > 95)
+      )
+        continue;
       visibleIds.add(ship.id);
       let view = this.ships.get(ship.id);
       if (!view) {
         const root = new Container();
-        const exhaust = new Graphics()
-          .poly([-14, -6, -30, -4, -14, 0, -30, 5, -14, 7])
-          .fill(0x78dbd3);
-        root.addChild(exhaust, shipArt(ship));
+        const [engine, port] = FLIGHT_HARDPOINTS[ship.hull].engine;
+        const exhaust = new Graphics();
+        for (const y of [-port, port])
+          exhaust
+            .poly([engine - 2, y - 3, engine - 19, y, engine - 2, y + 3])
+            .fill(0x78dbd3)
+            .poly([engine - 2, y - 2, engine - 12, y, engine - 2, y + 2])
+            .fill(0xffe7a2);
+        const flash = new Graphics();
+        const [nose, barrel] = FLIGHT_HARDPOINTS[ship.hull].gun;
+        for (const y of barrel ? [-barrel, barrel] : [0])
+          flash.poly([nose, y - 3, nose + 9, y, nose, y + 3]).fill(0xffdf91);
+        root.addChild(exhaust, drawHull(ship.hull), flash);
         this.world.addChild(root);
-        view = { root, exhaust };
+        view = { root, exhaust, flash };
         this.ships.set(ship.id, view);
       }
       const turn = ship.heading - ship.previousHeading;
@@ -207,9 +291,12 @@ export class FlightView {
       view.root.rotation =
         ship.previousHeading +
         Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
+      view.flash.visible = !this.reducedMotion.matches && flashes.has(ship.id);
       view.root.alpha = ship.vitals.cloaked ? 0.34 : 1;
       view.exhaust.visible = ship.thrusting > 0 && !ship.vitals.cloaked;
-      view.exhaust.scale.x = 0.68 + (state.tick % 6) * 0.055;
+      view.exhaust.scale.x = this.reducedMotion.matches
+        ? 0.85
+        : 0.68 + (state.tick % 6) * 0.055;
     }
     for (const [id, view] of this.ships) {
       if (visibleIds.has(id)) continue;

@@ -2,7 +2,7 @@
 const CELL_SIZE = 160;
 
 export class FlightGrid<T> {
-  private readonly cells = new Map<string, T[]>();
+  private readonly cells = new Map<number, T[]>();
 
   /** Add an object to every cell covered by its swept bounds. */
   public insert(
@@ -23,7 +23,7 @@ export class FlightGrid<T> {
         column <= Math.floor((Math.max(x, toX) + radius) / CELL_SIZE);
         column++
       ) {
-        const key = `${column},${row}`;
+        const key = row * 4096 + column;
         const cell = this.cells.get(key);
         if (cell) cell.push(value);
         else this.cells.set(key, [value]);
@@ -50,7 +50,7 @@ export class FlightGrid<T> {
         column <= Math.floor((Math.max(x, toX) + radius) / CELL_SIZE);
         column++
       ) {
-        for (const object of this.cells.get(`${column},${row}`) ?? [])
+        for (const object of this.cells.get(row * 4096 + column) ?? [])
           result.add(object);
       }
     }

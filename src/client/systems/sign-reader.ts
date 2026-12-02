@@ -1,3 +1,4 @@
+import { maxCargo } from "../../engine/flight/flight-equipment";
 import { HULLS, HULL_PRICE, HullId } from "../../engine/flight/flight-content";
 import {
   cargoCapacity,
@@ -224,7 +225,7 @@ export class SignReader {
         if (button.textContent !== label) button.textContent = label;
         button.parentElement!.hidden = !owned && !purchase;
         button.disabled = owned
-          ? cargoUnits(player) > HULLS[hull].cargo
+          ? cargoUnits(player) > maxCargo(hull, player.pilot?.outfits?.[hull])
           : (player.itemCounts[ItemType.COIN] ?? 0) < HULL_PRICE;
       }
     }
@@ -316,7 +317,7 @@ export class SignReader {
       button.className = "sign-reader-close";
       button.textContent = option.label;
       button.disabled = option.disabled ?? false;
-      button.dataset.serviceKey = `${option.action.service}:${option.action.commodity ?? ""}`;
+      button.dataset.serviceKey = `${option.action.service}:${option.action.commodity ?? option.action.outfit ?? option.action.contract ?? ""}`;
       button.addEventListener("click", () =>
         this.handlers?.onPortService(option.action),
       );

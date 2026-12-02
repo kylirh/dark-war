@@ -33,6 +33,22 @@ function isLobbyPlayer(value: unknown): value is LobbyPlayer {
   );
 }
 
+function validFlightRocks(rocks: unknown): boolean {
+  return (
+    Array.isArray(rocks) &&
+    rocks.length <= 1024 &&
+    rocks.every(
+      (rock) =>
+        rock &&
+        Number.isFinite(rock.x) &&
+        Number.isFinite(rock.y) &&
+        Number.isFinite(rock.radius) &&
+        rock.radius > 0 &&
+        rock.radius < 1000,
+    )
+  );
+}
+
 type ServerMessage =
   | {
       type: "welcome";
@@ -435,16 +451,7 @@ export class MultiplayerClient {
         !Number.isFinite(message.height) ||
         message.width <= 30 ||
         message.height <= 30 ||
-        !Array.isArray(message.rocks) ||
-        message.rocks.length > 1024 ||
-        message.rocks.some(
-          (rock) =>
-            !rock ||
-            !Number.isFinite(rock.x) ||
-            !Number.isFinite(rock.y) ||
-            !Number.isFinite(rock.radius) ||
-            rock.radius <= 0,
-        )
+        !validFlightRocks(message.rocks)
       )
         return;
       this.resetFlight(message);
@@ -454,6 +461,20 @@ export class MultiplayerClient {
       if (
         message.epoch !== this.flightMode?.epoch ||
         !Number.isSafeInteger(message.tick) ||
+        (message.rocks !== undefined && !validFlightRocks(message.rocks)) ||
+        (message.salvage !== undefined &&
+          (!Array.isArray(message.salvage) ||
+            message.salvage.length > 128 ||
+            message.salvage.some(
+              (item) =>
+                !item ||
+                ![item.id, item.x, item.y, item.expires].every(Number.isFinite),
+            ))) ||
+        (message.status !== undefined &&
+          (message.status === null ||
+            !Number.isFinite(message.status.cargo) ||
+            typeof message.status.scanning !== "boolean" ||
+            typeof message.status.towing !== "boolean")) ||
         !Array.isArray(message.upserts) ||
         message.upserts.length > 1024 ||
         !Array.isArray(message.removed) ||

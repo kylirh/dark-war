@@ -1,3 +1,11 @@
+import {
+  canFitOutfit,
+  FLIGHT_OUTFITS,
+  FlightContract,
+  FlightOutfitId,
+  freightUnits,
+  maxCargo,
+} from "./flight-equipment";
 /** Deterministic per-pilot freight, market, and repair transactions. */
 import { flightDockFor } from "../core/flight-destination-worlds";
 import { FixtureType } from "../core/world-semantics";
@@ -17,8 +25,22 @@ export type CommodityId = keyof typeof COMMODITIES;
 export type PortAction = {
   type: "PORT_SERVICE";
   signId: string;
-  service: "buy" | "sell" | "accept" | "deliver" | "repair" | "survey";
+  service:
+    | "buy"
+    | "sell"
+    | "accept"
+    | "deliver"
+    | "repair"
+    | "survey"
+    | "fit"
+    | "unfit"
+    | "service"
+    | "contract"
+    | "claim"
+    | "abandon";
   commodity?: CommodityId;
+  outfit?: FlightOutfitId;
+  contract?: FlightContract["kind"];
   total?: number;
 };
 export interface PortOption {
@@ -45,39 +67,111 @@ const MARKETS: Readonly<
   lantern: { buy: { seals: 5 }, sell: { cultures: [5, 7], ceramics: [6, 8] } },
   switchyard: { buy: { ceramics: 7 }, sell: { ore: [4, 8], seals: [5, 8] } },
 };
+const CONTRACTS: Readonly<
+  Record<
+    FlightContract["kind"],
+    {
+      from: FlightDockId;
+      to: FlightDockId;
+      label: string;
+      target: number;
+      pay: number;
+      reserves?: boolean;
+    }
+  >
+> = {
+  freight: {
+    from: "baddlar",
+    to: "jenivice",
+    label: "Greenhouse freight",
+    target: 0,
+    pay: 12,
+    reserves: true,
+  },
+  passenger: {
+    from: "xennon",
+    to: "baddlar",
+    label: "Barlow tram engineer",
+    target: 0,
+    pay: 12,
+    reserves: true,
+  },
+  escort: {
+    from: "lantern",
+    to: "lantern",
+    label: "Escort a courier for 8 seconds",
+    target: 480,
+    pay: 14,
+  },
+  salvage: {
+    from: "switchyard",
+    to: "switchyard",
+    label: "Scoop 3 units of belt ore",
+    target: 3,
+    pay: 15,
+  },
+  survey: {
+    from: "lantern",
+    to: "lantern",
+    label: "Scan near the training beacon",
+    target: 1,
+    pay: 9,
+  },
+};
+const CONTRACT_IDS = Object.keys(CONTRACTS) as FlightContract["kind"][];
+const OUTFIT_IDS = Object.keys(FLIGHT_OUTFITS) as FlightOutfitId[];
 const PREMIUM_LIMIT = 4;
 const REFILL_TICKS = 1200;
 const CARGO_IDS = Object.keys(COMMODITIES) as CommodityId[];
 
 export function isPortAction(value: Partial<PortAction>): boolean {
-  return (
-    typeof value.signId === "string" &&
-    /^[a-z:-]{1,64}$/.test(value.signId) &&
-    (value.service === "buy" || value.service === "sell"
-      ? typeof value.commodity === "string" &&
+  if (typeof value.signId !== "string" || !/^[a-z:-]{1,64}$/.test(value.signId))
+    return false;
+  switch (value.service) {
+    case "buy":
+    case "sell":
+      return (
+        !!value.commodity &&
         CARGO_IDS.includes(value.commodity) &&
         typeof value.total === "number" &&
         Number.isSafeInteger(value.total) &&
         value.total >= 0
-      : value.service === "accept" ||
-        value.service === "deliver" ||
-        value.service === "repair" ||
-        value.service === "survey")
-  );
+      );
+    case "fit":
+    case "unfit":
+      return !!value.outfit && OUTFIT_IDS.includes(value.outfit);
+    case "contract":
+      return !!value.contract && CONTRACT_IDS.includes(value.contract);
+    case "accept":
+    case "deliver":
+    case "repair":
+    case "survey":
+    case "service":
+    case "claim":
+    case "abandon":
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function cargoUnits(player: Player): number {
+  const pilot = player.pilot;
   return (
-    Object.values(player.pilot?.cargo ?? {}).reduce(
-      (sum, count) => sum + count,
-      0,
-    ) + (player.pilot?.courier === "en-route" ? 1 : 0)
+    freightUnits(pilot?.cargo) +
+    Number(pilot?.courier === "en-route") +
+    Number(
+      pilot?.contract
+        ? CONTRACTS[pilot.contract.kind].reserves === true
+        : false,
+    )
   );
 }
 
 export function cargoCapacity(player: Player): number {
-  const hull = player.pilot?.selectedHull ?? player.pilot?.hulls[0];
-  return hull ? HULLS[hull].cargo : 0;
+  const pilot = player.pilot;
+  const hull = pilot?.selectedHull ?? pilot?.hulls[0];
+  return hull ? maxCargo(hull, pilot?.outfits?.[hull]) : 0;
 }
 
 function premium(
@@ -172,6 +266,62 @@ export function portOptions(player: Player, signId: string): PortOption[] {
       ),
     );
   }
+  if (pilot.contract) {
+    const contract = CONTRACTS[pilot.contract.kind];
+    if (dock === contract.to)
+      options.push(
+        choice(
+          "claim",
+          `Complete ${contract.label} · ${contract.pay} coins`,
+          undefined,
+          undefined,
+          pilot.contract.progress < contract.target,
+        ),
+      );
+    options.push(choice("abandon", "Abandon current contract"));
+  } else {
+    for (const id of CONTRACT_IDS) {
+      const contract = CONTRACTS[id];
+      if (
+        contract.from !== dock ||
+        (id === "freight" && pilot.courier !== "delivered")
+      )
+        continue;
+      const offer = choice(
+        "contract",
+        `${contract.label} · ${contract.pay} coins`,
+        undefined,
+        undefined,
+        contract.reserves && cargoUnits(player) >= cargoCapacity(player),
+      );
+      offer.action.contract = id;
+      options.push(offer);
+    }
+  }
+  const hull = pilot.selectedHull ?? pilot.hulls[0];
+  if (pilot.parked?.[hull])
+    options.push(choice("service", `Service ${HULLS[hull].name} · free`));
+  if (dock === "lantern" || dock === "switchyard") {
+    const fitted = pilot.outfits?.[hull] ?? [];
+    for (const id of OUTFIT_IDS) {
+      const outfit = FLIGHT_OUTFITS[id];
+      const equipped = fitted.includes(id);
+      const option = choice(
+        equipped ? "unfit" : "fit",
+        equipped
+          ? `Remove ${outfit.name} · refund ${Math.floor(outfit.price / 2)}`
+          : `Fit ${outfit.name} · ${outfit.price} coins`,
+        undefined,
+        undefined,
+        equipped
+          ? id === "rack" && cargoUnits(player) > maxCargo(hull)
+          : !canFitOutfit(hull, fitted, id) ||
+              (player.itemCounts[ItemType.COIN] ?? 0) < outfit.price,
+      );
+      option.action.outfit = id;
+      options.push(option);
+    }
+  }
   return options;
 }
 
@@ -195,7 +345,10 @@ export function runPortService(
     return "Stand beside the service desk to use it.";
   const option = portOptions(player, action.signId).find(
     ({ action: order }) =>
-      order.service === action.service && order.commodity === action.commodity,
+      order.service === action.service &&
+      order.commodity === action.commodity &&
+      order.outfit === action.outfit &&
+      order.contract === action.contract,
   );
   if (!option || option.disabled) return "This order is unavailable.";
   if (option.action.total !== action.total)
@@ -238,6 +391,43 @@ export function runPortService(
       return "Free an inventory slot for the survey fee.";
     (pilot.surveyed ??= []).push(sign.id);
     return "Survey recorded. You earned 5 coins.";
+  }
+  const hull = pilot.selectedHull ?? pilot.hulls[0];
+  if (action.service === "service") {
+    delete pilot.parked?.[hull];
+    return "Shields and hull restored. Missiles replenished.";
+  }
+  if (action.service === "contract" && action.contract) {
+    pilot.contract = { kind: action.contract, progress: 0 };
+    return `${CONTRACTS[action.contract].label} accepted.`;
+  }
+  if (action.service === "claim" && pilot.contract) {
+    const contract = CONTRACTS[pilot.contract.kind];
+    if (!giveCoins(player, contract.pay))
+      return "Free an inventory slot for the payout.";
+    delete pilot.contract;
+    return `Contract complete. You earned ${contract.pay} coins.`;
+  }
+  if (action.service === "abandon") {
+    delete pilot.contract;
+    return "Contract abandoned.";
+  }
+  if (
+    action.outfit &&
+    (action.service === "fit" || action.service === "unfit")
+  ) {
+    const outfits = (pilot.outfits ??= {});
+    const fitted = (outfits[hull] ??= []);
+    const outfit = FLIGHT_OUTFITS[action.outfit];
+    if (action.service === "fit") {
+      consumeItem(player, ItemType.COIN, outfit.price);
+      fitted.push(action.outfit);
+      return `${outfit.name} fitted to ${HULLS[hull].name}.`;
+    }
+    if (!giveCoins(player, Math.floor(outfit.price / 2)))
+      return "Free an inventory slot for the refund.";
+    outfits[hull] = fitted.filter((id) => id !== action.outfit);
+    return `${outfit.name} removed.`;
   }
   return "This service is unavailable.";
 }

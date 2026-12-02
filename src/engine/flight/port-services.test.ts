@@ -1,3 +1,4 @@
+import { FixtureType } from "../core/world-semantics";
 /** Ground economy, bounded walking routes, and save tests for the new ports. */
 import { describe, expect, it } from "vitest";
 import { createFlightDestination } from "../core/flight-destination-worlds";
@@ -59,6 +60,10 @@ describe("flight port services", () => {
     });
     expect(restored.getState().player.itemCounts[ItemType.COIN]).toBe(20);
     expect(restored.getState().worldSpaceId).toBe("jenivice");
+    const plane = restored.getState().worldPlane;
+    expect(plane.layers.fixture[28 + 9 * plane.width]).toBe(
+      FixtureType.FLOWERS,
+    );
   });
 
   it("isolates premium demand, rejects stale prices, and refills on occupied port ticks", () => {
@@ -98,29 +103,32 @@ describe("flight port services", () => {
     expect(b.pilot?.cargo?.filters).toBe(6);
   });
 
-  it("provides a traversable route from the landing pad to every console", () => {
-    const { worldPlane, start, width, height, signs } =
-      createFlightDestination("jenivice");
-    const visited = new Set<string>();
-    const pending = [start];
-    while (pending.length) {
-      const [x, y] = pending.pop()!;
-      if (visited.has(`${x},${y}`) || !worldPlane.passable(x, y)) continue;
-      visited.add(`${x},${y}`);
-      if (x > 0) pending.push([x - 1, y]);
-      if (x < width - 1) pending.push([x + 1, y]);
-      if (y > 0) pending.push([x, y - 1]);
-      if (y < height - 1) pending.push([x, y + 1]);
-    }
-    for (const { x, y } of signs)
-      expect(
-        [
-          [x - 1, y],
-          [x + 1, y],
-          [x, y - 1],
-          [x, y + 1],
-        ].some(([cx, cy]) => visited.has(`${cx},${cy}`)),
-      ).toBe(true);
-    expect([...visited].some((key) => key.startsWith("0,"))).toBe(false);
-  });
+  it.each(["jenivice", "xennon", "switchyard", "lantern"] as const)(
+    "provides a walking route to each %s console",
+    (dock) => {
+      const { worldPlane, start, width, height, signs } =
+        createFlightDestination(dock);
+      const visited = new Set<string>();
+      const pending = [start];
+      while (pending.length) {
+        const [x, y] = pending.pop()!;
+        if (visited.has(`${x},${y}`) || !worldPlane.passable(x, y)) continue;
+        visited.add(`${x},${y}`);
+        if (x > 0) pending.push([x - 1, y]);
+        if (x < width - 1) pending.push([x + 1, y]);
+        if (y > 0) pending.push([x, y - 1]);
+        if (y < height - 1) pending.push([x, y + 1]);
+      }
+      for (const { x, y } of signs)
+        expect(
+          [
+            [x - 1, y],
+            [x + 1, y],
+            [x, y - 1],
+            [x, y + 1],
+          ].some(([cx, cy]) => visited.has(`${cx},${cy}`)),
+        ).toBe(true);
+      expect([...visited].some((key) => key.startsWith("0,"))).toBe(false);
+    },
+  );
 });

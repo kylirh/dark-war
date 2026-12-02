@@ -1,8 +1,12 @@
+import {
+  loadFlightHull,
+  maxCargo,
+  parkFlightHull,
+} from "../engine/flight/flight-equipment";
 import { cargoUnits } from "../engine/flight/port-services";
 import {
   FlightDockId,
   FLIGHT_DOCKS,
-  HULLS,
   HullId,
 } from "../engine/flight/flight-content";
 import { atFlightPort } from "../engine/flight/pilot-progress";
@@ -952,8 +956,8 @@ class DarkWar {
       this.flight?.reconcile(frame.tick, frame.ack, visible);
     });
 
-    client.onFlightObjects(({ tick, upserts, removed, reset }) => {
-      this.flight?.updateProjectiles(tick, upserts, removed, reset);
+    client.onFlightObjects((message) => {
+      this.flight?.updateObjects(message);
     });
 
     client.onDisconnected(() => {
@@ -1655,14 +1659,14 @@ class DarkWar {
       this.flight.step();
       if (
         !this.isOnlineMode() &&
-        this.flight.destroyed &&
+        (this.flight.destroyed || this.flight.towReady) &&
         !this.flight.practice
       ) {
         const pilot = this.game.getState().player.pilot;
         this.landOfflineFlight(
           this.flight.actorId,
           pilot?.lastDock ?? "baddlar",
-          true,
+          this.flight.destroyed,
         );
       }
       return;
@@ -2779,7 +2783,7 @@ class DarkWar {
       this.flight ||
       !from ||
       !pilot?.hulls.includes(hull) ||
-      cargoUnits(state.player) > HULLS[hull].cargo
+      cargoUnits(state.player) > maxCargo(hull, pilot.outfits?.[hull])
     )
       return;
     this.offlineFlightWorld ??= createFlightSystem(state.simulationSeed);
@@ -2793,8 +2797,7 @@ class DarkWar {
       this.ui.showAlert("The outbound lane is obstructed.");
       return;
     }
-    pilot.selectedHull = hull;
-    pilot.lastDock = from;
+    loadFlightHull(ship, state.player, from);
     this.signReaderHandlers.onClose();
     this.signReader.update(undefined, this.signReaderHandlers);
     this.cancelAutoMove();
@@ -2821,10 +2824,15 @@ class DarkWar {
     rescue = false,
   ): void {
     const dock = FLIGHT_DOCKS[id];
-    if (!this.game.visitGroundWorld({ ...dock.address, entry: "start" }))
+    const world = this.offlineFlightWorld;
+    const ship = world?.ships.find((actor) => actor.id === actorId);
+    if (!this.game.visitGroundWorld({ ...dock.address, entry: "start" })) {
+      if (rescue && id !== "baddlar")
+        this.landOfflineFlight(actorId, "baddlar", true);
       return;
+    }
     const player = this.game.getState().player;
-    if (player.pilot) player.pilot.lastDock = id;
+    if (ship && world) parkFlightHull(world, ship, player, id, rescue);
     if (this.offlineFlightWorld)
       this.offlineFlightWorld.ships = this.offlineFlightWorld.ships.filter(
         (ship) => ship.id !== actorId,

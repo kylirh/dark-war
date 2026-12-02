@@ -1,7 +1,7 @@
 /** Flight input, keyframe metadata, and network cadence. */
 import type { FlightProjectile } from "../engine/flight/flight-combat";
 import { FlightControls } from "../engine/flight/flight-controls";
-import { FlightRock } from "../engine/flight/flight-world";
+import { FlightRock, FlightSalvage } from "../engine/flight/flight-world";
 
 export interface FlightInputSample extends FlightControls {
   seq: number;
@@ -25,6 +25,15 @@ export interface FlightObjects {
   reset?: boolean;
   upserts: FlightProjectile[];
   removed: number[];
+  rocks?: FlightRock[];
+  salvage?: Pick<FlightSalvage, "id" | "x" | "y" | "expires">[];
+  status?: {
+    cargo: number;
+    scanning: boolean;
+    towing: boolean;
+    contract?: string;
+    progress?: number;
+  };
 }
 
 export const FLIGHT_SUBSTEPS = 3;
@@ -46,6 +55,10 @@ export function isFlightInput(sample: unknown): sample is FlightInputSample {
     typeof value.brake === "boolean" &&
     (value.primary === undefined || typeof value.primary === "boolean") &&
     (value.secondary === undefined || typeof value.secondary === "boolean") &&
-    (value.utility === undefined || typeof value.utility === "boolean")
+    (value.utility === undefined || typeof value.utility === "boolean") &&
+    (value.scan === undefined || typeof value.scan === "boolean") &&
+    (value.scoop === undefined || typeof value.scoop === "boolean") &&
+    (value.tow === undefined || typeof value.tow === "boolean") &&
+    (value.practice === undefined || typeof value.practice === "boolean")
   );
 }

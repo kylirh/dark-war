@@ -1,11 +1,12 @@
 /** Bounded binary snapshots for ordered flight streams. */
+import { FLIGHT_OUTFIT_IDS } from "../engine/flight/flight-equipment";
 import { HULLS, HullId } from "../engine/flight/flight-content";
 import { createFlightShip, FlightShip } from "../engine/flight/flight-world";
 
 const HULL_IDS = Object.keys(HULLS) as HullId[];
 const MAX_SHIPS = 256;
 const HEADER_SIZE = 23;
-const RECORD_SIZE = 68;
+const RECORD_SIZE = 69;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -36,7 +37,17 @@ function samePose(left: FlightShip, right: FlightShip): boolean {
     left.vitals.warningUntil === right.vitals.warningUntil &&
     left.vitals.activeUntil === right.vitals.activeUntil &&
     left.vitals.cloaked === right.vitals.cloaked &&
-    Boolean(left.vitals.lockId) === Boolean(right.vitals.lockId)
+    Boolean(left.vitals.lockId) === Boolean(right.vitals.lockId) &&
+    Boolean(left.practice) === Boolean(right.practice) &&
+    outfitBits(left) === outfitBits(right)
+  );
+}
+
+function outfitBits(actor: FlightShip): number {
+  return FLIGHT_OUTFIT_IDS.reduce(
+    (bits, id, index) =>
+      actor.outfits?.includes(id) ? bits | (1 << index) : bits,
+    0,
   );
 }
 
@@ -102,9 +113,11 @@ export function encodeFlightFrame(frame: FlightFrame): Uint8Array {
       offset++,
       (ship.hostile ? 1 : 0) |
         (ship.vitals.cloaked ? 2 : 0) |
-        (ship.vitals.lockId ? 4 : 0),
+        (ship.vitals.lockId ? 4 : 0) |
+        (ship.practice ? 8 : 0),
     );
     data.setUint8(offset++, ship.vitals.missiles);
+    data.setUint8(offset++, outfitBits(ship));
     for (const value of [
       ship.vitals.shield,
       ship.vitals.armor,
@@ -162,6 +175,7 @@ export function decodeFlightFrame(
       const [x, y, vx, vy, heading] = values;
       const flags = data.getUint8(offset++);
       const missiles = data.getUint8(offset++);
+      const outfits = data.getUint8(offset++);
       const [shield, armor, energy, heat] = [0, 4, 8, 12].map((delta) =>
         data.getFloat32(offset + delta),
       );
@@ -191,6 +205,12 @@ export function decodeFlightFrame(
         vy,
         thrusting: thrust,
         ...(flags & 1 && { hostile: true }),
+        ...(flags & 8 && { practice: true }),
+        ...(outfits && {
+          outfits: FLIGHT_OUTFIT_IDS.filter(
+            (_, index) => outfits & (1 << index),
+          ),
+        }),
       });
     }
   } catch {
