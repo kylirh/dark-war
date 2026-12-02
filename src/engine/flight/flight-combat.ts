@@ -390,7 +390,7 @@ function applyFlightDamage(
     ship.hull === "retrowflex" &&
     vitals.activeUntil > state.tick &&
     Math.abs(direction) < Math.PI / 3;
-  let damage = projectile.damage * (braced ? 0.67 : 1);
+  let damage = projectile.damage * (braced ? 0.72 : 1);
   const shieldDamage = Math.min(vitals.shield, damage);
   vitals.shield -= shieldDamage;
   damage -= shieldDamage;

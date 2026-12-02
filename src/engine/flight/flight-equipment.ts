@@ -111,10 +111,10 @@ export function parkFlightHull(
   if (rescue) {
     delete pilot.contract;
     delete parked[ship.hull];
-    if (freightUnits(ship.freight) && (state.salvage?.length ?? 0) < 128) {
-      const id = (state.nextSalvageId ??= 1);
-      state.nextSalvageId = id + 1;
-      (state.salvage ??= []).push({
+    if (freightUnits(ship.freight)) {
+      const salvage = (state.salvage ??= []);
+      const id = state.nextSalvageId ?? 1;
+      const crate = {
         id,
         x: ship.x,
         y: ship.y,
@@ -122,7 +122,17 @@ export function parkFlightHull(
         ownerId: ship.id,
         exclusiveUntil: state.tick + 900,
         expires: state.tick + 3600,
-      });
+      };
+      const debris =
+        salvage.length >= 128 ? salvage.findIndex((item) => !item.ownerId) : -1;
+      if (debris >= 0) salvage.splice(debris, 1);
+      if (salvage.length < 128) {
+        state.nextSalvageId = id + 1;
+        salvage.push(crate);
+      } else {
+        // The rescue tug returns freight when the field is full of owned wrecks.
+        pilot.cargo = crate.cargo;
+      }
     }
     if (pilot.courier === "en-route") delete pilot.courier;
   } else {

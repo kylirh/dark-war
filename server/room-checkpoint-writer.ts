@@ -6,12 +6,18 @@ import { PROTOCOL_VERSION } from "../src/net/protocol";
 
 const WRITE_CHECKPOINT = `
 const { parentPort } = require("node:worker_threads");
-const { mkdir, writeFile, rename, rm } = require("node:fs/promises");
+const { mkdir, open, rename, rm } = require("node:fs/promises");
 const { dirname } = require("node:path");
 parentPort.once("message", async ({ file, temp, version, data }) => {
   try {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(temp, JSON.stringify({ version, ...data }), { mode: 0o600 });
+    const handle = await open(temp, "wx", 0o600);
+    try {
+      await handle.writeFile(JSON.stringify({ version, ...data }));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(temp, file);
     parentPort.postMessage(null);
   } catch (error) {

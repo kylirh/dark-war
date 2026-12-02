@@ -177,7 +177,7 @@ export const FLIGHT_WEAPONS = {
   retrowflex: {
     bullet: 7,
     cadence: 14,
-    missile: 27,
+    missile: 25,
     energy: 6,
     bulletSpeed: 540,
   },

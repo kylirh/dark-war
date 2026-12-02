@@ -1,3 +1,8 @@
+import {
+  FixtureType,
+  GroundType,
+  StructureType,
+} from "../src/engine/core/world-semantics";
 /** Exercise real WebSockets and binary flight frames alongside an occupied surface room. */
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -35,7 +40,7 @@ function credential(index: number): string {
   return index.toString(16).padStart(64, "0");
 }
 
-function installFixture(directory: string): void {
+function installFixture(directory: string): [number, number] {
   const terminal = new Game({ mode: "online", worldSeed: SEED });
   terminal.resetToWorld(FLIGHT_DOCKS.baddlar.address);
   const flight = createFlightSystem(SEED);
@@ -97,6 +102,31 @@ function installFixture(directory: string): void {
     pilots,
     flight,
   });
+  const surface = new Game({ mode: "online", worldSeed: SEED });
+  surface.reset(0);
+  const plane = surface.getState().worldPlane;
+  const [startX, startY] = surface.getState().playerStart;
+  const cropX = startX + 1;
+  plane.editCell(cropX, startY, {
+    ground: GroundType.DIRT,
+    structure: StructureType.NONE,
+    fixture: FixtureType.GARDEN,
+  });
+  plane.plots.set(plane.indexFor(cropX, startY), {
+    wetSeconds: 600,
+    crop: {
+      kind: "corn",
+      stage: "ripe",
+      growthSeconds: 0,
+      drySeconds: 0,
+      harvests: 0,
+    },
+  });
+  saveRoomCheckpoint(directory, "ground-mixed", {
+    seed: SEED,
+    worlds: [surface.serialize()],
+  });
+  return [cropX, startY];
 }
 
 interface Robot {
@@ -211,7 +241,7 @@ async function main(): Promise<void> {
   const directory = await mkdtemp(join(tmpdir(), "dark-war-mixed-load-"));
   const timings: RoomTiming[] = [];
   const loopDelay = monitorEventLoopDelay({ resolution: 10 });
-  installFixture(directory);
+  const [cropX, cropY] = installFixture(directory);
   const server = await startMultiplayerServer(0, directory, (sample) =>
     timings.push(sample),
   );
@@ -229,6 +259,11 @@ async function main(): Promise<void> {
       throw new Error("A flight bot failed to get its binary keyframe");
     for (const robot of [...flight, ...ground]) robot.bytes = robot.frames = 0;
     timings.length = 0;
+    send(ground[0], {
+      type: "action",
+      seq: 1,
+      action: { type: "HARVEST", tileX: cropX, tileY: cropY },
+    });
     loopDelay.enable();
     const start = performance.now();
     for (let step = 0; performance.now() - start < duration; step++) {
@@ -255,7 +290,7 @@ async function main(): Promise<void> {
           type: "velocity",
           vx: step % 32 < 16 ? 30 : -30,
           vy: (step + index) % 22 < 11 ? 40 : -40,
-          seq: step + 1,
+          seq: step + 2,
         });
       await delay(50);
     }
