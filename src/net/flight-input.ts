@@ -1,4 +1,5 @@
 /** Flight input, keyframe metadata, and network cadence. */
+import type { FlightProjectile } from "../engine/flight/flight-combat";
 import { FlightControls } from "../engine/flight/flight-controls";
 import { FlightRock } from "../engine/flight/flight-world";
 
@@ -17,7 +18,20 @@ export interface FlightMode {
   rocks: FlightRock[];
 }
 
+export interface FlightObjects {
+  type: "flight_objects";
+  epoch: number;
+  tick: number;
+  reset?: boolean;
+  upserts: FlightProjectile[];
+  removed: number[];
+}
+
 export const FLIGHT_SUBSTEPS = 3;
+export const FLIGHT_INPUT_LEAD = 8;
+export const FLIGHT_INPUT_WINDOW = 16;
+export const FLIGHT_INPUT_HOLD = 9;
+export const FLIGHT_MAX_SEQUENCE_GAP = 120;
 
 export function isFlightInput(sample: unknown): sample is FlightInputSample {
   if (!sample || typeof sample !== "object") return false;
@@ -30,6 +44,9 @@ export function isFlightInput(sample: unknown): sample is FlightInputSample {
     value.tick! >= 0 &&
     [-1, 0, 1].includes(value.turn!) &&
     [-1, 0, 1].includes(value.thrust!) &&
-    typeof value.brake === "boolean"
+    typeof value.brake === "boolean" &&
+    (value.primary === undefined || typeof value.primary === "boolean") &&
+    (value.secondary === undefined || typeof value.secondary === "boolean") &&
+    (value.utility === undefined || typeof value.utility === "boolean")
   );
 }

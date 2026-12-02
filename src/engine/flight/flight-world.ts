@@ -1,3 +1,12 @@
+import {
+  createFlightVitals,
+  FlightProjectile,
+  FlightVitals,
+  raiderInput,
+  stepFlightWeapons,
+  stepProjectiles,
+} from "./flight-combat";
+import { FlightGrid } from "./flight-grid";
 import { RandomNumberGenerator } from "../utils/rng";
 /** Tileless, platform-independent 60 Hz flight world. */
 import { FLIGHT_DOCKS, FlightDockId, HULLS, HullId } from "./flight-content";
@@ -26,6 +35,8 @@ export interface FlightShip extends FlightPoint {
   previousY: number;
   previousHeading: number;
   thrusting: -1 | 0 | 1;
+  hostile?: boolean;
+  vitals: FlightVitals;
 }
 
 export interface FlightState {
@@ -35,6 +46,9 @@ export interface FlightState {
   seed?: number;
   ships: FlightShip[];
   rocks: FlightRock[];
+  combat?: boolean;
+  projectiles?: FlightProjectile[];
+  nextProjectileId?: number;
 }
 
 export const SHIP_RADIUS = 15;
@@ -61,6 +75,7 @@ export function createFlightShip(
     previousY: y,
     previousHeading: heading,
     thrusting: 0,
+    vitals: createFlightVitals(hull),
   };
 }
 
@@ -104,7 +119,20 @@ export function createFlightSystem(seed: number): FlightState {
       continue;
     rocks.push({ x, y, radius });
   }
-  return { tick: 0, width: 16000, height: 12000, seed, ships: [], rocks };
+  return {
+    tick: 0,
+    width: 16000,
+    height: 12000,
+    seed,
+    combat: true,
+    ships: [
+      {
+        ...createFlightShip("raider:approach", "tarkoz", 4210, 7210, Math.PI),
+        hostile: true,
+      },
+    ],
+    rocks,
+  };
 }
 
 /** Position an owned hull at a clear outbound point. */
@@ -151,8 +179,20 @@ export function stepFlight(
   state: FlightState,
   inputs: ReadonlyMap<string, FlightControls>,
 ): void {
-  for (const ship of state.ships)
-    stepFlightShip(state, ship, inputs.get(ship.id) ?? FLIGHT_IDLE);
+  const rocks =
+    state.rocks.length > 16 ? new FlightGrid<FlightRock>() : undefined;
+  if (rocks)
+    for (const rock of state.rocks)
+      rocks.insert(rock, rock.x, rock.y, rock.x, rock.y, rock.radius);
+  for (const ship of state.ships) {
+    if (ship.vitals.armor <= 0) continue;
+    const control = ship.hostile
+      ? raiderInput(state, ship)
+      : (inputs.get(ship.id) ?? FLIGHT_IDLE);
+    stepFlightShip(state, ship, control, rocks, true);
+    if (state.combat) stepFlightWeapons(state, ship, control);
+  }
+  if (state.combat) stepProjectiles(state);
   state.tick++;
 }
 
@@ -161,13 +201,27 @@ export function stepFlightShip(
   state: FlightState,
   ship: FlightShip,
   intent: FlightControls,
+  rocks?: FlightGrid<FlightRock>,
+  authoritative = false,
 ): void {
   ship.previousX = ship.x;
   ship.previousY = ship.y;
   ship.previousHeading = ship.heading;
   const hull = HULLS[ship.hull];
+  const active = ship.vitals.activeUntil > state.tick;
+  const turnRate =
+    active && ship.hull === "retrowflex" ? hull.turn * 0.65 : hull.turn;
+  const maxSpeed =
+    active && ship.hull === "vyssaro" ? hull.speed * 1.34 : hull.speed;
+  if (active && ship.hull === "avarren") {
+    const lateralX = -Math.sin(ship.heading);
+    const lateralY = Math.cos(ship.heading);
+    const lateralSpeed = ship.vx * lateralX + ship.vy * lateralY;
+    ship.vx -= lateralX * lateralSpeed * 0.1;
+    ship.vy -= lateralY * lateralSpeed * 0.1;
+  }
   ship.heading =
-    (ship.heading + intent.turn * hull.turn * FLIGHT_STEP_SECONDS + TAU) % TAU;
+    (ship.heading + intent.turn * turnRate * FLIGHT_STEP_SECONDS + TAU) % TAU;
   ship.thrusting = intent.brake ? 0 : intent.thrust;
   if (intent.brake) {
     const speed = Math.hypot(ship.vx, ship.vy);
@@ -185,14 +239,25 @@ export function stepFlightShip(
     ship.vy += Math.sin(ship.heading) * impulse;
   }
   const speed = Math.hypot(ship.vx, ship.vy);
-  if (speed > hull.speed) {
-    ship.vx *= hull.speed / speed;
-    ship.vy *= hull.speed / speed;
+  if (speed > maxSpeed) {
+    ship.vx *= maxSpeed / speed;
+    ship.vy *= maxSpeed / speed;
   }
   ship.x += ship.vx * FLIGHT_STEP_SECONDS;
   ship.y += ship.vy * FLIGHT_STEP_SECONDS;
   keepInside(ship, state);
-  for (const rock of state.rocks) resolveRockContact(ship, rock);
+  for (const rock of rocks?.query(
+    ship.previousX,
+    ship.previousY,
+    ship.x,
+    ship.y,
+    SHIP_RADIUS,
+  ) ?? state.rocks)
+    resolveRockContact(
+      ship,
+      rock,
+      authoritative && state.combat ? state.tick : undefined,
+    );
   keepInside(ship, state);
 }
 
@@ -205,7 +270,11 @@ function keepInside(ship: FlightShip, state: FlightState): void {
   ship.y = y;
 }
 
-function resolveRockContact(ship: FlightShip, rock: FlightRock): void {
+function resolveRockContact(
+  ship: FlightShip,
+  rock: FlightRock,
+  damageTick?: number,
+): void {
   const dx = ship.x - rock.x;
   const dy = ship.y - rock.y;
   const distance = Math.hypot(dx, dy);
@@ -216,6 +285,14 @@ function resolveRockContact(ship: FlightShip, rock: FlightRock): void {
   ship.x = rock.x + nx * clearance;
   ship.y = rock.y + ny * clearance;
   const approach = ship.vx * nx + ship.vy * ny;
+  if (approach < -75 && damageTick !== undefined) {
+    const damage = (-approach - 75) * 0.13;
+    const shield = Math.min(ship.vitals.shield, damage);
+    ship.vitals.shield -= shield;
+    ship.vitals.armor = Math.max(0, ship.vitals.armor - damage + shield);
+    ship.vitals.damagedAt = damageTick;
+    ship.vitals.cloaked = false;
+  }
   if (approach < 0) {
     ship.vx -= 1.45 * approach * nx;
     ship.vy -= 1.45 * approach * ny;

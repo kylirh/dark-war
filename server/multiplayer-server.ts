@@ -18,7 +18,11 @@ import {
 import { atShipyard } from "../src/engine/flight/pilot-progress";
 import { encodeFlightFrame, flightFrame } from "../src/net/flight-snapshot";
 import {
+  FLIGHT_INPUT_HOLD,
+  FLIGHT_INPUT_WINDOW,
+  FLIGHT_MAX_SEQUENCE_GAP,
   FLIGHT_SUBSTEPS,
+  FlightObjects,
   FlightInputSample,
   FlightMode,
   isFlightInput,
@@ -131,6 +135,8 @@ interface RoomClient {
   flightEpoch: number;
   flightBaseline: FlightShip[];
   flightBaseSeq: number;
+  flightKnownShots: Set<number>;
+  lastFlightKeyframeAt: number;
   flightInputs: Map<number, FlightInputSample>;
   flightControl: FlightControls;
   flightLastApplied: number;
@@ -277,7 +283,9 @@ export class RoomSession {
         this.suspendedPilots.size === 0 &&
         ![...this.clients.values()].some(
           (client) =>
-            client.verifier && this.playerLocation.has(client.playerId),
+            client.verifier &&
+            (this.playerLocation.has(client.playerId) ||
+              this.flyingPilots.has(client.playerId)),
         ) &&
         ![...this.worlds.values()].some(({ game }) => {
           const state = game.getState();
@@ -309,12 +317,12 @@ export class RoomSession {
         seed: this.worldSeed,
         pilots: [...pilots.values()],
         ...(this.flightWorld && {
-          flight: {
+          flight: structuredClone({
             ...this.flightWorld,
             ships: this.flightWorld.ships.filter(
               (ship) => !this.flyingPilots.has(ship.id),
             ),
-          },
+          }),
         }),
         worlds: [...this.worlds.values()].map(({ game }) => {
           const state = game.serialize();
@@ -335,7 +343,7 @@ export class RoomSession {
       const ship = this.flightWorld?.ships.find(
         (actor) => actor.id === client.playerId,
       );
-      return { ...flying, ...(ship && { ship: { ...ship } }) };
+      return { ...flying, ...(ship && { ship: structuredClone(ship) }) };
     }
     const world = this.worldOfPlayer(client.playerId);
     const player = world?.game.getPlayerById(client.playerId);
@@ -410,6 +418,8 @@ export class RoomSession {
     client.flightEpoch++;
     client.flightBaseSeq = 0;
     client.flightBaseline = [];
+    client.flightKnownShots.clear();
+    client.lastFlightKeyframeAt = -Infinity;
     client.flightInputs.clear();
     client.flightControl = FLIGHT_IDLE;
     client.flightLastApplied = 0;
@@ -422,6 +432,7 @@ export class RoomSession {
     if (
       !world ||
       !player ||
+      player.hp <= 0 ||
       !atShipyard(world.game.getState(), player) ||
       !player.pilot?.hulls.includes(hull)
     )
@@ -481,12 +492,25 @@ export class RoomSession {
           client.flightControl = sample;
           client.flightLastApplied = sample.seq;
           client.flightLastInputTick = world.tick;
-        } else if (world.tick - client.flightLastInputTick > 9) {
+        } else if (
+          world.tick - client.flightLastInputTick >
+          FLIGHT_INPUT_HOLD
+        ) {
           client.flightControl = FLIGHT_IDLE;
         }
         inputs.set(client.playerId, client.flightControl);
       }
       stepFlight(world, inputs);
+    }
+    for (const ship of world.ships) {
+      if (ship.vitals.armor > 0 || !this.flyingPilots.has(ship.id)) continue;
+      this.groundPilot(ship.id, FLIGHT_DOCKS.baddlar.address);
+      const client = this.clientByPlayerId(ship.id);
+      if (client)
+        this.send(client.socket, {
+          type: "error",
+          message: "Rescue brought you back to Baddlar.",
+        });
     }
   }
 
@@ -498,15 +522,24 @@ export class RoomSession {
       return;
     const actor = world.ships.find((ship) => ship.id === client.playerId);
     if (!actor) return;
-    const ships = world.ships
-      .filter(
-        (ship) =>
-          ship === actor ||
-          Math.hypot(ship.x - actor.x, ship.y - actor.y) <= 1600,
-      )
-      .slice(0, 255);
-    if (!ships.includes(actor)) ships.unshift(actor);
-    if (!client.flightBaseSeq) {
+    const previous = new Set(client.flightBaseline.map((ship) => ship.id));
+    const distance = (ship: FlightShip): number =>
+      Math.hypot(ship.x - actor.x, ship.y - actor.y);
+    const ships = [
+      actor,
+      ...world.ships
+        .filter(
+          (ship) =>
+            ship !== actor &&
+            ship.vitals.armor > 0 &&
+            distance(ship) <=
+              (ship.vitals.cloaked ? 95 : previous.has(ship.id) ? 1700 : 1600),
+        )
+        .sort((a, b) => distance(a) - distance(b))
+        .slice(0, 255),
+    ];
+    const reset = client.flightBaseSeq === 0;
+    if (reset) {
       const mode: FlightMode = {
         type: "flight_mode",
         epoch: client.flightEpoch,
@@ -527,8 +560,29 @@ export class RoomSession {
       ack: client.flightLastApplied,
     });
     client.socket.send(encodeFlightFrame(frame));
-    client.flightBaseline = ships.map((ship) => ({ ...ship }));
+    client.flightBaseline = ships.map((ship) => ({
+      ...ship,
+      vitals: { ...ship.vitals },
+    }));
     client.flightBaseSeq = seq;
+    const shots = (world.projectiles ?? []).filter(
+      (shot) => Math.hypot(shot.x - actor.x, shot.y - actor.y) <= 1750,
+    );
+    const known = client.flightKnownShots;
+    const next = new Set(shots.map((shot) => shot.id));
+    const objects: FlightObjects = {
+      type: "flight_objects",
+      epoch: client.flightEpoch,
+      tick: world.tick,
+      reset,
+      upserts: shots.filter(
+        (shot) => reset || !known.has(shot.id) || shot.type === "missile",
+      ),
+      removed: reset ? [] : [...known].filter((id) => !next.has(id)),
+    };
+    if (reset || objects.upserts.length || objects.removed.length)
+      this.send(client.socket, objects);
+    client.flightKnownShots = next;
   }
 
   /** Move a player to another depth, carrying their stats and forcing a keyframe. */
@@ -640,6 +694,8 @@ export class RoomSession {
       flightEpoch: 0,
       flightBaseline: [],
       flightBaseSeq: 0,
+      flightKnownShots: new Set(),
+      lastFlightKeyframeAt: -Infinity,
       flightInputs: new Map(),
       flightControl: FLIGHT_IDLE,
       flightLastApplied: 0,
@@ -767,8 +823,12 @@ export class RoomSession {
 
     if (message.type === "request_keyframe") {
       client.needsKeyframe = true;
-      client.flightBaseSeq = 0;
-      client.flightBaseline = [];
+      const now = Date.now();
+      if (now - client.lastFlightKeyframeAt >= 500) {
+        client.lastFlightKeyframeAt = now;
+        client.flightBaseSeq = 0;
+        client.flightBaseline = [];
+      }
       return;
     }
     if (message.type === "flight_board") {
@@ -786,8 +846,9 @@ export class RoomSession {
       for (const sample of message.samples) {
         if (
           sample.tick >= now &&
-          sample.tick <= now + 12 &&
+          sample.tick <= now + FLIGHT_INPUT_WINDOW &&
           sample.seq > client.flightLastApplied &&
+          sample.seq <= client.flightLastApplied + FLIGHT_MAX_SEQUENCE_GAP &&
           !client.flightInputs.has(sample.tick)
         ) {
           client.flightInputs.set(sample.tick, sample);
@@ -1204,7 +1265,11 @@ export class RoomSession {
       pilot.player.worldY = (spawnY + 0.5) * CELL_CONFIG.h;
     }
     entryGame.addStory("New game started.");
-    for (const playerId of clientIds) this.addPlayerToWorld(playerId, 0);
+    for (const playerId of clientIds) {
+      const client = this.clientByPlayerId(playerId);
+      if (client) this.resetFlightConnection(client);
+      this.addPlayerToWorld(playerId, 0);
+    }
 
     this.checkpoint();
     for (const client of this.clients.values()) client.needsKeyframe = true;

@@ -5,7 +5,7 @@ import { createFlightShip, FlightShip } from "../engine/flight/flight-world";
 const HULL_IDS = Object.keys(HULLS) as HullId[];
 const MAX_SHIPS = 256;
 const HEADER_SIZE = 23;
-const RECORD_SIZE = 42;
+const RECORD_SIZE = 68;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -27,7 +27,16 @@ function samePose(left: FlightShip, right: FlightShip): boolean {
     left.vx === right.vx &&
     left.vy === right.vy &&
     left.heading === right.heading &&
-    left.thrusting === right.thrusting
+    left.thrusting === right.thrusting &&
+    left.vitals.shield === right.vitals.shield &&
+    left.vitals.armor === right.vitals.armor &&
+    left.vitals.energy === right.vitals.energy &&
+    left.vitals.heat === right.vitals.heat &&
+    left.vitals.missiles === right.vitals.missiles &&
+    left.vitals.warningUntil === right.vitals.warningUntil &&
+    left.vitals.activeUntil === right.vitals.activeUntil &&
+    left.vitals.cloaked === right.vitals.cloaked &&
+    Boolean(left.vitals.lockId) === Boolean(right.vitals.lockId)
   );
 }
 
@@ -56,6 +65,12 @@ export function encodeFlightFrame(frame: FlightFrame): Uint8Array {
   const ids = [...frame.upserts.map((ship) => ship.id), ...frame.removed].map(
     (id) => textEncoder.encode(id),
   );
+  if (
+    frame.upserts.length > MAX_SHIPS ||
+    frame.removed.length > MAX_SHIPS ||
+    ids.some((id) => id.length < 1 || id.length > 64)
+  )
+    throw new RangeError("Flight frame exceeds wire limits");
   const bytes = new Uint8Array(
     HEADER_SIZE +
       2 +
@@ -83,6 +98,25 @@ export function encodeFlightFrame(frame: FlightFrame): Uint8Array {
       data.setFloat64(offset, value);
       offset += 8;
     }
+    data.setUint8(
+      offset++,
+      (ship.hostile ? 1 : 0) |
+        (ship.vitals.cloaked ? 2 : 0) |
+        (ship.vitals.lockId ? 4 : 0),
+    );
+    data.setUint8(offset++, ship.vitals.missiles);
+    for (const value of [
+      ship.vitals.shield,
+      ship.vitals.armor,
+      ship.vitals.energy,
+      ship.vitals.heat,
+    ]) {
+      data.setFloat32(offset, value);
+      offset += 4;
+    }
+    data.setUint32(offset, ship.vitals.warningUntil);
+    data.setUint32(offset + 4, ship.vitals.activeUntil);
+    offset += 8;
   }
   return bytes;
 }
@@ -126,11 +160,37 @@ export function decodeFlightFrame(
       offset += 40;
       if (values.some((value) => !Number.isFinite(value))) return undefined;
       const [x, y, vx, vy, heading] = values;
+      const flags = data.getUint8(offset++);
+      const missiles = data.getUint8(offset++);
+      const [shield, armor, energy, heat] = [0, 4, 8, 12].map((delta) =>
+        data.getFloat32(offset + delta),
+      );
+      if (
+        [shield, armor, energy, heat].some((value) => !Number.isFinite(value))
+      )
+        return undefined;
+      offset += 16;
+      const warningUntil = data.getUint32(offset);
+      const activeUntil = data.getUint32(offset + 4);
+      offset += 8;
+      const actor = createFlightShip(id, hull, x, y, heading);
+      Object.assign(actor.vitals, {
+        shield,
+        armor,
+        energy,
+        heat,
+        missiles,
+        cloaked: !!(flags & 2),
+        ...(flags & 4 && { lockId: "locked" }),
+        warningUntil,
+        activeUntil,
+      });
       upserts.push({
-        ...createFlightShip(id, hull, x, y, heading),
+        ...actor,
         vx,
         vy,
         thrusting: thrust,
+        ...(flags & 1 && { hostile: true }),
       });
     }
   } catch {

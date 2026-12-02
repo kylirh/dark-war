@@ -1,7 +1,18 @@
-import { FLIGHT_SUBSTEPS, FlightInputSample } from "../../net/flight-input";
+import type { FlightProjectile } from "../../engine/flight/flight-combat";
+import {
+  FLIGHT_INPUT_HOLD,
+  FLIGHT_INPUT_LEAD,
+  FLIGHT_INPUT_WINDOW,
+  FLIGHT_SUBSTEPS,
+  FlightInputSample,
+} from "../../net/flight-input";
 /** Client flight input, display and return-to-ground lifecycle. */
 import { HULLS } from "../../engine/flight/flight-content";
-import { FlightControls } from "../../engine/flight/flight-controls";
+import {
+  FLIGHT_IDLE,
+  FLIGHT_STEP_SECONDS,
+  FlightControls,
+} from "../../engine/flight/flight-controls";
 import {
   canDock,
   FlightRock,
@@ -23,6 +34,9 @@ const FLIGHT_KEYS = new Set([
   "KeyD",
   "ShiftLeft",
   "ShiftRight",
+  "Space",
+  "KeyF",
+  "KeyQ",
 ]);
 
 function axis(negative: boolean, positive: boolean): -1 | 0 | 1 {
@@ -46,6 +60,8 @@ export class FlightSession {
   private inputSeq = 0;
   private pending = new Map<number, FlightInputSample>();
   private batch: FlightInputSample[] = [];
+  private appliedInput?: FlightInputSample;
+  private presentationTick = 0;
 
   constructor(
     readonly state: FlightState,
@@ -67,7 +83,7 @@ export class FlightSession {
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
     this.controlHint.textContent =
-      "Arrows / WASD to fly · Shift to brake · O to dock · Esc for " +
+      "Arrows / WASD to fly · Shift to brake · Space guns · F missile · Q utility · O to dock · Esc for " +
       (practice ? "ground" : "menu");
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
@@ -130,6 +146,32 @@ export class FlightSession {
     return this.ship.id;
   }
 
+  /** Hull loss is handled by the active host. */
+  get destroyed(): boolean {
+    return this.ship.vitals.armor <= 0;
+  }
+
+  /** Keyframe births and removals maintain the client's cosmetic shot set. */
+  public updateProjectiles(
+    tick: number,
+    upserts: FlightProjectile[],
+    removed: number[],
+    reset = false,
+  ): void {
+    const active = new Map(
+      (reset ? [] : (this.state.projectiles ?? [])).map((shot) => [
+        shot.id,
+        shot,
+      ]),
+    );
+    for (const id of removed) active.delete(id);
+    for (const shot of upserts) active.set(shot.id, { ...shot });
+    this.presentationTick = Math.max(this.presentationTick, tick);
+    this.state.projectiles = [...active.values()].filter(
+      (shot) => shot.expires > tick,
+    );
+  }
+
   /** Advance exactly one flight step. */
   public step(): void {
     const controls: FlightControls = {
@@ -142,17 +184,28 @@ export class FlightSession {
         this.pressed("ArrowUp", "KeyW"),
       ),
       brake: this.pressed("ShiftLeft", "ShiftRight"),
+      primary: this.pressed("Space"),
+      secondary: this.pressed("KeyF"),
+      utility: this.pressed("KeyQ"),
     };
     if (!this.sendInputs) {
       this.inputs.set(this.ship.id, controls);
       stepFlight(this.state, this.inputs);
       return;
     }
+    this.presentationTick++;
+    this.state.projectiles = this.state.projectiles?.filter((shot) => {
+      shot.x += shot.vx * FLIGHT_STEP_SECONDS;
+      shot.y += shot.vy * FLIGHT_STEP_SECONDS;
+      return shot.expires > this.presentationTick;
+    });
     const tick = Math.max(
       this.nextInputTick,
-      this.serverTick + FLIGHT_SUBSTEPS,
+      this.serverTick + FLIGHT_INPUT_LEAD,
     );
-    if (tick > this.serverTick + 12) return;
+    if (tick > this.serverTick + FLIGHT_INPUT_WINDOW) return;
+    if (this.batch.some((sample) => sample.tick < this.serverTick))
+      this.batch = [];
     this.nextInputTick = tick + 1;
     const sample: FlightInputSample = {
       ...controls,
@@ -162,7 +215,10 @@ export class FlightSession {
     this.pending.set(tick, sample);
     this.batch.push(sample);
     stepFlightShip(this.state, this.ship, sample);
-    if (this.batch.length === FLIGHT_SUBSTEPS) {
+    if (
+      this.batch.length === FLIGHT_SUBSTEPS ||
+      tick === this.serverTick + FLIGHT_INPUT_WINDOW
+    ) {
       this.sendInputs(this.batch);
       this.batch = [];
     }
@@ -191,9 +247,24 @@ export class FlightSession {
       };
     });
     for (const [step, input] of this.pending) {
+      if (input.seq === ack) this.appliedInput = input;
       if (step < tick || input.seq <= ack) this.pending.delete(step);
-      else stepFlightShip(this.state, this.ship, input);
     }
+    let held = this.appliedInput;
+    for (
+      let step = tick;
+      step < this.nextInputTick && this.pending.size;
+      step++
+    ) {
+      held = this.pending.get(step) ?? held;
+      this.state.tick = step;
+      stepFlightShip(
+        this.state,
+        this.ship,
+        held && step - held.tick <= FLIGHT_INPUT_HOLD ? held : FLIGHT_IDLE,
+      );
+    }
+    this.state.tick = tick;
   }
 
   /** Build the Pixi scene for the requested viewport. */
@@ -211,7 +282,17 @@ export class FlightSession {
     );
     const sectors = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"];
     const direction = sectors[(Math.round(bearing / (Math.PI / 4)) + 8) % 8];
-    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${direction} ${distance}`}`;
+    const vitals = this.ship.vitals;
+    const threat =
+      vitals.warningUntil > this.state.tick
+        ? " · HOSTILE CONTACT"
+        : vitals.lockId
+          ? " · Missile lock"
+          : "";
+    const status = this.practice
+      ? ""
+      : ` · Hull ${Math.ceil(vitals.armor)} · Shield ${Math.ceil(vitals.shield)} · Missiles ${vitals.missiles} · Energy ${Math.round(vitals.energy)} · Heat ${Math.round(vitals.heat)}${threat}`;
+    const message = `${HULLS[this.ship.hull].name} · Speed ${speed} · ${clear ? "Cleared to dock" : `Beacon ${direction} ${distance}`}${status}`;
     if (this.readout.textContent !== message)
       this.readout.textContent = message;
   }

@@ -1,6 +1,10 @@
 import type { HullId } from "../engine/flight/flight-content";
 import type { FlightShip } from "../engine/flight/flight-world";
-import type { FlightInputSample, FlightMode } from "./flight-input";
+import type {
+  FlightInputSample,
+  FlightMode,
+  FlightObjects,
+} from "./flight-input";
 import { decodeFlightFrame, FlightFrame } from "./flight-snapshot";
 import { SerializedState } from "../engine/types";
 import { NetworkAction, PROTOCOL_VERSION } from "./protocol";
@@ -46,6 +50,7 @@ type ServerMessage =
   | { type: "state_full"; state: SerializedState; seq: number; ackSeq?: number }
   | { type: "state_delta"; delta: StateDelta; ackSeq?: number }
   | FlightMode
+  | FlightObjects
   | { type: "error"; message: string };
 
 export class MultiplayerClient {
@@ -70,6 +75,8 @@ export class MultiplayerClient {
 
   private flightMode?: FlightMode;
   private flightBaseSeq = 0;
+  private flightKeyframeRequested = false;
+  private onFlightObjectsCallback?: (message: FlightObjects) => void;
   private flightActors = new Map<string, FlightShip>();
   private onFlightCallback?: (
     mode: FlightMode,
@@ -86,6 +93,10 @@ export class MultiplayerClient {
     ) => void,
   ): void {
     this.onFlightCallback = callback;
+  }
+
+  public onFlightObjects(callback: (message: FlightObjects) => void): void {
+    this.onFlightObjectsCallback = callback;
   }
 
   public boardHull(hull: HullId): void {
@@ -107,6 +118,7 @@ export class MultiplayerClient {
     this.flightMode = mode;
     this.flightBaseSeq = 0;
     this.flightActors.clear();
+    this.flightKeyframeRequested = false;
   }
 
   private handleFlightFrame(buffer: ArrayBuffer): void {
@@ -114,10 +126,16 @@ export class MultiplayerClient {
     const frame = decodeFlightFrame(buffer);
     if (!mode || frame?.epoch !== mode.epoch) return;
     if (frame.baseSeq !== this.flightBaseSeq && frame.baseSeq !== 0) {
-      this.requestKeyframe();
+      if (!this.flightKeyframeRequested) {
+        this.flightKeyframeRequested = true;
+        this.requestKeyframe();
+      }
       return;
     }
-    if (frame.baseSeq === 0) this.flightActors.clear();
+    if (frame.baseSeq === 0) {
+      this.flightActors.clear();
+      this.flightKeyframeRequested = false;
+    }
     for (const id of frame.removed) this.flightActors.delete(id);
     for (const actor of frame.upserts) this.flightActors.set(actor.id, actor);
     this.flightBaseSeq = frame.seq;
@@ -415,6 +433,8 @@ export class MultiplayerClient {
         !Number.isSafeInteger(message.tick) ||
         !Number.isFinite(message.width) ||
         !Number.isFinite(message.height) ||
+        message.width <= 30 ||
+        message.height <= 30 ||
         !Array.isArray(message.rocks) ||
         message.rocks.length > 1024 ||
         message.rocks.some(
@@ -430,9 +450,31 @@ export class MultiplayerClient {
       this.resetFlight(message);
       return;
     }
+    if (message.type === "flight_objects") {
+      if (
+        message.epoch !== this.flightMode?.epoch ||
+        !Number.isSafeInteger(message.tick) ||
+        !Array.isArray(message.upserts) ||
+        message.upserts.length > 1024 ||
+        !Array.isArray(message.removed) ||
+        message.removed.length > 1024 ||
+        message.removed.some((id) => !Number.isSafeInteger(id)) ||
+        message.upserts.some(
+          (shot) =>
+            !shot ||
+            !["bullet", "missile", "mine", "plasma"].includes(shot.type) ||
+            !Number.isSafeInteger(shot.id) ||
+            !Number.isSafeInteger(shot.expires) ||
+            ![shot.x, shot.y, shot.vx, shot.vy].every(Number.isFinite),
+        )
+      )
+        return;
+      this.onFlightObjectsCallback?.(message);
+      return;
+    }
     if (message.type === "state_full") {
-      this.resetFlight();
       if (message.state == null || typeof message.state !== "object") return;
+      this.resetFlight();
       this.applyAck(message.ackSeq);
       this.stateBaseline = message.state;
       this.baselineSeq = message.seq;
@@ -441,6 +483,7 @@ export class MultiplayerClient {
     }
 
     if (message.type === "state_delta") {
+      if (this.flightMode) return;
       if (message.delta == null || typeof message.delta !== "object") return;
       this.applyAck(message.ackSeq);
       // A delta is only valid on top of the baseline it was computed against.

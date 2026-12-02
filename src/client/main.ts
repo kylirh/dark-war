@@ -940,6 +940,10 @@ class DarkWar {
       this.flight?.reconcile(frame.tick, frame.ack, visible);
     });
 
+    client.onFlightObjects(({ tick, upserts, removed, reset }) => {
+      this.flight?.updateProjectiles(tick, upserts, removed, reset);
+    });
+
     client.onDisconnected(() => {
       this.disposeFlight();
       this.onlineConnected = false;
@@ -1637,6 +1641,30 @@ class DarkWar {
   private update(dt: number): void {
     if (this.flight) {
       this.flight.step();
+      if (
+        !this.isOnlineMode() &&
+        this.flight.destroyed &&
+        !this.flight.practice
+      ) {
+        const actorId = this.flight.actorId;
+        if (
+          this.game.visitGroundWorld({
+            ...FLIGHT_DOCKS.baddlar.address,
+            entry: "start",
+          })
+        ) {
+          if (this.offlineFlightWorld)
+            this.offlineFlightWorld.ships =
+              this.offlineFlightWorld.ships.filter(
+                (ship) => ship.id !== actorId,
+              );
+          this.disposeFlight();
+          this.reinitializePhysicsForCurrentState();
+          this.ui.showAlert(
+            "A rescue tug returned you to Baddlar. Your hull license is safe.",
+          );
+        }
+      }
       return;
     }
     const state = this.game.getState();

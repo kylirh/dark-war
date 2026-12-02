@@ -70,6 +70,7 @@ export class FlightView {
   }[];
   private readonly world = new Container();
   private readonly rockLayer = new Container();
+  private readonly projectiles = new Graphics();
   private readonly ships = new Map<
     string,
     { root: Container; exhaust: Graphics }
@@ -93,7 +94,7 @@ export class FlightView {
       .stroke({ color: 0x71d6bd, width: 2, alpha: 0.7 });
     this.beacon.circle(0, 0, 10).stroke({ color: 0xafefe2, width: 2 });
     this.beacon.position.set(dock.x, dock.y);
-    this.world.addChild(this.rockLayer, this.beacon);
+    this.world.addChild(this.rockLayer, this.beacon, this.projectiles);
     this.stage.addChild(this.background, this.world);
   }
 
@@ -147,7 +148,26 @@ export class FlightView {
       Math.round(width / 2 - cameraX),
       Math.round(height / 2 - cameraY),
     );
+    this.projectiles.clear();
+    for (const shot of state.projectiles ?? []) {
+      if (
+        Math.abs(shot.x - cameraX) > width / 2 + 65 ||
+        Math.abs(shot.y - cameraY) > height / 2 + 65
+      )
+        continue;
+      const color = shot.hostile ? 0xff987b : 0x9ff4d8;
+      if (shot.type === "mine") {
+        this.projectiles.circle(shot.x, shot.y, 5).fill(0xedbe71);
+      } else {
+        this.projectiles.moveTo(shot.x, shot.y);
+        this.projectiles
+          .lineTo(shot.x - shot.vx * 0.028, shot.y - shot.vy * 0.028)
+          .stroke({ color, width: shot.type === "bullet" ? 2 : 5 });
+      }
+    }
+    const visibleIds = new Set<string>();
     for (const ship of state.ships) {
+      visibleIds.add(ship.id);
       let view = this.ships.get(ship.id);
       if (!view) {
         const root = new Container();
@@ -167,11 +187,12 @@ export class FlightView {
       view.root.rotation =
         ship.previousHeading +
         Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
-      view.exhaust.visible = ship.thrusting > 0;
+      view.root.alpha = ship.vitals.cloaked ? 0.34 : 1;
+      view.exhaust.visible = ship.thrusting > 0 && !ship.vitals.cloaked;
       view.exhaust.scale.x = 0.68 + (state.tick % 6) * 0.055;
     }
     for (const [id, view] of this.ships) {
-      if (state.ships.some((ship) => ship.id === id)) continue;
+      if (visibleIds.has(id)) continue;
       view.root.destroy({ children: true, context: true });
       this.ships.delete(id);
     }

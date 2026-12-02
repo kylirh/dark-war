@@ -3,6 +3,9 @@ export interface FlightControls {
   readonly turn: -1 | 0 | 1;
   readonly thrust: -1 | 0 | 1;
   readonly brake: boolean;
+  readonly primary?: boolean;
+  readonly secondary?: boolean;
+  readonly utility?: boolean;
 }
 
 export const FLIGHT_IDLE: FlightControls = { turn: 0, thrust: 0, brake: false };

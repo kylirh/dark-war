@@ -151,3 +151,25 @@ export const FLIGHT_DOCKS = {
 
 export type FlightDockId = keyof typeof FLIGHT_DOCKS;
 export type FlightDock = (typeof FLIGHT_DOCKS)[FlightDockId];
+
+/** PvE baseline: guns, missiles and utility compete for energy and heat. */
+export const FLIGHT_WEAPONS = {
+  retrowflex: {
+    bullet: 9,
+    cadence: 12,
+    missile: 31,
+    energy: 5,
+    bulletSpeed: 540,
+  },
+  vezrik: { bullet: 5, cadence: 9, missile: 24, energy: 5, bulletSpeed: 550 },
+  dromvok: {
+    bullet: 16,
+    cadence: 23,
+    missile: 42,
+    energy: 11,
+    bulletSpeed: 450,
+  },
+  tarkoz: { bullet: 6, cadence: 13, missile: 31, energy: 9, bulletSpeed: 530 },
+  avarren: { bullet: 9, cadence: 14, missile: 33, energy: 5, bulletSpeed: 630 },
+  vyssaro: { bullet: 9, cadence: 10, missile: 29, energy: 9, bulletSpeed: 590 },
+} as const;
