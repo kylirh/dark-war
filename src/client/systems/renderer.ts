@@ -1,3 +1,4 @@
+import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
 import { getWaterTarget } from "../../engine/systems/simulation/farming";
 import {
@@ -2514,6 +2515,13 @@ export class Renderer {
     // ticker used to do this on its own RAF; doing it here means exactly one
     // draw per game frame, of a fully updated scene.
     this.pixi.render(this.stage);
+  }
+
+  /** Render the flight view through the existing WebGL context. */
+  public renderFlight(session: FlightSession, alpha: number): void {
+    if (!this.ready) return;
+    session.render(this.pixi.screen.width, this.pixi.screen.height, alpha);
+    this.pixi.render(session.view.stage);
   }
 
   /**

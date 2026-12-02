@@ -3613,3 +3613,22 @@ body {
   bottom: 100%;
   margin: 0 0 4px;
 }
+
+.flight-hud {
+  position: absolute;
+  z-index: 10;
+  left: 1rem;
+  top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  color: #f6e8ca;
+  background: #202c48;
+  border: 1px solid #4f8094;
+  border-radius: 4px;
+  font-size: 0.875rem;
+}
+
+.flight-hud button {
+  justify-self: start;
+}

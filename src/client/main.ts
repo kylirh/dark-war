@@ -1,3 +1,8 @@
+import { FlightSession } from "./systems/flight-session";
+import {
+  createFlightPractice,
+  PRACTICE_BEACON,
+} from "../engine/flight/flight-world";
 import { InventoryDiscard } from "./systems/inventory-drag";
 import { canTalkTo } from "../engine/systems/simulation/social";
 import { ITEM_DEFS } from "../engine/content/item-defs";
@@ -341,6 +346,7 @@ class DarkWar {
   private physics: Physics;
   private mouseTracker: MouseTracker;
   private renderer: Renderer;
+  private flight: FlightSession | null = null;
   private worldMap: WorldMap;
   private ui: UI;
   private dialoguePanel: DialoguePanel;
@@ -610,7 +616,7 @@ class DarkWar {
     this.gameLoop = new GameLoop(
       {
         update: (dt) => this.update(dt),
-        render: () => this.render(),
+        render: (alpha) => this.render(alpha),
       },
       1000 / 60, // 60Hz physics
     );
@@ -1578,6 +1584,10 @@ class DarkWar {
    * Update game logic at fixed timestep (called by GameLoop)
    */
   private update(dt: number): void {
+    if (this.flight) {
+      this.flight.step();
+      return;
+    }
     const state = this.game.getState();
     const isDead = this.isLocalPlayerDead();
 
@@ -1762,8 +1772,12 @@ class DarkWar {
   /**
    * Render game at variable framerate with interpolation (called by GameLoop)
    */
-  private render(): void {
+  private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
+    if (this.flight) {
+      this.renderer.renderFlight(this.flight, alpha);
+      return;
+    }
     const state = this.game.getState();
     if (!this.isOnlineMode()) this.consumePendingAlerts(state);
     const isDead = this.isLocalPlayerDead();
@@ -1823,6 +1837,7 @@ class DarkWar {
 
   private isDialogueActive(): boolean {
     return (
+      this.flight !== null ||
       this.commandPrompt?.isOpen() === true ||
       this.game.getConversationView() !== undefined ||
       this.dialoguePanel?.isOpen() === true ||
@@ -2684,6 +2699,31 @@ class DarkWar {
       argument === "toggle" ? !current : argument === "on";
     return new DevelopmentCommands([
       {
+        name: "flight",
+        arguments: ["practice"],
+        defaultArgument: "practice",
+        description: "Fly the Retrowflex practice course offline.",
+        run: () => {
+          if (this.isOnlineMode() || this.isLocalPlayerDead())
+            return "Flight practice requires a living offline pilot.";
+          this.commandPrompt.close();
+          this.inputHandler.resetKeys();
+          const state = createFlightPractice();
+          this.flight = new FlightSession(
+            state,
+            state.ships[0].id,
+            PRACTICE_BEACON,
+            () => {
+              this.flight?.dispose();
+              this.flight = null;
+              this.inputHandler.resetKeys();
+            },
+            true,
+          );
+          return "Flight practice started. Escape returns to the ground sandbox.";
+        },
+      },
+      {
         name: "godmode",
         arguments: switches,
         defaultArgument: "toggle",
@@ -3251,6 +3291,8 @@ class DarkWar {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
     this.gameLoop.stop();
+    this.flight?.dispose();
+    this.flight = null;
     this.cancelAutoMove();
     this.gameMenu.dispose();
     this.dialoguePanel.dispose();

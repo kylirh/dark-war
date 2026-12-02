@@ -253,7 +253,8 @@ persistence, gameplay, and verification gates. The
 [implementation sequence](SPACEFLIGHT.md#implementation-sequence) owns the
 detailed exits.
 
-0. Playtest Retrowflex movement, braking, camera and parallax in a practice arena.
+0. Retrowflex practice arena implemented. `/flight practice` launches offline.
+   The Chromium smoke verified steering, acceleration, braking and return.
 1. Prove durable pilot ownership and one Retrowflex purchase. Measure a shared ground world at 8 and 16 clients.
 2. Prove offline flight and mid-flight saves, then prove LAN authority and reconnect.
 3. **Space combat.** Prove bullets, missiles, enemy steering and hull rescue

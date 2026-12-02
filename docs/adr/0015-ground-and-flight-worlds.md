@@ -1,6 +1,6 @@
 # 0015 - Ground and flight worlds
 
-**Status** Proposed for the spaceflight feature.
+**Status** Accepted for the spaceflight feature.
 
 ## Context
 
