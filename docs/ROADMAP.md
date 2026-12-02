@@ -255,7 +255,12 @@ detailed exits.
 
 0. Retrowflex practice arena implemented. `/flight practice` launches offline.
    The Chromium smoke verified steering, acceleration, braking and return.
-1. Prove durable pilot ownership and one Retrowflex purchase. Measure a shared ground world at 8 and 16 clients.
+1. Baddlar hangar, starter purse and resumable LAN pilot ownership implemented.
+   Five-second ground fixture on the development Mac delivered about 19.6 and
+   19.7 frames per client per second at 8 and 16 clients. Outbound traffic
+   measured about 412 and 622 kB/s per client respectively. This is an initial
+   traffic and event-loop baseline, with subsystem timing and representative
+   load covered by the later benchmark.
 2. Prove offline flight and mid-flight saves, then prove LAN authority and reconnect.
 3. **Space combat.** Prove bullets, missiles, enemy steering and hull rescue
    with Retrowflex and one raider.

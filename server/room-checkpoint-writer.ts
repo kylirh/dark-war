@@ -1,0 +1,79 @@
+/** Ordered, coalescing off-thread encoder for whole-room checkpoint revisions. */
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
+import { RoomCheckpoint } from "./room-checkpoint";
+import { PROTOCOL_VERSION } from "../src/net/protocol";
+
+const WRITE_CHECKPOINT = `
+const { parentPort } = require("node:worker_threads");
+const { mkdir, writeFile, rename, rm } = require("node:fs/promises");
+const { dirname } = require("node:path");
+parentPort.once("message", async ({ file, temp, version, data }) => {
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(temp, JSON.stringify({ version, ...data }), { mode: 0o600 });
+    await rename(temp, file);
+    parentPort.postMessage(null);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    parentPort.postMessage(String(error));
+  } finally {
+    parentPort.close();
+  }
+});
+`;
+
+export class RoomCheckpointWriter {
+  private pending?: RoomCheckpoint;
+  private draining?: Promise<void>;
+  private revision = 0;
+
+  constructor(private readonly file: string) {}
+
+  /** Queue immutable captured state, replacing an older unpublished capture. */
+  public write(data: RoomCheckpoint): Promise<void> {
+    this.pending = data;
+    this.draining ??= this.drain();
+    return this.draining;
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      while (this.pending) {
+        const data = this.pending;
+        this.pending = undefined;
+        const temp = `${this.file}.${process.pid}.${++this.revision}.tmp`;
+        const worker = new Worker(WRITE_CHECKPOINT, { eval: true });
+        await new Promise<void>((resolve, reject) => {
+          worker.once("message", (error: string | null) =>
+            error === null ? resolve() : reject(new Error(error)),
+          );
+          worker.once("error", reject);
+          worker.once("exit", () =>
+            reject(
+              new Error("Checkpoint worker exited before confirming the write"),
+            ),
+          );
+          worker.postMessage({
+            file: this.file,
+            temp,
+            version: PROTOCOL_VERSION,
+            data,
+          });
+        }).catch((error: unknown) =>
+          console.error("[dark-war-server] Could not save room", error),
+        );
+      }
+    } finally {
+      this.draining = undefined;
+    }
+  }
+}
+
+/** Resolve the same private checkpoint file used by the existing loader. */
+export function createRoomCheckpointWriter(
+  directory: string,
+  roomId: string,
+): RoomCheckpointWriter {
+  return new RoomCheckpointWriter(join(directory, `${roomId}.json`));
+}

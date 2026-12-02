@@ -1,12 +1,20 @@
+import type { WorldAddress } from "../src/engine/core/world-space";
 /** Versioned, atomic checkpoints for named multiplayer room worlds. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SerializedState } from "../src/engine/types";
+import { Player, SerializedState } from "../src/engine/types";
 import { PROTOCOL_VERSION } from "../src/net/protocol";
+
+export interface SavedRoomPilot {
+  verifier: string;
+  player: Player;
+  address: WorldAddress;
+}
 
 export interface RoomCheckpoint {
   seed: number;
   worlds: SerializedState[];
+  pilots?: SavedRoomPilot[];
 }
 
 export function loadRoomCheckpoint(

@@ -1,3 +1,5 @@
+import { HULLS, HULL_PRICE, HullId } from "../../engine/flight/flight-content";
+import { ItemType } from "../../engine/types";
 import { matchesBinding } from "./preferences";
 /** Accessible reader panel for server-authoritative environmental signs. */
 
@@ -16,6 +18,7 @@ import {
 export interface SignReaderHandlers {
   onClose(): void;
   onCraft(recipeId: string): void;
+  onBuyHull(hull: HullId): void;
 }
 
 export class SignReader {
@@ -24,6 +27,8 @@ export class SignReader {
   private readonly title: HTMLHeadingElement;
   private readonly text: HTMLDivElement;
   private readonly craftingList: HTMLElement;
+  private readonly shipyardList: HTMLElement;
+  private readonly hullButtons = new Map<HullId, HTMLButtonElement>();
   private readonly upgrades: HTMLDetailsElement;
   private readonly weaponCopies: HTMLDetailsElement;
   private readonly weaponUpgrades: HTMLDetailsElement;
@@ -121,6 +126,24 @@ export class SignReader {
       return { button, supplies };
     });
 
+    this.shipyardList = document.createElement("ul");
+    this.shipyardList.className = "crafting-recipes";
+    this.shipyardList.hidden = true;
+    for (const hull of Object.keys(HULLS) as HullId[]) {
+      const definition = HULLS[hull];
+      const row = document.createElement("li");
+      const description = document.createElement("span");
+      description.textContent = `${definition.name} · ${definition.role} · ${definition.ability}`;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sign-reader-close";
+      button.setAttribute("aria-label", `Buy ${definition.name}`);
+      button.addEventListener("click", () => this.handlers?.onBuyHull(hull));
+      row.append(description, button);
+      this.shipyardList.append(row);
+      this.hullButtons.set(hull, button);
+    }
+
     this.closeButton = document.createElement("button");
     this.closeButton.type = "button";
     this.closeButton.className = "sign-reader-close";
@@ -131,6 +154,7 @@ export class SignReader {
       this.title,
       this.text,
       this.craftingList,
+      this.shipyardList,
       this.upgrades,
       this.weaponCopies,
       this.weaponUpgrades,
@@ -164,13 +188,28 @@ export class SignReader {
 
     this.root.hidden = false;
     const crafting = view.activity === "crafting" && player !== undefined;
+    const shipyard = view.activity === "shipyard" && player !== undefined;
+    if (shipyard) {
+      for (const [hull, button] of this.hullButtons) {
+        const owned = player.pilot?.hulls.includes(hull) ?? false;
+        const label = owned ? "Owned" : `Buy · ${HULL_PRICE}`;
+        if (button.textContent !== label) button.textContent = label;
+        button.disabled =
+          owned || (player.itemCounts[ItemType.COIN] ?? 0) < HULL_PRICE;
+      }
+    }
     if (view.id !== this.renderedId) {
       this.renderedId = view.id;
-      this.root.dataset.mode = crafting ? "crafting" : "sign";
+      this.root.dataset.mode = shipyard
+        ? "shipyard"
+        : crafting
+          ? "crafting"
+          : "sign";
       this.title.textContent = view.title;
       this.text.textContent = view.text;
       this.art.dataset.artKey = view.artKey;
       this.craftingList.hidden = !crafting;
+      this.shipyardList.hidden = !shipyard;
       for (const section of [
         this.upgrades,
         this.weaponCopies,
@@ -231,7 +270,8 @@ export class SignReader {
 
     event.stopImmediatePropagation();
     if (
-      this.root.dataset.mode === "crafting" &&
+      (this.root.dataset.mode === "crafting" ||
+        this.root.dataset.mode === "shipyard") &&
       !matchesBinding(event, "gameMenu")
     ) {
       // Native activation and tab order belong to the recipe buttons.

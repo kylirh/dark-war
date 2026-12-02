@@ -59,7 +59,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("replicates authoritatively grown crops and restores them on a new room instance", () => {
+it("replicates authoritatively grown crops and restores them on a new room instance", async () => {
   vi.useFakeTimers();
   const directory = mkdtempSync(join(tmpdir(), "dark-war-farm-"));
   const reset = Game.prototype.resetToWorld;
@@ -105,18 +105,20 @@ it("replicates authoritatively grown crops and restores them on a new room insta
     room.removeClient(host.socket);
 
     vi.advanceTimersByTime(120_000);
+    await room.checkpoint();
     const restored = new RoomSession("garden", () => {}, directory);
     const grower = new RoomClient(restored);
     grower.send({ type: "start_game" });
     expect(grower.state!.plane.plots).toEqual(plots);
     expect(grower.state!.simulationSeed).toBe(host.state!.simulationSeed);
     restored.removeClient(grower.socket);
+    await restored.checkpoint();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-it("keeps a dead tri-corne gone after a room reopens without farming", () => {
+it("keeps a dead tri-corne gone after a room reopens without farming", async () => {
   vi.useFakeTimers();
   const directory = mkdtempSync(join(tmpdir(), "dark-war-herd-room-"));
   const reset = Game.prototype.resetToWorld;
@@ -142,6 +144,7 @@ it("keeps a dead tri-corne gone after a room reopens without farming", () => {
     state.entityManager.destroy(lost.id);
     room.removeClient(host.socket);
 
+    await room.checkpoint();
     const restored = new RoomSession("meadow", () => {}, directory);
     const player = new RoomClient(restored);
     player.send({ type: "start_game" });
@@ -153,6 +156,7 @@ it("keeps a dead tri-corne gone after a room reopens without farming", () => {
     expect(animals).toHaveLength(15);
     expect(animals.some(({ id }) => id === lost.id)).toBe(false);
     restored.removeClient(player.socket);
+    await restored.checkpoint();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

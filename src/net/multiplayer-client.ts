@@ -93,7 +93,10 @@ export class MultiplayerClient {
 
     url.searchParams.set("room", this.roomId);
     url.searchParams.set("name", this.playerName);
-    this.socket = new WebSocket(url.toString());
+    const credential = this.resumeCredential(url);
+    this.socket = credential
+      ? new WebSocket(url.toString(), [`pilot.${credential}`])
+      : new WebSocket(url.toString());
 
     this.socket.addEventListener("open", () => {
       this.reconnectAttempts = 0;
@@ -118,6 +121,23 @@ export class MultiplayerClient {
     this.socket.addEventListener("error", () => {
       this.onErrorCallback?.(`Connection error (${this.serverUrl}).`);
     });
+  }
+
+  private resumeCredential(url: URL): string | undefined {
+    try {
+      const room = this.roomId.trim().toLowerCase();
+      const key = `dark-war.pilot:${url.origin}${url.pathname}:${room}`;
+      const existing = localStorage.getItem(key);
+      if (existing && /^[a-f0-9]{64}$/.test(existing)) return existing;
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const credential = Array.from(bytes, (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      localStorage.setItem(key, credential);
+      return credential;
+    } catch {
+      return undefined;
+    }
   }
 
   public disconnect(): void {

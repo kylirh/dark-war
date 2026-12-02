@@ -1,3 +1,5 @@
+import type { HullId } from "./flight/flight-content";
+import type { PilotProgress } from "./flight/pilot-progress";
 // Type-only imports: concrete classes live in core/. Imported as types so
 // types.ts stays free of runtime dependencies.
 import type { EntityManager } from "./core/entity-manager";
@@ -286,7 +288,7 @@ export interface SignView {
   text: string;
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
-  activity?: "beacon-relay" | "crafting";
+  activity?: "beacon-relay" | "crafting" | "shipyard";
 }
 
 export interface BaseEntity {
@@ -403,6 +405,7 @@ export const STACKABLE_ITEMS_SET: ReadonlySet<ItemType> = new Set<ItemType>(
 );
 
 export interface Player extends BaseEntity {
+  pilot?: PilotProgress;
   kind: EntityKind.PLAYER;
   hpMax: number;
   hp: number;
@@ -671,6 +674,7 @@ export enum CommandType {
   /** Matter Manipulator: raise or lower one semantic terrain cell. */
   HARVEST = "HARVEST",
   CRAFT = "CRAFT",
+  BUY_HULL = "BUY_HULL",
   EQUIPMENT = "EQUIPMENT",
   DISCARD_ITEM = "DISCARD_ITEM",
   SHAPE_TERRAIN = "SHAPE_TERRAIN",
@@ -725,6 +729,7 @@ export type CommandData =
   | { type: "PLACE_BLOCK"; tileX: number; tileY: number; itemType: ItemType }
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
+  | { type: "BUY_HULL"; hull: HullId }
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
   | {
       type: "DISCARD_ITEM";

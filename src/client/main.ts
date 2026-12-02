@@ -425,6 +425,11 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
+    onBuyHull: (hull) => {
+      const action = { type: "BUY_HULL", hull } as const;
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.BUY_HULL, action);
+    },
     onCraft: (recipeId) => {
       const action = { type: "CRAFT", recipeId } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);

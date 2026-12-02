@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import {
+  createRoomCheckpointWriter,
+  RoomCheckpointWriter,
+} from "./room-checkpoint-writer";
 import {
   holeDestinationFor,
   resolveWorldLanding,
@@ -7,7 +12,7 @@ import { prepareFallLanding } from "../src/engine/core/vertical-layout";
 import { TRI_CORNE_GRAZING_TILES } from "../src/engine/content/tri-cornes";
 import { RNG } from "../src/engine/utils/rng";
 import { join } from "node:path";
-import { loadRoomCheckpoint, saveRoomCheckpoint } from "./room-checkpoint";
+import { loadRoomCheckpoint, SavedRoomPilot } from "./room-checkpoint";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { RawData, WebSocket, WebSocketServer } from "ws";
 import { Game } from "../src/engine/core/game";
@@ -93,6 +98,7 @@ interface RoomClient {
   socket: WebSocket;
   playerId: string;
   name: string;
+  verifier?: string;
   // Highest input seq we have processed from this client, echoed back in
   // state messages so the client can reconcile its prediction.
   lastProcessedSeq: number;
@@ -168,6 +174,9 @@ export class RoomSession {
   private tickHandle: NodeJS.Timeout | null = null;
   private phase: RoomPhase = "lobby";
   private readonly worldSeed: number;
+  private readonly pilotVerifiers = new Map<string, string>();
+  private readonly suspendedPilots = new Map<string, SavedRoomPilot>();
+  private readonly checkpointWriter?: RoomCheckpointWriter;
   private checkpointed = false;
   private nextCheckpointAt = 0;
   private hostPlayerId: string | null = null;
@@ -184,6 +193,12 @@ export class RoomSession {
       : undefined;
     this.worldSeed = saved?.seed ?? RNG.int(0x40000000);
     this.checkpointed = saved !== undefined;
+    if (saveDirectory)
+      this.checkpointWriter = createRoomCheckpointWriter(saveDirectory, id);
+    for (const pilot of saved?.pilots ?? []) {
+      this.pilotVerifiers.set(pilot.verifier, pilot.player.id);
+      this.suspendedPilots.set(pilot.player.id, pilot);
+    }
     for (const state of saved?.worlds ?? []) {
       const address = {
         spaceId: state.worldSpaceId,
@@ -203,10 +218,11 @@ export class RoomSession {
   }
 
   /** Flush rooms with farm plots or changes to the permanent surface population. */
-  public checkpoint(): void {
+  public async checkpoint(): Promise<void> {
     if (
-      !this.saveDirectory ||
+      !this.checkpointWriter ||
       (!this.checkpointed &&
+        this.pilotVerifiers.size === 0 &&
         ![...this.worlds.values()].some(({ game }) => {
           const state = game.getState();
           if (state.worldPlane.plots.size > 0) return true;
@@ -228,8 +244,14 @@ export class RoomSession {
     )
       return;
     try {
-      saveRoomCheckpoint(this.saveDirectory, this.id, {
+      const pilots = new Map(this.suspendedPilots);
+      for (const client of this.clients.values()) {
+        const pilot = this.capturePilot(client);
+        if (pilot) pilots.set(client.playerId, pilot);
+      }
+      const pending = this.checkpointWriter.write({
         seed: this.worldSeed,
+        pilots: [...pilots.values()],
         worlds: [...this.worlds.values()].map(({ game }) => {
           const state = game.serialize();
           // The serializer requires a player to hydrate. Use a temporary
@@ -238,9 +260,21 @@ export class RoomSession {
         }),
       });
       this.checkpointed = true;
+      await pending;
     } catch (error) {
       console.error(`[dark-war-server] Could not save room ${this.id}`, error);
     }
+  }
+
+  private capturePilot(client: RoomClient): SavedRoomPilot | undefined {
+    const world = this.worldOfPlayer(client.playerId);
+    const player = world?.game.getPlayerById(client.playerId);
+    if (!client.verifier || !world || !player) return undefined;
+    return {
+      verifier: client.verifier,
+      player: world.game.serializePilot(player),
+      address: world.address,
+    };
   }
 
   // ── Private: world management ────────────────────────────────────────────────
@@ -274,8 +308,19 @@ export class RoomSession {
   }
 
   private addPlayerToWorld(playerId: string, depth: number): void {
-    const world = this.getOrCreateDepthWorld(depth);
-    world.game.addNetworkPlayer(playerId);
+    const saved = this.suspendedPilots.get(playerId);
+    const world = saved
+      ? this.getOrCreateWorld(
+          saved.address,
+          depthForWorldAddress(saved.address) ?? 0,
+        )
+      : this.getOrCreateDepthWorld(depth);
+    if (saved) {
+      world.game.resumeNetworkPlayer(saved.player);
+      this.suspendedPilots.delete(playerId);
+    } else {
+      world.game.addNetworkPlayer(playerId);
+    }
     world.players.add(playerId);
     this.playerLocation.set(playerId, worldAddressKey(world.address));
     world.physics.rebuildAll(world.game.getState());
@@ -369,13 +414,24 @@ export class RoomSession {
     };
   }
 
-  public addClient(socket: WebSocket, name: string): void {
-    const playerId = crypto.randomUUID();
+  public addClient(socket: WebSocket, name: string, credential?: string): void {
+    const verifier =
+      credential && /^[a-f0-9]{64}$/.test(credential)
+        ? createHash("sha256").update(credential).digest("hex")
+        : undefined;
+    const savedId = verifier ? this.pilotVerifiers.get(verifier) : undefined;
+    if (savedId && this.clientByPlayerId(savedId)) {
+      socket.close(1008, "This pilot is already connected.");
+      return;
+    }
+    const playerId = savedId ?? crypto.randomUUID();
+    if (verifier) this.pilotVerifiers.set(verifier, playerId);
     const wasEmpty = this.clients.size === 0;
     const client: RoomClient = {
       socket,
       playerId,
       name,
+      verifier,
       lastProcessedSeq: 0,
       baseline: null,
       stateSeq: 0,
@@ -414,6 +470,8 @@ export class RoomSession {
     const client = this.clients.get(socket);
     if (!client) return;
 
+    const savedPilot = this.capturePilot(client);
+    if (savedPilot) this.suspendedPilots.set(client.playerId, savedPilot);
     this.clients.delete(socket);
 
     if (this.phase === "playing") {
@@ -443,8 +501,10 @@ export class RoomSession {
         clearInterval(this.tickHandle);
         this.tickHandle = null;
       }
-      this.checkpoint();
-      this.closeRoom(this.id);
+      void this.checkpoint().then(() => {
+        if (this.clients.size === 0) this.closeRoom(this.id);
+      });
+      if (this.phase === "playing") this.phase = "lobby";
       return;
     }
 
@@ -514,6 +574,7 @@ export class RoomSession {
       }
       if (
         (message.action.type === "CRAFT" ||
+          message.action.type === "BUY_HULL" ||
           message.action.type === "EQUIPMENT" ||
           message.action.type === "DISCARD_ITEM") &&
         (typeof message.seq !== "number" ||
@@ -768,11 +829,12 @@ export class RoomSession {
       return;
     }
 
-    if (action.type === "CRAFT") {
+    if (action.type === "CRAFT" || action.type === "BUY_HULL") {
       enqueueCommand(state, {
         tick,
         actorId: playerId,
-        type: CommandType.CRAFT,
+        type:
+          action.type === "CRAFT" ? CommandType.CRAFT : CommandType.BUY_HULL,
         data: action,
         priority: 0,
         source: "PLAYER",
@@ -873,6 +935,7 @@ export class RoomSession {
     // Tear every world down and start fresh from the entry world.
     this.worlds.clear();
     this.playerLocation.clear();
+    this.suspendedPilots.clear();
     this.getOrCreateDepthWorld(0).game.addStory("New game started.");
     for (const playerId of clientIds) this.addPlayerToWorld(playerId, 0);
 
@@ -1226,7 +1289,13 @@ export function startMultiplayerServer(
       rooms.set(roomId, room);
     }
 
-    room.addClient(socket, playerName);
+    const credentials = request.headers["sec-websocket-protocol"];
+    const credential = credentials
+      ?.split(",")
+      .map((value) => value.trim())
+      .find((value) => value.startsWith("pilot."))
+      ?.slice(6);
+    room.addClient(socket, playerName, credential);
 
     socket.on("message", (rawMessage) =>
       room?.handleMessage(socket, rawMessage),
@@ -1246,9 +1315,11 @@ export function startMultiplayerServer(
       );
       resolve({
         port: actualPort,
-        close(): Promise<void> {
+        async close(): Promise<void> {
+          await Promise.all(
+            [...rooms.values()].map((room) => room.checkpoint()),
+          );
           return new Promise((res) => {
-            for (const room of rooms.values()) room.checkpoint();
             for (const client of wss.clients) client.terminate();
             wss.close(() => httpServer.close(() => res()));
           });

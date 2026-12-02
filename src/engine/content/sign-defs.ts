@@ -11,6 +11,28 @@ export interface SignDefinition {
 }
 
 export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
+  "spaceport.wayfinding": {
+    title: "Baddlar Spaceport",
+    text: "Follow the west side of MegaCorp north to the crossing. The spaceport entrance is at the south end of the block across the street.",
+    artKey: "park-wayfinding",
+  },
+  "spaceport.entrance": {
+    title: "Baddlar Spaceport",
+    text: "Stand on the marked entrance tile and use Descend to enter the terminal.",
+    artKey: "park-wayfinding",
+  },
+  "spaceport.shipyard": {
+    title: "Baddlar Shipyard",
+    text: "Every hull costs 100 coins. Recover salvage at caches near the entrance stairs on the first five MegaCorp floors.",
+    artKey: "workshop-notice",
+    activity: "shipyard",
+  },
+  "spaceport.salvage-cache": {
+    title: "MegaCorp Salvage Cache",
+    text: "One purse is reserved for each pilot.",
+    artKey: "workshop-notice",
+  },
+
   "surface.park-welcome": {
     title: "Civic Park",
     text: "Welcome back, builder. The paths may be cracked, but they still lead somewhere good. Keep what can be repaired, plant what can grow, and leave a light on for the next traveler.",
