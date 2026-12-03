@@ -315,6 +315,31 @@ describe("tri-corne behavior", () => {
     expect(player.worldX - startX).toBe(TRI_CORNE_RAM_KNOCKBACK);
     expect(generateAICommands(state, state.sim.nowTick)).toHaveLength(0);
   });
+
+  it("is neither hurt nor angered by a player walking into it", () => {
+    const state = field().getState();
+    const { player } = state;
+    setPositionFromGrid(player, 20, 68);
+    // Bare hands: a blocked move converts to a bump attack on anything else.
+    player.inventorySlots[player.selectedBarSlot] = { type: null };
+    const grazing = animal(state, 20, 67);
+
+    resolveCommand(state, {
+      id: "walk-into-animal",
+      tick: state.sim.nowTick,
+      actorId: player.id,
+      type: CommandType.MOVE,
+      data: { type: "MOVE", dx: 0, dy: -1 },
+      priority: 0,
+      source: "PLAYER",
+    });
+    processEventQueue(state);
+
+    expect(grazing.hp).toBe(grazing.hpMax);
+    expect(grazing.peaceful).toBe(true);
+    expect(grazing.lastAttackerId).toBeUndefined();
+    expect(triCornes(state).every((member) => member.peaceful)).toBe(true);
+  });
 });
 
 describe("Tri-Corne Helm", () => {

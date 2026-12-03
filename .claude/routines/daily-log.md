@@ -1767,3 +1767,91 @@ anchor cells, and the whole suite stays green.
    `removePlayer` now deliberately retains `exploredByPlayer` and
    `playerSocialFacts` for return visits, so both grow for the server's lifetime.
    None is a measured regression; all three are worth a decision.
+
+## 2026-12-02
+
+**Merged:** nothing. Zero open pull requests at the start of the run — the
+inventory was genuinely empty (`gh api repos/kylirh/dark-war/pulls?state=open`
+returned `[]`), not filtered. `git ls-remote --heads origin` returns `main`
+alone, so Phase 1 had nothing to triage, de-duplicate, or delete. The repository
+has stayed in the clean state the 2026-11-21 human audit left it in.
+
+**Closed:** nothing.
+
+**Found in main:** no correctness defect. The 24-hour window was five direct
+owner pushes on 2026-12-01 (`316bbc8`..`7802087`, 75 files, ~5.2k insertions):
+item rarity with Common/Epic/Legendary tiers, wearable equipment slots
+(`armor`/`helmet`), the Park Workshop crafting bench, deliberate inventory
+discard, the permanent surface tri-corne herd, and a large client refactor of
+right-click interaction and the docked command panel. `PROTOCOL_VERSION` 18 → 25.
+
+I read the whole engine diff and found nothing wrong. Confirmed as _not_ defects,
+each checked rather than assumed:
+
+1. **The `CRAFT` recipe-id validator accepts every real recipe.**
+   `/^[a-z][a-z-]{0,39}$/` looked likely to reject generated ids, but every
+   `UPGRADEABLE_WEAPONS` enum value is hyphenated (`laser-pistol`,
+   `macro-metal-sword`), not underscored, and the longest id
+   (`macrometal-jacket-legendary`, `macro-metal-sword-legendary`) is 27 chars.
+   Covered — mutating the regex to `true` fails a test.
+2. **`launchShot` did not change ordinary bullets.** It now passes
+   `fuseSeconds`/`maxRicochets`/`ownerGraceSeconds` explicitly where
+   `launchBullet` left them defaulted, but the non-laser values (2, `?? 1`, 0.08)
+   are exactly `BulletEntity`'s defaults, and every Common `ricochets` is 1.
+3. **Armor math is unchanged at `armor === 0`.** The guard moved from
+   `armor > 0 && !fromExplosion` to an unconditional
+   `Math.max(Math.min(1, raw), raw - armor)`; with `armor === 0` that is `raw`
+   for both `raw >= 1` and `raw < 1`.
+4. **`rallyHerd`'s push-while-iterating loop terminates.** Each
+   `becomeHostile` strictly raises a member's `hostileUntilTick` toward the
+   herd maximum, so updates are bounded by |herd|² (16 animals).
+5. **Tri-corne state survives a save.** `stripRuntimeEntityState` structurally
+   clones the whole entity, so `triCorne` rides along, and `hydrateEntities`'
+   `!entity.triCorne` drop condition therefore never fires on a real save. If
+   player serialization ever becomes a field-by-field projection, the whole herd
+   would silently vanish on load — check this then.
+6. **`drop.amount = amount` in `inventory-discard.ts` is not redundant.**
+   `ItemEntity`'s constructor only assigns `amount` for AMMO, POWERCELL, COIN
+   and ROCK; every other tossed stack needs the explicit line.
+
+**What the Phase 2 pull request does:** four tests, no production change. Found
+with mutation testing: deleting the guard, running the suite, keeping the
+mutants that survived. Six survived; the four load-bearing ones are now covered
+(`transferEquipment`'s slot/type gate and its dead-or-falling gate,
+`playerArmor`'s helmet term, and the peaceful-tri-corne bump exemption).
+
+**For next time:**
+
+1. **Mutation testing is again the only thing that found anything.** Reading the
+   diff produced six plausible defects that all evaporated under checking (above).
+   Deleting guards found the real gaps. Harness:
+   patch one guard out, `npx vitest run` (21 s for the whole suite), restore.
+2. **Two mutants are still alive, deliberately left.** `discardInventoryItem`'s
+   `amount <= 0` branch (an AMMO slot can outlive `ammoReserve`, so this
+   suppresses a zero-count ground drop) and the `&& item.manualPickup` half of
+   the KEYCARD full-inventory guard. Both are real uncovered decisions, both are
+   narrower than what landed in this pull request. Fair game for a later run.
+3. **`resolveMoveCommand` exempts `friendly` monsters and peaceful tri-cornes
+   from bump-melee, but not `peaceful` monsters generally.** Walking into a
+   peaceful builder or Everett still damages them. That predates this window, and
+   generalizing the check to `blocker.peaceful` is a product call about whether
+   bumping a friendly NPC should hurt it — not a defect to patch. Needs a human.
+4. **`Game.deserializePlayers` now carries ~45 lines of old-save migration**
+   (`triCorneHatEquipped`, `p.armor === 3` → worn jacket, the `"tri-corne-horse"`
+   monster type, and `normalizeRarity`'s `"mythic"`/`"rare"` mapping, none of
+   which exist anywhere else in the tree). `AGENTS.md` says compatibility with
+   old saves "is explicitly not required. Prefer clean replacement of obsolete
+   formats and code paths over compatibility shims." It was written deliberately
+   yesterday, so deleting it is the author's call, not this routine's. Note that
+   `normalizeRarity` is also the sanitizer for untrusted network/save rarity
+   values — do not delete that one with the rest.
+5. **Branch deletion was not attempted and did not need to be.** `main` is the
+   only branch on origin; `delete_branch_on_merge` plus the human audit have kept
+   it that way. The 113-branch backlog recorded on 2026-11-05 is gone. Stop
+   expecting that step to find work.
+6. **The GitHub MCP server does not connect in this environment**
+   (`ERR_PROXY_TUNNEL`, 403 from the agent proxy). `gh api` REST works and is
+   what the routine's `mcp__github__*` steps map onto. Do not report GitHub as
+   unavailable on the MCP failure alone.
+7. **`npm ci` first, still.** `node_modules` is absent at session start — same as
+   every prior run.
