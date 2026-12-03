@@ -10,6 +10,7 @@ import {
   WeaponType,
 } from "../../types";
 import { setPositionFromGrid } from "../../utils/helpers";
+import { getSlotDisplayCount } from "../../utils/inventory";
 import { resolveCommand } from "./commands";
 import { processEventQueue } from "./events";
 import { stepSimulationTick } from "./tick";
@@ -96,6 +97,40 @@ describe("inventory discard", () => {
     expect(player.inventorySlots[0].type).toBeNull();
     expect(player.weapon).toBe(WeaponType.MELEE);
     expect(state.entityManager.items).toHaveLength(0);
+  });
+
+  it("tosses nothing to the ground when the ammo slot has been reloaded dry", () => {
+    const state = playableState();
+    const { player } = state;
+    player.inventorySlots[0] = { type: ItemType.PISTOL, rarity: "common" };
+    player.selectedBarSlot = 0;
+    player.weapon = WeaponType.PISTOL;
+    player.inventorySlots[1] = { type: ItemType.AMMO };
+    player.ammo = 0;
+    player.ammoReserve = 6;
+
+    // Reloading drains the reserve without clearing the slot, so a zero-count
+    // AMMO slot is a reachable state, not a contrived one.
+    run(state, CommandType.RELOAD, { type: "RELOAD" });
+    expect(player.ammo).toBe(6);
+    expect(player.ammoReserve).toBe(0);
+    expect(player.inventorySlots[1].type).toBe(ItemType.AMMO);
+    expect(getSlotDisplayCount(player, 1)).toBe(0);
+
+    run(state, CommandType.DISCARD_ITEM, {
+      type: "DISCARD_ITEM",
+      inventoryIndex: 1,
+      itemType: ItemType.AMMO,
+      rarity: "common",
+      destination: "ground",
+    });
+
+    // A ground drop of this empty stack would carry amount 0, which the pickup
+    // path reads back through positiveAmount(0, 24) as a free box of 24 — so
+    // the slot must vanish without leaving an entity behind.
+    expect(player.inventorySlots[1].type).toBeNull();
+    expect(state.entityManager.items).toHaveLength(0);
+    expect(player.ammoReserve).toBe(0);
   });
 
   it("keeps installed devices and preserves dropped gear rarity", () => {
