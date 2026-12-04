@@ -142,6 +142,49 @@ describe("picking up new items lands them in the inventory", () => {
     expect(player.laserCharge).toBe(Math.floor(player.laserChargeMax * 0.5));
   });
 
+  it("credits a found keycard with a full inventory but leaves a tossed one on the ground", () => {
+    const game = new Game({ mode: "offline" });
+    game.reset(1);
+    const state = game.getState();
+    const { player } = state;
+    // Every slot taken, none of them a keycard, so addToInventory must fail.
+    player.inventorySlots = player.inventorySlots.map(() => ({
+      type: ItemType.BONE,
+    }));
+    player.keys = 0;
+
+    // A keycard found in the world is progression, not loot: it still counts
+    // even with nowhere to show it. Magnetic pickup has no inventory check, so
+    // the `item.manualPickup` half of the KEYCARD guard in events.ts is what
+    // keeps `player.keys` from being skipped here.
+    const { itemId } = pickUp(game, ItemType.KEYCARD);
+    expect(player.keys).toBe(1);
+    expect(state.entities.some((e) => e.id === itemId)).toBe(false);
+
+    // One the player deliberately tossed stays recoverable instead. Magnetic
+    // pickup skips manualPickup items, and the explicit PICKUP command is held
+    // off by two redundant guards — resolvePickupCommand's canAddToInventory
+    // check and the same KEYCARD clause above — so this pins the behavior
+    // rather than either guard.
+    const tossed = new ItemEntity(player.gridX, player.gridY, ItemType.KEYCARD);
+    tossed.worldX = player.worldX;
+    tossed.worldY = player.worldY;
+    tossed.manualPickup = true;
+    state.entityManager.spawn(tossed);
+    enqueueCommand(state, {
+      tick: state.sim.nowTick,
+      actorId: player.id,
+      type: CommandType.PICKUP,
+      data: { type: "PICKUP", itemId: tossed.id },
+      priority: 0,
+      source: "PLAYER",
+    });
+    stepSimulationTick(state);
+
+    expect(state.entityManager.getById(tossed.id)).toBe(tossed);
+    expect(player.keys).toBe(1);
+  });
+
   it("keeps ordinary item pickups silent while preserving core-device messages", () => {
     const game = new Game({ mode: "offline" });
     game.reset(1);

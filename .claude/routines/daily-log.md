@@ -1855,3 +1855,65 @@ mutants that survived. Six survived; the four load-bearing ones are now covered
    unavailable on the MCP failure alone.
 7. **`npm ci` first, still.** `node_modules` is absent at session start — same as
    every prior run.
+
+## 2026-12-03
+
+**Merged:** `#487` — `test: cover the equipment slot gates, helmet armor and
+peaceful tri-corne bumps`. The Phase 2 pull request the 2026-12-02 run left
+open, reviewed from a fresh checkout as Phase 1 requires. All four mutants it
+claims were reproduced independently before merging: each one survives main's
+121-file/1149-test suite and, with the pull request applied, fails exactly one
+new test. Head SHA was unchanged from the opening inventory (`fdc99bc3`), CI
+`build-and-test` green, no corrective commits needed.
+
+**Closed:** nothing. The opening inventory was one pull request — no Jules pull
+requests, no duplicates to group, no drafts or review holds, no human pull
+requests. `git ls-remote --heads origin` returned `main` alone after the merge:
+`delete_branch_on_merge` removed `claude/daily-2026-12-02` immediately, so there
+was no branch cleanup to do.
+
+**Found in main:** no correctness defect. The 24-hour window was a single
+commit — the test-only `#487` merge. There is no production code in it, so the
+Phase 2 pull request takes up the two live mutants the 2026-12-02 entry
+deliberately handed forward. Both were confirmed still alive on merged main
+(1153 tests pass with each guard deleted) and both are reachable:
+
+1. **`discardInventoryItem`'s `amount <= 0` branch** prevents an item
+   duplication. Reload drains `ammoReserve` but never clears the AMMO slot
+   (`commands.ts:1697`), so `getSlotDisplayCount` returns 0 for a live slot.
+   Without the guard, tossing it spawns `ItemEntity(..., AMMO, 0)`, and the
+   pickup path reads that back as `positiveAmount(0, 24)` — a free box of 24,
+   repeatable.
+2. **The KEYCARD `item.manualPickup` clause** (`events.ts:870`) is what lets a
+   keycard found with a full inventory still credit `player.keys`. Magnetic
+   pickup (`tick.ts:402`) pushes `PICKUP_ITEM` with no inventory check at all.
+
+**For next time:**
+
+1. **The KEYCARD guard and `resolvePickupCommand`'s `canAddToInventory` gate are
+   redundant, and the redundancy is not removable.** Measured, all four
+   mutations: dropping `&& item.manualPickup` alone fails the new test (a found
+   keycard stops crediting); dropping the whole `events.ts:870` guard passes;
+   dropping the `commands.ts:1757` gate passes; dropping **both** fails. Either
+   one alone keeps a tossed keycard on the ground. Do not "simplify" one of them
+   on the grounds that the suite stays green — check the pair.
+2. **The POWERCELL analogue is the asymmetric one.** `resolvePickupCommand`'s
+   `bypassCheck` covers `ItemType.POWERCELL` and nothing else, so for powercells
+   the command path delivers `PICKUP_ITEM` even when `canAddToInventory` is
+   false, and the `&& item.manualPickup` clause at `events.ts:912` is the only
+   thing standing between a tossed powercell and a full inventory. Not covered
+   by this pull request; fair game for a later run.
+3. **Whether a tossed keycard should be recoverable with a full inventory is a
+   product call, not a defect.** Today it silently refuses — no alert, no
+   pickup. Powercells bypass. Left alone deliberately. Needs a human.
+4. **`mcp__github__*` is still unavailable in this environment**
+   (`ERR_PROXY_TUNNEL`, 403 from the agent proxy), confirming the 2026-12-02
+   note. `gh api` REST covers every step the routine names, including the squash
+   merge (`PUT /repos/{owner}/{repo}/pulls/{n}/merge` with `merge_method=squash`
+   and the reviewed `sha` pinned).
+5. **Branch deletion again found nothing, as the routine predicts.** Do not go
+   looking for the old backlog; it has been gone for three runs.
+6. **`#487`'s four tests are not duplicates of existing coverage.**
+   `pickup.test.ts` already asserted the jacket's contribution to `playerArmor`
+   (3 for a common jacket) and `transferEquipment`'s success path; nothing
+   covered the helmet term or either rejection. Checked before merging.
