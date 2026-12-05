@@ -100,6 +100,51 @@ describe("picking up new items lands them in the inventory", () => {
     expect(state.pendingAlerts).toEqual([]);
   });
 
+  it("leaves a tossed stack that credits unconditionally on the ground when the inventory is full", () => {
+    const game = new Game({ mode: "offline" });
+    game.reset(1);
+    const state = game.getState();
+    const { player } = state;
+    // Reachable: toss the stack, let something else take the freed slot, then
+    // try to pick the pile back up.
+    player.inventorySlots = player.inventorySlots.map(() => ({
+      type: ItemType.BONE,
+    }));
+    player.grenades = 0;
+    player.ammoReserve = 0;
+
+    // AMMO and GRENADE credit their flat counter and ignore the
+    // addToInventory() result, unlike MEDKIT and POWERCELL which gate
+    // themselves. Magnetic pickup skips manualPickup items, so
+    // resolvePickupCommand's canAddToInventory check is the only thing keeping
+    // an explicit pickup from banking the count and destroying the pile with
+    // no slot to show or select it from.
+    const tossed = [ItemType.GRENADE, ItemType.AMMO].map((type) => {
+      const item = new ItemEntity(player.gridX, player.gridY, type, 3);
+      item.worldX = player.worldX;
+      item.worldY = player.worldY;
+      item.manualPickup = true;
+      state.entityManager.spawn(item);
+      return item;
+    });
+
+    enqueueCommand(state, {
+      tick: state.sim.nowTick,
+      actorId: player.id,
+      type: CommandType.PICKUP,
+      data: { type: "PICKUP" } as never,
+      priority: 0,
+      source: "PLAYER",
+    });
+    stepSimulationTick(state);
+
+    for (const item of tossed) {
+      expect(state.entityManager.getById(item.id)).toBe(item);
+    }
+    expect(player.grenades).toBe(0);
+    expect(player.ammoReserve).toBe(0);
+  });
+
   it("bypasses a full inventory when picking up a powercell", () => {
     const game = new Game({ mode: "offline" });
     game.reset(1);

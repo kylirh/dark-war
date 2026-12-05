@@ -1917,3 +1917,74 @@ deliberately handed forward. Both were confirmed still alive on merged main
    `pickup.test.ts` already asserted the jacket's contribution to `playerArmor`
    (3 for a common jacket) and `transferEquipment`'s success path; nothing
    covered the helmet term or either rejection. Checked before merging.
+
+## 2026-12-05
+
+**Merged:** nothing. The opening inventory was empty —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100` returned `[]` on
+page 1 and page 2, so there were no Jules pull requests, no prior-run Claude
+pull requests, no drafts or review holds, and no human pull requests to leave
+alone. Nothing to de-duplicate or triage.
+
+**Closed:** nothing.
+
+**Found in main:** no correctness defect. The 24-hour window was a single
+commit, `a7a352b` (`#488`, merged 2026-12-04T07:17:45Z) — the test-only Phase 2
+pull request the 2026-12-03 run left open, landed by the 2026-12-04 run. 140
+insertions across two test files and this log; no production code at all.
+
+Both of its tests were re-verified load-bearing from this checkout rather than
+taken on the merge record:
+
+- deleting `amount <= 0` from `inventory-discard.ts:57` fails
+  `tosses nothing to the ground when the ammo slot has been reloaded dry`;
+- deleting `&& item.manualPickup` from `events.ts:870` fails
+  `credits a found keycard with a full inventory but leaves a tossed one on the
+ground`.
+
+`git ls-remote --heads origin` returned `main` alone, so there was no branch
+cleanup. Main was green before any work: `format:check` clean, `type-check`
+clean, `build:ts` clean, 1155 tests in 122 files passing, `git diff --check`
+clean.
+
+**What the Phase 2 pull request does:** one test, no production change. It pins
+`resolvePickupCommand`'s `canAddToInventory` gate (`commands.ts:1757`), which
+the 2026-12-03 entry recorded as a live mutant and deliberately left.
+
+**For next time:**
+
+1. **The 2026-12-03 entry's item 2 was wrong — the POWERCELL
+   `&& item.manualPickup` clause is covered.** Measured, not read: deleting it
+   from `events.ts:912` fails the existing
+   `bypasses a full inventory when picking up a powercell`, and flattening the
+   `(item.manualPickup ? positiveAmount(item.amount, 1) : 1)` ternary to `1`
+   fails `tosses a whole stack without automatic pickup and allows targeted
+recovery`. Stop handing this one forward; the whole POWERCELL case is
+   pinned on both sides.
+2. **The `canAddToInventory` gate only has teeth for `manualPickup` items.** My
+   first attempt at the new test spawned an ordinary grenade pile on the player
+   and it was consumed with a full inventory — `processMagneticPickup`
+   (`tick.ts:373`) pushes `PICKUP_ITEM` with no inventory check whatsoever, and
+   skips only `manualPickup` items. So any test that means to exercise the
+   explicit-pickup gate must set `manualPickup = true`, or the magnet decides
+   the outcome first. That is why the gate survived mutation for three runs.
+3. **`bypassCheck` for POWERCELL (`commands.ts:1755`) is redundant, and I left
+   it alone.** Mutating it to `false` passes the whole suite (1156 tests), and
+   the reason is structural, not missing coverage: for a tossed cell the
+   `events.ts:912` guard produces the same "stays on the ground" outcome, and
+   for a found cell the magnet collects it within one tick anyway
+   (`MAGNET_COLLECT_RADIUS` 20 vs `PICKUP_RADIUS` 24, drifting 7px/tick). Only
+   a sub-tick latency depends on it. Deleting it is a production change to code
+   the window never touched, so it is out of Phase 2 scope — but it is a clean
+   Janitor case if someone wants it.
+4. **Counts launder through monsters, and it is a design call, not a defect.** A
+   tossed stack carries its count in `ItemEntity.amount`, but the monster
+   pickup path stores a scalar (`tick.ts:292` drops the keycard count entirely;
+   `tick.ts:319` keeps the powercell number but `events.ts:914` then credits a
+   non-`manualPickup` cell as exactly 1). Kill the monster and a tossed stack of
+   3 keycards or 3 cells comes back as 1. It is consistent for world-spawned
+   items, where `amount` is flavour rather than a count, so fixing it means
+   deciding what `amount` means on those two types. Needs a human.
+5. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — third run in a row. `gh api` REST covers every step.
+6. **`npm ci` first, still.** `node_modules` was absent at session start.
