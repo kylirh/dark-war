@@ -1,3 +1,11 @@
+import type { FlightDockId, HullId } from "../engine/flight/flight-content";
+import type { FlightShip } from "../engine/flight/flight-world";
+import type {
+  FlightInputSample,
+  FlightMode,
+  FlightObjects,
+} from "./flight-input";
+import { decodeFlightFrame, FlightFrame } from "./flight-snapshot";
 import { SerializedState } from "../engine/types";
 import { NetworkAction, PROTOCOL_VERSION } from "./protocol";
 import { StateDelta, applyStateDelta } from "./state-delta";
@@ -25,6 +33,22 @@ function isLobbyPlayer(value: unknown): value is LobbyPlayer {
   );
 }
 
+function validFlightRocks(rocks: unknown): boolean {
+  return (
+    Array.isArray(rocks) &&
+    rocks.length <= 1024 &&
+    rocks.every(
+      (rock) =>
+        rock &&
+        Number.isFinite(rock.x) &&
+        Number.isFinite(rock.y) &&
+        Number.isFinite(rock.radius) &&
+        rock.radius > 0 &&
+        rock.radius < 1000,
+    )
+  );
+}
+
 type ServerMessage =
   | {
       type: "welcome";
@@ -41,6 +65,8 @@ type ServerMessage =
     }
   | { type: "state_full"; state: SerializedState; seq: number; ackSeq?: number }
   | { type: "state_delta"; delta: StateDelta; ackSeq?: number }
+  | FlightMode
+  | FlightObjects
   | { type: "error"; message: string };
 
 export class MultiplayerClient {
@@ -62,6 +88,75 @@ export class MultiplayerClient {
   // incoming deltas are applied onto. Null until the first keyframe arrives.
   private stateBaseline: SerializedState | null = null;
   private baselineSeq = 0;
+
+  private flightMode?: FlightMode;
+  private flightBaseSeq = 0;
+  private flightKeyframeRequested = false;
+  private onFlightObjectsCallback?: (message: FlightObjects) => void;
+  private flightActors = new Map<string, FlightShip>();
+  private onFlightCallback?: (
+    mode: FlightMode,
+    frame: FlightFrame,
+    visible: FlightShip[],
+  ) => void;
+
+  /** Receive a reconstructed flight view from the ordered binary stream. */
+  public onFlight(
+    callback: (
+      mode: FlightMode,
+      frame: FlightFrame,
+      visible: FlightShip[],
+    ) => void,
+  ): void {
+    this.onFlightCallback = callback;
+  }
+
+  public onFlightObjects(callback: (message: FlightObjects) => void): void {
+    this.onFlightObjectsCallback = callback;
+  }
+
+  public boardHull(hull: HullId): void {
+    this.send({ type: "flight_board", hull });
+  }
+
+  public sendFlightInputs(
+    epoch: number,
+    samples: readonly FlightInputSample[],
+  ): void {
+    this.send({ type: "flight_input", epoch, samples });
+  }
+
+  public landFlight(epoch: number, dock: FlightDockId): void {
+    this.send({ type: "flight_land", epoch, dock });
+  }
+
+  private resetFlight(mode?: FlightMode): void {
+    this.flightMode = mode;
+    this.flightBaseSeq = 0;
+    this.flightActors.clear();
+    this.flightKeyframeRequested = false;
+  }
+
+  private handleFlightFrame(buffer: ArrayBuffer): void {
+    const mode = this.flightMode;
+    const frame = decodeFlightFrame(buffer);
+    if (!mode || frame?.epoch !== mode.epoch) return;
+    if (frame.baseSeq !== this.flightBaseSeq && frame.baseSeq !== 0) {
+      if (!this.flightKeyframeRequested) {
+        this.flightKeyframeRequested = true;
+        this.requestKeyframe();
+      }
+      return;
+    }
+    if (frame.baseSeq === 0) {
+      this.flightActors.clear();
+      this.flightKeyframeRequested = false;
+    }
+    for (const id of frame.removed) this.flightActors.delete(id);
+    for (const actor of frame.upserts) this.flightActors.set(actor.id, actor);
+    this.flightBaseSeq = frame.seq;
+    this.onFlightCallback?.(mode, frame, [...this.flightActors.values()]);
+  }
 
   private onStateCallback?: (state: SerializedState) => void;
   private onConnectedCallback?: (
@@ -93,8 +188,12 @@ export class MultiplayerClient {
 
     url.searchParams.set("room", this.roomId);
     url.searchParams.set("name", this.playerName);
-    this.socket = new WebSocket(url.toString());
+    const credential = this.resumeCredential(url);
+    this.socket = credential
+      ? new WebSocket(url.toString(), [`pilot.${credential}`])
+      : new WebSocket(url.toString());
 
+    this.socket.binaryType = "arraybuffer";
     this.socket.addEventListener("open", () => {
       this.reconnectAttempts = 0;
       if (this.reconnectTimer !== null) {
@@ -107,17 +206,41 @@ export class MultiplayerClient {
       this.handleMessage(event.data);
     });
 
-    this.socket.addEventListener("close", () => {
+    this.socket.addEventListener("close", (event) => {
       this.socket = null;
       this.localPlayerId = null;
       this.isHost = false;
       this.onDisconnectedCallback?.();
+      if (event.code === 1008) {
+        this.shouldReconnect = false;
+        this.onErrorCallback?.(
+          event.reason || "This pilot connection was rejected.",
+        );
+      }
       this.scheduleReconnect();
     });
 
     this.socket.addEventListener("error", () => {
       this.onErrorCallback?.(`Connection error (${this.serverUrl}).`);
     });
+  }
+
+  private resumeCredential(url: URL): string | undefined {
+    if (typeof window === "undefined") return undefined;
+    try {
+      const room = this.roomId.trim().toLowerCase();
+      const key = `dark-war.pilot:${url.origin}${url.pathname}:${room}`;
+      const existing = localStorage.getItem(key);
+      if (existing && /^[a-f0-9]{64}$/.test(existing)) return existing;
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const credential = Array.from(bytes, (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      localStorage.setItem(key, credential);
+      return credential;
+    } catch {
+      return undefined;
+    }
   }
 
   public disconnect(): void {
@@ -250,6 +373,10 @@ export class MultiplayerClient {
   }
 
   private handleMessage(rawData: unknown): void {
+    if (rawData instanceof ArrayBuffer) {
+      this.handleFlightFrame(rawData);
+      return;
+    }
     const text =
       typeof rawData === "string"
         ? rawData
@@ -289,6 +416,7 @@ export class MultiplayerClient {
       this.lastAckedSeq = 0;
       this.stateBaseline = null;
       this.baselineSeq = 0;
+      this.resetFlight();
       this.onConnectedCallback?.(
         message.playerId,
         message.roomId,
@@ -314,8 +442,64 @@ export class MultiplayerClient {
       return;
     }
 
+    if (message.type === "flight_mode") {
+      if (
+        typeof message.actorId !== "string" ||
+        !Number.isSafeInteger(message.epoch) ||
+        !Number.isSafeInteger(message.tick) ||
+        !Number.isFinite(message.width) ||
+        !Number.isFinite(message.height) ||
+        message.width <= 30 ||
+        message.height <= 30 ||
+        !validFlightRocks(message.rocks)
+      )
+        return;
+      this.resetFlight(message);
+      return;
+    }
+    if (message.type === "flight_objects") {
+      if (
+        message.epoch !== this.flightMode?.epoch ||
+        !Number.isSafeInteger(message.tick) ||
+        (message.rocks !== undefined &&
+          (!validFlightRocks(message.rocks) ||
+            !Array.isArray(message.rockRemovals) ||
+            message.rockRemovals.length > 1024 ||
+            message.rockRemovals.some((id) => !Number.isSafeInteger(id)))) ||
+        (message.salvage !== undefined &&
+          (!Array.isArray(message.salvage) ||
+            message.salvage.length > 128 ||
+            message.salvage.some(
+              (item) =>
+                !item ||
+                ![item.id, item.x, item.y, item.expires].every(Number.isFinite),
+            ))) ||
+        (message.status !== undefined &&
+          (message.status === null ||
+            !Number.isFinite(message.status.cargo) ||
+            typeof message.status.scanning !== "boolean" ||
+            typeof message.status.towing !== "boolean")) ||
+        !Array.isArray(message.upserts) ||
+        message.upserts.length > 1024 ||
+        !Array.isArray(message.removed) ||
+        message.removed.length > 1024 ||
+        message.removed.some((id) => !Number.isSafeInteger(id)) ||
+        message.upserts.some(
+          (shot) =>
+            !shot ||
+            !["bullet", "missile", "mine", "plasma"].includes(shot.type) ||
+            !Number.isSafeInteger(shot.id) ||
+            !Number.isSafeInteger(shot.expires) ||
+            ![shot.x, shot.y, shot.vx, shot.vy].every(Number.isFinite),
+        )
+      )
+        return;
+      this.onFlightObjectsCallback?.(message);
+      return;
+    }
     if (message.type === "state_full") {
       if (message.state == null || typeof message.state !== "object") return;
+      this.resetFlight();
       this.applyAck(message.ackSeq);
       this.stateBaseline = message.state;
       this.baselineSeq = message.seq;
@@ -324,6 +508,7 @@ export class MultiplayerClient {
     }
 
     if (message.type === "state_delta") {
+      if (this.flightMode) return;
       if (message.delta == null || typeof message.delta !== "object") return;
       this.applyAck(message.ackSeq);
       // A delta is only valid on top of the baseline it was computed against.

@@ -1,3 +1,13 @@
+import {
+  createFlightDestination,
+  flightDockFor,
+} from "./flight-destination-worlds";
+import {
+  BADDLAR_TERMINAL,
+  createSpaceportTerminal,
+  SPACEPORT_ENTRANCE,
+} from "./spaceport-world";
+import { startPilot } from "../flight/pilot-progress";
 import { stairBoundaryFor, prepareFallLanding } from "./vertical-layout";
 import { applyFallLandingDamage } from "../systems/simulation/falling";
 import { holeDestinationFor, resolveWorldLanding } from "./world-transition";
@@ -314,6 +324,7 @@ export class Game {
 
     const player = new PlayerEntity(dungeon.start[0], dungeon.start[1]);
     if (depth === 0) player.equipGardeningKit();
+    if (depth === 0 && this.multiplayerMode === "offline") startPilot(player);
     const localPlayerId = player.id;
     this.localPlayerId = localPlayerId;
     const explored = new Set<number>();
@@ -347,7 +358,11 @@ export class Game {
         dungeonLevel ? dungeonLevel.stairsUp : null,
         outside?.workshopDoor ?? null,
       ),
-      signs: outside?.signs ?? [],
+      signs:
+        outside?.signs ??
+        (depth <= 5
+          ? this.facilityCacheSigns(dungeon.worldPlane, dungeon.start, depth)
+          : []),
       activeSignViews: new Map(),
       consumedSpawnMarkers: outside?.consumedSpawnMarkers ?? new Set(),
       visible: new Set(),
@@ -611,6 +626,18 @@ export class Game {
     return true;
   }
 
+  /** Snapshot a live pilot without retaining a collider or mutable state references. */
+  public serializePilot(player: Player): Player {
+    return this.stripRuntimeEntityState(player) as Player;
+  }
+
+  /** Attach the ground actor saved by the room checkpoint. */
+  public resumeNetworkPlayer(saved: Player): void {
+    const position = this.getGridPositionFromSerialized(saved);
+    const [player] = this.hydratePlayers([saved], this.state.depth);
+    this.attachExistingPlayer(player, position);
+  }
+
   public addNetworkPlayer(playerId: string): Player {
     const existingPlayer = this.getPlayerById(playerId);
     if (existingPlayer) {
@@ -632,7 +659,10 @@ export class Game {
     const [spawnX, spawnY] = this.findSpawnTile(reference);
 
     const player = new PlayerEntity(spawnX, spawnY);
-    if (this.state.depth === 0) player.equipGardeningKit();
+    if (this.state.depth === 0) {
+      player.equipGardeningKit();
+      startPilot(player);
+    }
     player.id = playerId;
     player.nextActTick = this.state.sim.nowTick;
 
@@ -1000,6 +1030,31 @@ export class Game {
     };
   }
 
+  private facilityCacheSigns(
+    plane: WorldPlane,
+    start: [number, number],
+    depth: number,
+  ): SignPlacement[] {
+    if (depth < 1 || depth > 5) return [];
+    const cache = [
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [1, 0],
+    ]
+      .map(([dx, dy]) => ({ x: start[0] + dx, y: start[1] + dy }))
+      .find(({ x, y }) => plane.passable(x, y));
+    return cache
+      ? [
+          {
+            ...cache,
+            id: `megacorp:cache:${depth}`,
+            definitionId: "spaceport.salvage-cache",
+          },
+        ]
+      : [];
+  }
+
   private buildNewLevel(depth: number): LevelSnapshot {
     const level = this.createDungeonLevel(depth);
     const address = worldAddressForDepth(depth);
@@ -1028,7 +1083,7 @@ export class Game {
         level.stairsDown,
         level.stairsUp,
       ),
-      signs: [],
+      signs: this.facilityCacheSigns(level.worldPlane, level.start, depth),
       consumedSpawnMarkers: new Set(),
     };
   }
@@ -1040,59 +1095,40 @@ export class Game {
   }): LevelSnapshot {
     const progressionDepth = depthForWorldAddress(address);
     if (progressionDepth !== null) return this.buildNewLevel(progressionDepth);
-    if (
-      address.spaceId === CAVE_ENTRY_ADDRESS.spaceId &&
-      address.planeId === CAVE_ENTRY_ADDRESS.planeId
-    ) {
-      const cave = createParkGrotto();
+    const key = worldAddressKey(address);
+    const isWorkshop = key === worldAddressKey(WORKSHOP_INTERIOR_ADDRESS);
+    const dock = flightDockFor(address.spaceId, address.planeId);
+    const plane =
+      key === worldAddressKey(CAVE_ENTRY_ADDRESS)
+        ? createParkGrotto()
+        : isWorkshop
+          ? createWorkshopInterior()
+          : dock === "baddlar"
+            ? createSpaceportTerminal()
+            : dock
+              ? createFlightDestination(dock)
+              : undefined;
+    if (plane) {
       return {
-        depth: cave.depth,
-        worldSpaceId: cave.address.spaceId,
-        worldPlaneId: cave.address.planeId,
+        depth: plane.depth,
+        worldSpaceId: plane.address.spaceId,
+        worldPlaneId: plane.address.planeId,
         levelKind: "dungeon",
-        mapWidth: cave.width,
-        mapHeight: cave.height,
-        floorVariant: cave.floorVariant,
-        wallSet: cave.wallSet,
+        mapWidth: plane.width,
+        mapHeight: plane.height,
+        floorVariant: plane.floorVariant,
+        wallSet: plane.wallSet,
         explored: new Set(),
         exploredByPlayer: new Map(
           this.state.players.map((player) => [player.id, new Set<number>()]),
         ),
-        entities: [],
-        stairsDown: cave.stairsDown,
-        stairsUp: cave.stairsUp,
+        entities: isWorkshop ? [createArcadeKeeper()] : [],
+        stairsDown: plane.stairsDown,
+        stairsUp: plane.stairsUp,
         enhancedVision: false,
-        worldPlane: cave.worldPlane,
-        portals: cave.portals,
-        signs: cave.signs,
-        consumedSpawnMarkers: new Set(),
-      };
-    }
-    if (
-      address.spaceId === WORKSHOP_INTERIOR_ADDRESS.spaceId &&
-      address.planeId === WORKSHOP_INTERIOR_ADDRESS.planeId
-    ) {
-      const workshop = createWorkshopInterior();
-      return {
-        depth: workshop.depth,
-        worldSpaceId: workshop.address.spaceId,
-        worldPlaneId: workshop.address.planeId,
-        levelKind: "dungeon",
-        mapWidth: workshop.width,
-        mapHeight: workshop.height,
-        floorVariant: workshop.floorVariant,
-        wallSet: workshop.wallSet,
-        explored: new Set(),
-        exploredByPlayer: new Map(
-          this.state.players.map((player) => [player.id, new Set<number>()]),
-        ),
-        entities: [createArcadeKeeper()],
-        stairsDown: workshop.stairsDown,
-        stairsUp: workshop.stairsUp,
-        enhancedVision: false,
-        worldPlane: workshop.worldPlane,
-        portals: workshop.portals,
-        signs: workshop.signs,
+        worldPlane: plane.worldPlane,
+        portals: plane.portals,
+        signs: plane.signs,
         consumedSpawnMarkers: new Set(),
       };
     }
@@ -1127,6 +1163,16 @@ export class Game {
       stairsUp,
     );
     if (depth === 0) {
+      portals.push({
+        id: "outside/surface:spaceport",
+        kind: "door",
+        source: {
+          ...address,
+          x: SPACEPORT_ENTRANCE[0],
+          y: SPACEPORT_ENTRANCE[1],
+        },
+        destination: { ...BADDLAR_TERMINAL, entry: "start" },
+      });
       portals.push({
         id: "outside/surface:park-grotto",
         kind: "cave-mouth",
@@ -1426,6 +1472,19 @@ export class Game {
         ? "You step back out into the abandoned city."
         : `You ascend to level ${this.state.depth}.`,
     );
+  }
+
+  /** Land the offline actor at a validated ground destination. */
+  public visitGroundWorld(destination: WorldPortalDestination): boolean {
+    this.saveCurrentLevelSnapshot();
+    const snapshot =
+      this.levels.get(worldAddressKey(destination)) ??
+      this.buildWorld(destination);
+    const landing = this.resolveLevelLanding(snapshot, destination);
+    if (!landing) return false;
+    this.applyLevelSnapshot(snapshot, landing);
+    this.updateFOV();
+    return true;
   }
 
   /** Resolve a snapshot landing before mutating the current world's occupants. */

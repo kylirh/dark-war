@@ -1348,6 +1348,12 @@ export class GameMenu {
     for (const definition of KEY_BINDING_DEFINITIONS) {
       if (
         definition.action !== action &&
+        (definition.action.startsWith("flight") ===
+          action.startsWith("flight") ||
+          definition.action === "interact" ||
+          definition.action === "gameMenu" ||
+          action === "interact" ||
+          action === "gameMenu") &&
         keyBindings[definition.action] === code
       ) {
         keyBindings[definition.action] = this.preferences.keyBindings[action];

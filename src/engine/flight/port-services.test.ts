@@ -1,0 +1,134 @@
+/** Ground economy, bounded walking routes, and save tests for the new ports. */
+import { FixtureType } from "../core/world-semantics";
+import { describe, expect, it } from "vitest";
+import { createFlightDestination } from "../core/flight-destination-worlds";
+import { Game } from "../core/game";
+import { ItemType, Player } from "../types";
+import { setPositionFromGrid } from "../utils/helpers";
+import { FLIGHT_DOCKS } from "./flight-content";
+import { portOptions, runPortService, tickPortDemand } from "./port-services";
+import { buyHull, giveCoins } from "./pilot-progress";
+
+function beside(player: Player, sign: { x: number; y: number }): void {
+  setPositionFromGrid(player, sign.x, sign.y + 1);
+}
+
+describe("flight port services", () => {
+  it("lands, pays the free courier once, and saves the restored greenhouse", () => {
+    const game = new Game({ worldSeed: 83 });
+    game.resetToWorld(FLIGHT_DOCKS.baddlar.address);
+    const terminal = game.getState();
+    beside(terminal.player, { x: 15, y: 11 });
+    expect(buyHull(terminal, terminal.player, "retrowflex")).toContain("ready");
+    beside(terminal.player, { x: 18, y: 11 });
+    const accept = portOptions(terminal.player, "baddlar:market-baddlar").find(
+      ({ action }) => action.service === "accept",
+    )!;
+    expect(runPortService(terminal, terminal.player, accept.action)).toContain(
+      "Freight loaded",
+    );
+
+    expect(
+      game.visitGroundWorld({
+        ...FLIGHT_DOCKS.jenivice.address,
+        entry: "start",
+      }),
+    ).toBe(true);
+    const surface = game.getState();
+    beside(surface.player, { x: 34, y: 22 });
+    const deliver = portOptions(
+      surface.player,
+      "jenivice:market-jenivice",
+    ).find(({ action }) => action.service === "deliver")!;
+    expect(runPortService(surface, surface.player, deliver.action)).toContain(
+      "Delivery complete",
+    );
+    expect(runPortService(surface, surface.player, deliver.action)).toContain(
+      "unavailable",
+    );
+    beside(surface.player, { x: 32, y: 10 });
+    const repair = portOptions(surface.player, "jenivice:greenhouse")[0];
+    expect(runPortService(surface, surface.player, repair.action)).toContain(
+      "irrigated",
+    );
+    const restored = new Game();
+    restored.deserialize(game.serialize());
+    expect(restored.getState().player.pilot).toMatchObject({
+      courier: "delivered",
+      greenhouseRepaired: true,
+      cargo: { filters: 0 },
+    });
+    expect(restored.getState().player.itemCounts[ItemType.COIN]).toBe(20);
+    expect(restored.getState().worldSpaceId).toBe("jenivice");
+    const plane = restored.getState().worldPlane;
+    expect(plane.layers.fixture[28 + 9 * plane.width]).toBe(
+      FixtureType.FLOWERS,
+    );
+  });
+
+  it("isolates premium demand, rejects stale prices, and refills on occupied port ticks", () => {
+    const game = new Game({ mode: "online", worldSeed: 83 });
+    game.resetToWorld(FLIGHT_DOCKS.jenivice.address);
+    const state = game.getState();
+    const a = game.addNetworkPlayer("a");
+    const b = game.addNetworkPlayer("b");
+    for (const player of [a, b]) {
+      player.pilot = {
+        hulls: ["retrowflex"],
+        salvageClaims: [],
+        cargo: { filters: 6 },
+      };
+      giveCoins(player, 10);
+      beside(player, { x: 34, y: 22 });
+    }
+    const quote = (player: Player): number =>
+      portOptions(player, "jenivice:market-jenivice").find(
+        ({ action }) => action.service === "sell",
+      )!.action.total!;
+    const order = {
+      type: "PORT_SERVICE",
+      signId: "jenivice:market-jenivice",
+      service: "sell",
+      commodity: "filters",
+      total: 8,
+    } as const;
+    for (let count = 0; count < 4; count++)
+      expect(runPortService(state, a, order)).toContain("Sold");
+    expect(quote(a)).toBe(5);
+    expect(quote(b)).toBe(8);
+    expect(runPortService(state, a, order)).toContain("total changed");
+    for (let tick = 0; tick < 1200; tick++) tickPortDemand(state);
+    expect(quote(a)).toBe(8);
+    expect(a.pilot?.cargo?.filters).toBe(2);
+    expect(b.pilot?.cargo?.filters).toBe(6);
+  });
+
+  it.each(["jenivice", "xennon", "switchyard", "lantern"] as const)(
+    "provides a walking route to each %s console",
+    (dock) => {
+      const { worldPlane, start, width, height, signs } =
+        createFlightDestination(dock);
+      const visited = new Set<string>();
+      const pending = [start];
+      while (pending.length) {
+        const [x, y] = pending.pop()!;
+        if (visited.has(`${x},${y}`) || !worldPlane.passable(x, y)) continue;
+        visited.add(`${x},${y}`);
+        if (x > 0) pending.push([x - 1, y]);
+        if (x < width - 1) pending.push([x + 1, y]);
+        if (y > 0) pending.push([x, y - 1]);
+        if (y < height - 1) pending.push([x, y + 1]);
+      }
+      for (const { x, y } of signs)
+        expect(
+          [
+            [x - 1, y],
+            [x + 1, y],
+            [x, y - 1],
+            [x, y + 1],
+          ].some(([cx, cy]) => visited.has(`${cx},${cy}`)),
+        ).toBe(true);
+      expect([...visited].some((key) => key.startsWith("0,"))).toBe(false);
+    },
+  );
+});

@@ -1,3 +1,4 @@
+import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
 import { getWaterTarget } from "../../engine/systems/simulation/farming";
 import {
@@ -1434,6 +1435,17 @@ export class Renderer {
           const sprite = this.createSpriteFromFrame(frame, screenX, screenY);
           if (sprite) {
             applyFovAlpha(sprite);
+            if (state.worldSpaceId === "jenivice") {
+              if (productionGround === GroundType.STONE) sprite.tint = 0xb9d8ff;
+              else if (productionGround === GroundType.DIRT)
+                sprite.tint = 0xffcc94;
+              else if (productionGround === GroundType.GRASS)
+                sprite.tint = 0xbee8b2;
+            } else if (
+              state.worldSpaceId === "xennon" &&
+              productionGround !== GroundType.SIDEWALK
+            )
+              sprite.tint = 0xc3b6e0;
             this.mapContainer.addChild(sprite);
           }
         };
@@ -2514,6 +2526,37 @@ export class Renderer {
     // ticker used to do this on its own RAF; doing it here means exactly one
     // draw per game frame, of a fully updated scene.
     this.pixi.render(this.stage);
+  }
+
+  /** Render a centered preview of the flight scene for a save slot. */
+  public async captureFlightSnapshot(
+    session: FlightSession,
+  ): Promise<string | null> {
+    if (!this.ready) return null;
+    const width = this.pixi.screen.width;
+    const height = this.pixi.screen.height;
+    const size = Math.min(width, height, 320);
+    try {
+      const canvas = this.pixi.extract.canvas({
+        target: session.view.stage,
+        frame: new Rectangle(
+          (width - size) / 2,
+          (height - size) / 2,
+          size,
+          size,
+        ),
+      });
+      return this.canvasToPreviewDataUrl(canvas as HTMLCanvasElement);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Render the flight view through the existing WebGL context. */
+  public renderFlight(session: FlightSession, alpha: number): void {
+    if (!this.ready) return;
+    session.render(this.pixi.screen.width, this.pixi.screen.height, alpha);
+    this.pixi.render(session.view.stage);
   }
 
   /**

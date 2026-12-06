@@ -1,3 +1,4 @@
+import { SPACEPORT_ENTRANCE } from "./spaceport-world";
 import { SURFACE_STAIRS_DOWN } from "./vertical-layout";
 import {
   DungeonData,
@@ -95,6 +96,7 @@ export function createOutsideLevel(): OutsideLevelData {
   addBuilding(map, 30, 4, 27, 14);
   addBuilding(map, 81, 5, 16, 19);
   addBuilding(map, 3, 22, 14, 8);
+  setTileFor(map, ...SPACEPORT_ENTRANCE, WIDTH, TileType.STAIRS_DOWN);
   addBuilding(map, 31, 22, 28, 7);
   addBuilding(map, 82, 33, 16, 16);
   addBuilding(map, 113, 32, 11, 16);
@@ -160,6 +162,25 @@ export function createOutsideLevel(): OutsideLevelData {
       x: 13,
       y: 58,
     },
+    {
+      id: "outside:spaceport-near-spawn",
+      definitionId: "spaceport.wayfinding",
+      x: 9,
+      y: 58,
+    },
+    {
+      id: "outside:spaceport-north",
+      definitionId: "spaceport.wayfinding",
+      x: 4,
+      y: 44,
+    },
+    {
+      id: "outside:spaceport-door",
+      definitionId: "spaceport.entrance",
+      x: 10,
+      y: 30,
+    },
+
     ...workshopStamp.markers
       .filter((marker) => marker.kind === "sign")
       .map((marker) =>

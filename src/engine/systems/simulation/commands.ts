@@ -1,3 +1,5 @@
+import { runPortService } from "../../flight/port-services";
+import { buyHull, claimFacilityCache } from "../../flight/pilot-progress";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
 import { discardInventoryItem } from "./inventory-discard";
 import { triCorneOffset, triCorneRamTarget } from "./tri-corne";
@@ -325,6 +327,29 @@ export function resolveCommand(state: GameState, cmd: Command): void {
         !(actor.fallDistance ?? 0)
       ) {
         discardInventoryItem(state, actor, cmd.data);
+      }
+      commandExecuted = false;
+      break;
+    }
+    case CommandType.PORT_SERVICE: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      if (actor?.kind === EntityKind.PLAYER && cmd.data.type === "PORT_SERVICE")
+        alertMsg(
+          state,
+          runPortService(state, actor as Player, cmd.data),
+          actor.id,
+        );
+      commandExecuted = false;
+      break;
+    }
+    case CommandType.BUY_HULL: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      if (actor?.kind === EntityKind.PLAYER && cmd.data.type === "BUY_HULL") {
+        alertMsg(
+          state,
+          buyHull(state, actor as Player, cmd.data.hull),
+          actor.id,
+        );
       }
       commandExecuted = false;
       break;
@@ -1842,6 +1867,13 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
   }
 
   if (sign) {
+    if (
+      sign.definitionId === "spaceport.salvage-cache" &&
+      actor.kind === EntityKind.PLAYER
+    ) {
+      alertMsg(state, claimFacilityCache(state, actor as Player), actor.id);
+      return;
+    }
     pushEvent(state, {
       type: EventType.SIGN_READ,
       data: { type: "SIGN_READ", playerId: actor.id, signId: sign.id },

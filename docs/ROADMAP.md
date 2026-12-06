@@ -244,6 +244,29 @@ Ongoing game-content work will add more biomes, settlements, NPC activities,
 companions, upgrades, and non-combat animation polish without changing this
 foundation.
 
+## Spaceflight expansion
+
+**Status: IMPLEMENTED IN FEATURE WORKTREE**
+
+The [spaceflight design](SPACEFLIGHT.md) defines the world model, LAN pilot
+persistence, gameplay, and verification gates. The
+[implementation sequence](SPACEFLIGHT.md#implementation-sequence) owns the
+detailed exits.
+
+0. Added the offline Retrowflex practice arena.
+1. Added the Baddlar hangar, starter purse, MegaCorp caches and resumable pilots.
+2. Added offline flight saves, LAN authority, binary frames and mode transfers.
+3. Added guns, missiles, hull utilities, raider warnings, skirmishes and rescue.
+4. Connected the Jenivice surface, pilot-specific freight market, courier job and greenhouse repair.
+5. Opened Xennon and both stations. Completed the six-hull roster, mining,
+   salvage, outfitting, traffic, additional contracts and opt-in PvP practice.
+
+The [implementation and validation log](reviews/2026-12-02-spaceflight-implementation.md)
+records slice reviews, build checks, browser and Electron smoke results, the
+32-flight-pilot mixed-room workload, and the scripted hull screening. Human
+balance playtesting and public hosting follow the
+[scaling plan](SPACEFLIGHT-SCALING.md).
+
 ## Deferred work
 
 **Status: DEFERRED**
@@ -285,6 +308,7 @@ files without coordination. Before starting:
 | Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
 | Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
+| Spaceflight | Local worktree | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | `feature/spaceflight`. Automated checks and LAN smoke passed.     |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21

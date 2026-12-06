@@ -1,3 +1,24 @@
+import { validFlightSave } from "../engine/flight/flight-save";
+import {
+  loadFlightHull,
+  maxCargo,
+  parkFlightHull,
+} from "../engine/flight/flight-equipment";
+import { cargoUnits } from "../engine/flight/port-services";
+import {
+  FlightDockId,
+  FLIGHT_DOCKS,
+  HullId,
+} from "../engine/flight/flight-content";
+import { atFlightPort } from "../engine/flight/pilot-progress";
+import { FlightSession } from "./systems/flight-session";
+import {
+  createFlightPractice,
+  createFlightSystem,
+  FlightState,
+  launchFlightShip,
+  PRACTICE_BEACON,
+} from "../engine/flight/flight-world";
 import { InventoryDiscard } from "./systems/inventory-drag";
 import { canTalkTo } from "../engine/systems/simulation/social";
 import { ITEM_DEFS } from "../engine/content/item-defs";
@@ -341,6 +362,8 @@ class DarkWar {
   private physics: Physics;
   private mouseTracker: MouseTracker;
   private renderer: Renderer;
+  private flight: FlightSession | null = null;
+  private offlineFlightWorld?: FlightState;
   private worldMap: WorldMap;
   private ui: UI;
   private dialoguePanel: DialoguePanel;
@@ -419,6 +442,21 @@ class DarkWar {
   private dialogueWasOpen = false;
   private signReaderWasOpen = false;
   private readonly signReaderHandlers: SignReaderHandlers = {
+    onPortService: (action) => {
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.PORT_SERVICE, action);
+    },
+    onBoardHull: (hull) => {
+      if (this.isOnlineMode()) {
+        this.signReaderHandlers.onClose();
+        this.multiplayerClient?.boardHull(hull);
+      } else this.boardOfflineHull(hull);
+    },
+    onBuyHull: (hull) => {
+      const action = { type: "BUY_HULL", hull } as const;
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.BUY_HULL, action);
+    },
     onCraft: (recipeId) => {
       const action = { type: "CRAFT", recipeId } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);
@@ -610,7 +648,7 @@ class DarkWar {
     this.gameLoop = new GameLoop(
       {
         update: (dt) => this.update(dt),
-        render: () => this.render(),
+        render: (alpha) => this.render(alpha),
       },
       1000 / 60, // 60Hz physics
     );
@@ -809,6 +847,7 @@ class DarkWar {
   }
 
   private handlePreferencesChange(preferences: UserPreferences): void {
+    this.flight?.updatePreferences(preferences);
     this.preferences = {
       ...preferences,
       keyBindings: { ...preferences.keyBindings },
@@ -882,10 +921,50 @@ class DarkWar {
     });
 
     client.onState((serializedState) => {
+      if (this.flight) {
+        this.disposeFlight();
+        this.hasOnlineSnapshot = false;
+        this.predictionTilesRef = null;
+        this.entityDisplay.clear();
+        this.entityInterp.clear();
+      }
       this.applyOnlineState(serializedState);
+    });
+    client.onFlight((mode, frame, visible) => {
+      if (this.flight?.epoch !== mode.epoch) {
+        this.disposeFlight();
+        this.signReader.update(undefined, this.signReaderHandlers);
+        if (!visible.some((ship) => ship.id === mode.actorId)) return;
+        const world: FlightState = {
+          tick: frame.tick,
+          width: mode.width,
+          height: mode.height,
+          rocks: mode.rocks,
+          ships: visible,
+        };
+        this.flight = new FlightSession(
+          world,
+          mode.actorId,
+          FLIGHT_DOCKS.baddlar,
+          (dock) => {
+            if (dock) client.landFlight(mode.epoch, dock);
+          },
+          false,
+          () => this.gameMenu.openPauseMenu(),
+          (samples) => client.sendFlightInputs(mode.epoch, samples),
+          mode.epoch,
+        );
+      }
+      if (frame.baseSeq === 0) this.flight?.updateRocks(mode.rocks);
+      this.flight?.reconcile(frame.tick, frame.ack, visible);
+    });
+
+    client.onFlightObjects((message) => {
+      this.flight?.updateObjects(message);
     });
 
     client.onDisconnected(() => {
+      this.disposeFlight();
       this.onlineConnected = false;
       this.hasOnlineSnapshot = false;
       this.ui.showAlert("Disconnected from multiplayer server.");
@@ -943,6 +1022,7 @@ class DarkWar {
 
     if (
       hadPrediction &&
+      this.hasOnlineSnapshot &&
       predictedX !== undefined &&
       predictedY !== undefined &&
       player.hp > 0
@@ -1578,6 +1658,25 @@ class DarkWar {
    * Update game logic at fixed timestep (called by GameLoop)
    */
   private update(dt: number): void {
+    if (this.flight) {
+      this.flight.step();
+      if (
+        !this.isOnlineMode() &&
+        (this.flight.destroyed || this.flight.towReady) &&
+        !this.flight.practice
+      ) {
+        const pilot = this.game.getState().player.pilot;
+        this.landOfflineFlight(
+          this.flight.actorId,
+          pilot?.lastDock &&
+            Object.prototype.hasOwnProperty.call(FLIGHT_DOCKS, pilot.lastDock)
+            ? pilot.lastDock
+            : "baddlar",
+          this.flight.destroyed,
+        );
+      }
+      return;
+    }
     const state = this.game.getState();
     const isDead = this.isLocalPlayerDead();
 
@@ -1762,8 +1861,12 @@ class DarkWar {
   /**
    * Render game at variable framerate with interpolation (called by GameLoop)
    */
-  private render(): void {
+  private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
+    if (this.flight) {
+      this.renderer.renderFlight(this.flight, alpha);
+      return;
+    }
     const state = this.game.getState();
     if (!this.isOnlineMode()) this.consumePendingAlerts(state);
     const isDead = this.isLocalPlayerDead();
@@ -1823,6 +1926,7 @@ class DarkWar {
 
   private isDialogueActive(): boolean {
     return (
+      this.flight !== null ||
       this.commandPrompt?.isOpen() === true ||
       this.game.getConversationView() !== undefined ||
       this.dialoguePanel?.isOpen() === true ||
@@ -2667,6 +2771,88 @@ class DarkWar {
   }
 
   /** Open commands after stopping all continuous world actions. */
+  private disposeFlight(): void {
+    this.flight?.dispose();
+    this.flight = null;
+    this.inputHandler?.resetKeys();
+  }
+
+  private boardOfflineHull(hull: HullId): void {
+    const state = this.game.getState();
+    if (this.isOnlineMode()) {
+      this.ui.showAlert("Launch is available offline.");
+      return;
+    }
+    const from = atFlightPort(state, state.player);
+    const pilot = state.player.pilot;
+    if (
+      this.flight ||
+      !from ||
+      !pilot?.hulls.includes(hull) ||
+      cargoUnits(state.player) > maxCargo(hull, pilot.outfits?.[hull])
+    )
+      return;
+    this.offlineFlightWorld ??= createFlightSystem(state.simulationSeed);
+    const ship = launchFlightShip(
+      this.offlineFlightWorld,
+      state.player.id,
+      hull,
+      from,
+    );
+    if (!ship) {
+      this.ui.showAlert("The outbound lane is obstructed.");
+      return;
+    }
+    loadFlightHull(ship, state.player, from);
+    this.signReaderHandlers.onClose();
+    this.signReader.update(undefined, this.signReaderHandlers);
+    this.cancelAutoMove();
+    this.openOfflineFlight(this.offlineFlightWorld, ship.id);
+  }
+
+  private openOfflineFlight(world: FlightState, actorId: string): void {
+    this.flight = new FlightSession(
+      world,
+      actorId,
+      FLIGHT_DOCKS.baddlar,
+      (dock) => {
+        if (dock) this.landOfflineFlight(actorId, dock);
+      },
+      false,
+      () => this.gameMenu.openPauseMenu(),
+    );
+    this.inputHandler.resetKeys();
+  }
+
+  private landOfflineFlight(
+    actorId: string,
+    id: FlightDockId,
+    rescue = false,
+  ): void {
+    const dock = FLIGHT_DOCKS[id];
+    const world = this.offlineFlightWorld;
+    const ship = world?.ships.find((actor) => actor.id === actorId);
+    if (!this.game.visitGroundWorld({ ...dock.address, entry: "start" })) {
+      if (id !== "baddlar") this.landOfflineFlight(actorId, "baddlar", rescue);
+      else if (ship && !rescue) ship.towAt = undefined;
+      return;
+    }
+    const player = this.game.getState().player;
+    if (ship && world) parkFlightHull(world, ship, player, id, rescue);
+    if (this.offlineFlightWorld)
+      this.offlineFlightWorld.ships = this.offlineFlightWorld.ships.filter(
+        (ship) => ship.id !== actorId,
+      );
+    this.disposeFlight();
+    this.reinitializePhysicsForCurrentState();
+    this.renderer.centerOnPlayer(player, false);
+    this.ui.showAlert(
+      rescue
+        ? `A rescue tug returned you to ${dock.name}. Your hull license is safe.`
+        : `Landed at ${dock.name}.`,
+    );
+  }
+
   private openCommandPrompt(): void {
     if (this.characterModal.isOpen()) return;
     this.cancelAutoMove();
@@ -2683,6 +2869,31 @@ class DarkWar {
     const enabled = (argument: string, current: boolean): boolean =>
       argument === "toggle" ? !current : argument === "on";
     return new DevelopmentCommands([
+      {
+        name: "flight",
+        arguments: ["practice"],
+        defaultArgument: "practice",
+        description: "Fly the Retrowflex practice course offline.",
+        run: () => {
+          if (this.isOnlineMode() || this.isLocalPlayerDead())
+            return "Flight practice requires a living offline pilot.";
+          this.commandPrompt.close();
+          this.inputHandler.resetKeys();
+          const state = createFlightPractice();
+          this.flight = new FlightSession(
+            state,
+            state.ships[0].id,
+            PRACTICE_BEACON,
+            () => {
+              this.flight?.dispose();
+              this.flight = null;
+              this.inputHandler.resetKeys();
+            },
+            true,
+          );
+          return "Flight practice started. Escape returns to the ground sandbox.";
+        },
+      },
       {
         name: "godmode",
         arguments: switches,
@@ -3095,6 +3306,8 @@ class DarkWar {
 
   private startNewSinglePlayerGame(): void {
     this.worldCalloutManager.clear();
+    this.disposeFlight();
+    this.offlineFlightWorld = undefined;
     this.game.reset(0);
     this.showOpeningAlert();
 
@@ -3151,11 +3364,21 @@ class DarkWar {
   private async saveGameToSlot(slot: number): Promise<boolean> {
     try {
       this.render();
-      const serializedState = { ...this.game.serialize(), callouts: [] };
-      const screenshotDataUrl = await this.renderer.capturePlayerSnapshot(
-        this.game.getState(),
-        4,
-      );
+      const state = this.game.serialize();
+      const active = this.flight && !this.flight.practice ? this.flight : null;
+      const serializedState = {
+        ...state,
+        callouts: [],
+        ...(this.offlineFlightWorld && {
+          offlineFlight: {
+            world: structuredClone(this.offlineFlightWorld),
+            actorId: active?.actorId,
+          },
+        }),
+      };
+      const screenshotDataUrl = active
+        ? await this.renderer.captureFlightSnapshot(active)
+        : await this.renderer.capturePlayerSnapshot(this.game.getState(), 4);
       const record = createSaveSlotRecord(
         slot,
         serializedState,
@@ -3187,8 +3410,30 @@ class DarkWar {
     try {
       const record = await readSaveSlot(slot);
       if (!record) return false;
+      const loaded = new Game({ mode: "offline" });
+      loaded.deserialize(record.state);
+      const flight = record.state.offlineFlight;
+      if (
+        flight &&
+        (!validFlightSave(flight.world) ||
+          (flight.actorId !== undefined &&
+            (loaded.getState().player.id !== flight.actorId ||
+              !flight.world.ships.some(
+                (ship) => ship.id === flight.actorId && !ship.npc,
+              ))))
+      )
+        throw new Error("Invalid flight save");
       this.worldCalloutManager.clear();
-      this.game.deserialize(record.state);
+      this.disposeFlight();
+      this.game = loaded;
+      this.offlineFlightWorld = record.state.offlineFlight?.world;
+      const actorId = record.state.offlineFlight?.actorId;
+      if (
+        actorId &&
+        this.offlineFlightWorld?.ships.some((ship) => ship.id === actorId)
+      ) {
+        this.openOfflineFlight(this.offlineFlightWorld, actorId);
+      }
       this.reinitializePhysicsForCurrentState();
       this.syncGameOverOverlay(this.game.getState().player.hp <= 0);
       this.render();
@@ -3251,6 +3496,8 @@ class DarkWar {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
     this.gameLoop.stop();
+    this.flight?.dispose();
+    this.flight = null;
     this.cancelAutoMove();
     this.gameMenu.dispose();
     this.dialoguePanel.dispose();

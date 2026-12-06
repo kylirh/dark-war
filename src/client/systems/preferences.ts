@@ -3,6 +3,21 @@
  */
 
 const BINDINGS = [
+  ["flightForward", "Flight · Forward thrust", "ArrowUp"],
+  ["flightReverse", "Flight · Reverse thrust", "ArrowDown"],
+  ["flightLeft", "Flight · Turn left", "ArrowLeft"],
+  ["flightRight", "Flight · Turn right", "ArrowRight"],
+  ["flightBrake", "Flight · Brake", "ShiftLeft"],
+  ["flightGuns", "Flight · Guns", "Space"],
+  ["flightMissile", "Flight · Missile lock", "KeyF"],
+  ["flightUtility", "Flight · Ability", "KeyQ"],
+  ["flightBeacon", "Flight · Cycle beacon", "KeyN"],
+  ["flightScan", "Flight · Scan", "KeyR"],
+  ["flightScoop", "Flight · Scoop", "KeyG"],
+  ["flightTow", "Flight · Emergency tow", "KeyT"],
+  ["flightPractice", "Flight · Opt-in practice", "KeyP"],
+  ["flightChart", "Flight · System chart", "KeyM"],
+  ["flightCruise", "Flight · Cruise assist", "KeyC"],
   ["moveUp", "Move Up", "KeyW"],
   ["moveLeft", "Move Left", "KeyA"],
   ["moveDown", "Move Down", "KeyS"],
