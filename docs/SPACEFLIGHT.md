@@ -1,9 +1,10 @@
 # Dark War spaceflight
 
-**Status** Revised design proposal. The
-[implementation sequence](#implementation-sequence) defines the playable
-slices. Each hull costs 100 coins. Coordinates, tuning values, workload
-targets, and sample trade prices are test inputs.
+**Status** The playable single-player and LAN release is on `main`. The
+[implementation log](reviews/2026-12-02-spaceflight-implementation.md)
+records what shipped and the remaining validation. The implementation
+sequence and tuning proposals below record the design decisions. Each hull
+costs 100 coins.
 
 See the [latest review decisions](reviews/2026-12-02-spaceflight-reference-review-response.md),
 [reference projects](reviews/2026-12-01-spaceflight-reference-projects.md),

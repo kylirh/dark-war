@@ -246,7 +246,7 @@ foundation.
 
 ## Spaceflight expansion
 
-**Status: IMPLEMENTED IN FEATURE WORKTREE**
+**Status: IMPLEMENTED ON MAIN**
 
 The [spaceflight design](SPACEFLIGHT.md) defines the world model, LAN pilot
 persistence, gameplay, and verification gates. The
@@ -308,7 +308,7 @@ files without coordination. Before starting:
 | Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
 | Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
-| Spaceflight | Local worktree | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | `feature/spaceflight`. Automated checks and LAN smoke passed.     |
+| Spaceflight | `main`         | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                     |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21

@@ -1,7 +1,7 @@
 # Spaceflight implementation and validation
 
-The playable feature is on `feature/spaceflight` in the Dark War spaceflight
-worktree. Start a new game and follow the spaceport signs near MegaCorp. The
+The playable feature was developed on `feature/spaceflight` and merged into
+`main`. Start a new game and follow the spaceport signs near MegaCorp. The
 first 100 coins buy any one of the six hulls. The freight desk offers the free
 greenhouse delivery. The flight destination selector and system chart show
 Baddlar, Jenivice, Xennon, Lantern Relay, and Switchyard.
@@ -49,6 +49,12 @@ valid. Rescue now recovers freight to port if the bounded wreck field is full.
   frames, shared host motion, and simultaneous landings. The LAN test also
   stalls one recipient and checks the next baseline. The checkpoint writer
   test injects a failed revision and verifies that a later retry can commit.
+
+## Main integration
+
+After the merge, both type checks, 1,187 Vitest tests, 14 Node tests, and
+the desktop and web builds passed on `main`. The Chromium destination tour,
+eight-client LAN smoke, and Electron native save and host smoke also passed.
 
 ## Load measurement
 

@@ -71,8 +71,15 @@ used by scalar-layout procedural generators before runtime.
 The server owns one `LevelWorld` per stable `WorldAddress`. Players migrate
 independently through typed doors, stairs, ladders, cave mouths, and holes.
 Unoccupied planes do not simulate. The surface, numbered MegaCorp floors, the
-park grotto cave, and the park workshop interior are the current concrete world
-spaces.
+park grotto cave, park workshop interior, Baddlar terminal, Jenivice and
+Xennon surfaces, and both station concourses are the current ground spaces.
+
+The Baddlar system uses a separate tileless flight state. Offline and LAN play
+call the same 60 Hz flight simulation for motion, weapons, and encounters.
+Boarding transfers control and carried freight to a hull. Landing returns
+control to the ground actor at the selected port. Hull ownership and pilot
+progress persist across both modes. See
+[ADR 0015](adr/0015-ground-and-flight-worlds.md).
 
 ## Approved world direction
 
@@ -129,11 +136,11 @@ while that plane ticks. A ripe crop waits indefinitely for harvest. The first
 crop set has standard quality and returns ordinary inventory items for consumption
 and future recipes.
 
-Protocol version 17 carries sparse plot state and the cultivation clock in plane
-snapshots and deltas. The authoritative host checkpoints rooms with farm
-plots or injured, hostile, or lost surface tri-cornes. It flushes during
-play and on close. A reopened room restores the worlds and starts new player
-sessions.
+Protocol version 17 introduced sparse plot state and the cultivation clock
+in plane snapshots and deltas. Room checkpoints now capture ground worlds,
+flight state, and resumable pilots in the same revision. A worker encodes
+and atomically replaces the room file. A reconnecting pilot with the same
+credential resumes the saved ground or flight actor.
 
 ## Actors, relationships, and conversation
 
@@ -261,9 +268,11 @@ input sequence numbers; server snapshots acknowledge the highest processed
 sequence. Movement-only client prediction is reconciled against authoritative
 snapshots. Firing and hits remain server-authoritative.
 
-State broadcasts use keyframes and deltas. The protocol deliberately rejects
-mismatched versions. While the game is unreleased, compatibility with previous
-protocol versions is not required.
+State broadcasts use keyframes and deltas. Protocol 31 carries the flight
+stream in binary snapshots with per-pilot transfer epochs and deltas based on
+the last queued frame. Boarding switches the client to the flight stream.
+Landing switches it back to ground snapshots. The host rejects mismatched
+protocol versions.
 
 Simulated worlds are keyed by world-space and plane identity. Empty planes
 remain frozen; players may occupy different planes and migrate independently.

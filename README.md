@@ -20,6 +20,23 @@ findable, unlimited CTDM time-dilation device in offline play, data-driven items
 monsters, save slots, LAN hosting/discovery in Electron, and join-by-address
 multiplayer.
 
+## Spaceflight
+
+Follow the signs along the west side of MegaCorp to Baddlar Spaceport.
+Right-click the entrance tile to enter the terminal. At the shipyard sign,
+buy any of six ships with your starting 100 coins. The nearby freight desk
+offers a free first delivery to Jenivice. Salvage caches on the first five
+MegaCorp floors can fund more ships.
+
+In flight, use the up and down arrows for thrust, the left and right arrows
+to turn, and left Shift to brake. Press M to open the system chart, N to
+cycle destinations, and O to land once the beacon clears you. Space fires
+your guns, F acquires a missile lock, and Q uses the hull's special ability.
+Use the launch console at each destination to board again. In single-player,
+the game menu can save your current flight.
+
+[Spaceflight design and validation](docs/SPACEFLIGHT.md)
+
 ## Workshop crafting
 
 Inside the Park Workshop, interact with the copper bench beside the garden
