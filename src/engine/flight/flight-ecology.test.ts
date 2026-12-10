@@ -66,6 +66,34 @@ it("creates a wreck on rescue without taking ground health or owned fittings", (
   expect(state.salvage?.[0].cargo).toEqual({ ore: 4 });
 });
 
+it("reserves a rescue wreck for its owner until the exclusive window closes", () => {
+  const state = world();
+  const owner = createFlightShip("a", "vezrik", 1000, 1010);
+  const finder = createFlightShip("b", "vezrik", 1000, 1030);
+  state.ships.push(owner, finder);
+  state.salvage = [
+    {
+      id: 1,
+      x: 1000,
+      y: 1040,
+      cargo: { ore: 4 },
+      ownerId: owner.id,
+      exclusiveUntil: 1500,
+      expires: 9000,
+    },
+  ];
+  const scooping = new Map([[finder.id, { ...FLIGHT_IDLE, scoop: true }]]);
+
+  stepFlight(state, scooping);
+  expect(finder.freight).toBeUndefined();
+  expect(state.salvage).toHaveLength(1);
+
+  state.tick = 1500;
+  stepFlight(state, scooping);
+  expect(finder.freight).toEqual({ ore: 4 });
+  expect(state.salvage).toEqual([]);
+});
+
 it("keeps practice damage and aft weapons out of normal PvE", () => {
   const state = world();
   const { x, y } = PRACTICE_ZONE;

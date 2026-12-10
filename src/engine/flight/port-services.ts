@@ -234,11 +234,9 @@ export function portOptions(player: Player, signId: string): PortOption[] {
         pilot.greenhouseRepaired || !(pilot.cargo?.filters ?? 0),
       ),
     ];
-  if (
-    ["solar-relay", "weather-beacon", "moon-tram", "moon-relay"].includes(
-      station,
-    )
-  )
+  // "moon-tram" is deliberately absent: it is a seal repair, claimed by the
+  // first branch above, which returns before this one can be reached.
+  if (["solar-relay", "weather-beacon", "moon-relay"].includes(station))
     return [
       choice(
         "survey",

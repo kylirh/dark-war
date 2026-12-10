@@ -103,6 +103,59 @@ describe("flight port services", () => {
     expect(b.pilot?.cargo?.filters).toBe(6);
   });
 
+  it("refuses an order the desk did not post to a standing, living pilot", () => {
+    const game = new Game({ worldSeed: 83 });
+    game.resetToWorld(FLIGHT_DOCKS.jenivice.address);
+    const state = game.getState();
+    const player = state.player;
+    player.pilot = { hulls: ["retrowflex"], salvageClaims: [] };
+    const coins = player.itemCounts[ItemType.COIN] ?? 0;
+    const relay = { x: 8, y: 15 };
+    const survey = portOptions(player, "jenivice:solar-relay")[0];
+    expect(survey.disabled).toBeFalsy();
+
+    beside(player, { x: 55, y: 15 });
+    expect(runPortService(state, player, survey.action)).toContain(
+      "Stand beside",
+    );
+
+    beside(player, relay);
+    const hp = player.hp;
+    player.hp = 0;
+    expect(runPortService(state, player, survey.action)).toContain(
+      "Stand beside",
+    );
+    player.hp = hp;
+    expect(player.itemCounts[ItemType.COIN] ?? 0).toBe(coins);
+
+    expect(runPortService(state, player, survey.action)).toContain(
+      "Survey recorded",
+    );
+    expect(player.itemCounts[ItemType.COIN]).toBe(coins + 5);
+    expect(player.pilot.surveyed).toEqual(["jenivice:solar-relay"]);
+
+    expect(runPortService(state, player, survey.action)).toContain(
+      "unavailable",
+    );
+    expect(player.itemCounts[ItemType.COIN]).toBe(coins + 5);
+    expect(player.pilot.surveyed).toEqual(["jenivice:solar-relay"]);
+  });
+
+  it("routes each Xennon fixture to its own single order", () => {
+    const player = new Game({ worldSeed: 83 }).getState().player;
+    player.pilot = {
+      hulls: ["retrowflex"],
+      salvageClaims: [],
+      cargo: { seals: 1 },
+    };
+    const tram = portOptions(player, "xennon:moon-tram");
+    expect(tram.map(({ action }) => action.service)).toEqual(["repair"]);
+    expect(tram[0].disabled).toBeFalsy();
+    expect(
+      portOptions(player, "xennon:moon-relay").map((o) => o.action.service),
+    ).toEqual(["survey"]);
+  });
+
   it.each(["jenivice", "xennon", "switchyard", "lantern"] as const)(
     "provides a walking route to each %s console",
     (dock) => {

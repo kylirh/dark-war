@@ -1988,3 +1988,103 @@ recovery`. Stop handing this one forward; the whole POWERCELL case is
 5. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
    agent proxy) — third run in a row. `gh api` REST covers every step.
 6. **`npm ci` first, still.** `node_modules` was absent at session start.
+
+## 2026-12-10
+
+**Merged:** nothing. The opening inventory was empty —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100` returned `[]` on
+page 1 and page 2, so there were no Jules pull requests, no prior-run Claude
+pull requests, no drafts or review holds, and no human pull requests to leave
+alone. Nothing to de-duplicate or triage. `git ls-remote --heads origin`
+returned `main` alone, so there was no branch cleanup either.
+
+**Closed:** nothing.
+
+**Found in main:** no correctness defect, but the review window needed
+widening and that is the thing to carry forward. `git log --since="24 hours
+ago" origin/main` is **empty** — the newest commit on `main` is `2732c9e`,
+dated 2026-12-06T07:23Z, four days before this run. No daily entry exists for
+2026-12-06 through 2026-12-09, so the last three landings on `main` had never
+been through a Phase 2 review: `1744b5e` (`#489`, the 2026-12-05 run's own
+Phase 2 pull request), `5e29cc7` (`merge: integrate spaceflight expansion`) and
+`2732c9e` (its documentation close-out). I reviewed `a7a352b..origin/main`
+instead of the empty 24-hour window — 71 files, 9991 insertions, 106 deletions,
+almost all of it the spaceflight expansion.
+
+Main was green before any work: `format:check` clean, `type-check` clean,
+`build:ts` clean, 1187 tests in 130 files passing, `git diff --check` clean.
+Architecture constraints checked by hand rather than assumed: no
+`state.entities.push` or `gridX`/`gridY` assignment outside the permitted
+sites, no `Math.random` in `src/engine`/`src/net`/`server`, and
+`PROTOCOL_VERSION` bumped 25 → 31 alongside the two new `NetworkAction`
+members. `src/engine/flight/` is DOM-free and `src/engine-purity.test.ts`
+passes; the `localStorage`/`crypto` use in the new pilot-resume credential is in
+`src/net/multiplayer-client.ts`, which is outside the purity scan and guarded
+by `typeof window === "undefined"`.
+
+**What the Phase 2 pull request does:** four tests plus one dead-entry
+deletion. Found by mutation testing 15 guards in the new flight code: 13
+survived the suite. Six of the survivors were load-bearing, reachable and cheap
+to pin, and are now covered. Each one was re-measured against the full suite
+with the test in place, and each deletion fails exactly the new test.
+
+**For next time:**
+
+1. **The 24-hour window is not a safe proxy for "unreviewed" when a run is
+   skipped.** Four days of silence left a 10k-line merge unreviewed while
+   `--since="24 hours ago"` reported nothing to do. Compare `main`'s tip against
+   the newest commit this log actually accounts for, and say in the summary
+   which window you used.
+2. **Mutation testing was again the only thing that found anything.** Reading
+   9991 insertions produced seven plausible defects that all evaporated under
+   checking (item 4). Deleting guards found the gaps. Harness: patch one guard
+   out, `npx vitest run` (18 s for 130 files), restore.
+3. **Mutants still alive in the new flight code, deliberately left.** The mine
+   arming delay (`flight-combat.ts`, `state.tick - shot.born < 36`), the scoop
+   speed gate (`flight-ecology.ts`, `> 52`), `decodeFlightFrame`'s trailing-byte
+   and duplicate-id rejections, and `validSavedShip`'s `ship.id.length <= 64`.
+   The last one is worth a note: `encodeFlightFrame` throws `RangeError` on an
+   id over 64 bytes, so that cap is what stops a tampered checkpoint from
+   crashing the broadcast path. All four are fair game for a later run.
+4. **Seven things I checked and confirmed are _not_ defects.** Do not
+   re-report these without new evidence:
+   - `flight-grid.ts`'s `row * 4096 + column` key cannot collide at Baddlar
+     scale (16000 wide at `CELL_SIZE` 160 spans columns −1..100), and a
+     broadphase key collision would only add candidates the narrow phase
+     rejects, never drop one.
+   - `stepProjectiles`'s rock loop uses `contact <= impact`, so a _missed_ rock
+     (contact `Infinity`) is still assigned to `asteroid` while `impact` stays
+     `Infinity`. Harmless: the whole impact block is gated on
+     `impact !== Infinity`.
+   - `hitRock` bumps `rockRevision` before pushing the two fragments rather than
+     after. Still correct — bump and pushes are one synchronous call, and both
+     the `flightRockGrid` cache and the server's per-client rock delta are only
+     consulted on a later tick.
+   - `giveCoins` does not double-count. `addToInventory` only reserves a slot
+     for stackables (`inventory.ts:73`); the count lives on `itemCounts`.
+   - The server's flight baseline does not alias live ships.
+     `broadcastState` builds `views` as `{ ...ship, vitals: { ...ship.vitals } }`
+     once per cycle, so `client.flightBaseline = ships` holds that cycle's copies
+     and `samePose` really compares two ticks. Had it aliased, no ship upsert
+     would ever be sent after the first frame.
+   - The sign-belongs-to-dock gate in `runPortService` is redundant today: the
+     only sign on a dock plane whose id is not prefixed with the dock is
+     `baddlar-spaceport/terminal:shipyard`, and `isPortAction`'s signId pattern
+     already rejects it because the id contains a slash. Exactly the redundant
+     pair the 2026-12-03 entry warns about — do not delete either half just
+     because the suite stays green.
+   - `stepFlightServices`'s `free <= 0` scoop guard survives mutation because
+     the state it defends against is unreachable, not because it is uncovered.
+     `boardHull` refuses a launch when `cargoUnits(player) > maxCargo(...)`, so
+     `free` bottoms out at exactly 0, where `Math.min(0, n)` already yields
+     zero. No test, no deletion.
+5. **Noted, not fixed, for a human.** Saving while in flight _practice_ mode
+   loses the flight: `saveGameToSlot` sets `offlineFlight.actorId` only when
+   `!this.flight.practice`, so the world is persisted but the load path puts the
+   pilot back on the ground where they launched. And `HULL_SLOTS.avarren = 4`
+   can never be filled — the two cheapest outfits are load 1 and every other is
+   load 2+, so four outfits cost at least 6 against a budget of 5. Both are
+   product/balance calls, not defects.
+6. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — fourth run in a row. `gh api` REST covers every step.
+7. **`npm ci` first, still.** `node_modules` was absent at session start.
