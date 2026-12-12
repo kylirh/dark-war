@@ -3,7 +3,11 @@ import { describe, expect, test } from "vitest";
 import { FLIGHT_IDLE } from "./flight-controls";
 import { FLIGHT_DOCKS, HULLS, HullId } from "./flight-content";
 import { createFlightShip, FlightState, stepFlight } from "./flight-world";
-import { inProtectedAirspace, stepProjectiles } from "./flight-combat";
+import {
+  inProtectedAirspace,
+  raiderInput,
+  stepProjectiles,
+} from "./flight-combat";
 import { inShippingLane, TRAFFIC_ROUTES } from "./flight-ecology";
 
 function arena(hull: HullId = "retrowflex"): FlightState {
@@ -53,6 +57,22 @@ function snipe(state: FlightState): void {
     },
   ];
   stepProjectiles(state);
+}
+
+/**
+ * A point `distance` px from Baddlar, on the side away from its traffic lane.
+ *
+ * Every dock is a traffic-route endpoint, so a berth has to be parked clear of
+ * the lane to leave the airspace rule as the only thing that can protect it.
+ */
+function offDock(distance: number): { x: number; y: number } {
+  const dock = FLIGHT_DOCKS.baddlar;
+  const [, lane] = TRAFFIC_ROUTES[0];
+  const away = Math.atan2(dock.y - lane.y, dock.x - lane.x);
+  return {
+    x: dock.x + Math.cos(away) * distance,
+    y: dock.y + Math.sin(away) * distance,
+  };
 }
 
 describe("flight combat", () => {
@@ -130,13 +150,7 @@ describe("flight combat", () => {
   });
 
   test("a hostile shot never reaches a ship inside dock airspace", () => {
-    // Every dock is a traffic-route endpoint, so park clear of its lane to
-    // leave the airspace rule as the only thing that can stop the bullet.
-    const dock = FLIGHT_DOCKS.baddlar;
-    const [, lane] = TRAFFIC_ROUTES[0];
-    const away = Math.atan2(dock.y - lane.y, dock.x - lane.x);
-    const x = dock.x + Math.cos(away) * 120;
-    const y = dock.y + Math.sin(away) * 120;
+    const { x, y } = offDock(120);
     expect(inProtectedAirspace(x, y)).toBe(true);
     expect(inShippingLane(x, y)).toBe(false);
     const state = sanctuary(x, y);
@@ -160,6 +174,93 @@ describe("flight combat", () => {
     snipe(state);
     expect(hauler.vitals.shield).toBe(HULLS.retrowflex.shield);
     expect(hauler.vitals.armor).toBe(HULLS.retrowflex.armor);
+  });
+
+  test("a raider never records a threat against a ship in dock airspace", () => {
+    const berth = offDock(120);
+    const outside = offDock(430);
+    expect(inProtectedAirspace(berth.x, berth.y)).toBe(true);
+    expect(inShippingLane(berth.x, berth.y)).toBe(false);
+    expect(inProtectedAirspace(outside.x, outside.y)).toBe(false);
+    expect(inShippingLane(outside.x, outside.y)).toBe(false);
+
+    const docked = createFlightShip("pilot", "retrowflex", berth.x, berth.y);
+    const raider = createFlightShip("raider", "tarkoz", outside.x, outside.y);
+    raider.hostile = true;
+    raider.npc = "raider";
+    raider.home = { x: outside.x, y: outside.y };
+    const state: FlightState = {
+      combat: true,
+      width: 16000,
+      height: 12000,
+      tick: 600,
+      rocks: [],
+      ships: [docked, raider],
+    };
+    // Well inside the 590px acquisition range, so only the airspace rule can
+    // keep the raider off it.
+    expect(Math.hypot(docked.x - raider.x, docked.y - raider.y)).toBeLessThan(
+      590,
+    );
+
+    const held = raiderInput(state, raider);
+    expect(held.primary).toBeFalsy();
+    expect(held.secondary).toBeFalsy();
+    expect(docked.vitals.threats).toBeUndefined();
+    expect(docked.vitals.warningUntil).toBe(0);
+
+    // Premise: the same raider at a shorter range does acquire the same ship
+    // the moment it leaves the airspace, so the assertions above are the rule
+    // and not the geometry.
+    const open = offDock(295);
+    expect(inProtectedAirspace(open.x, open.y)).toBe(false);
+    docked.x = docked.previousX = open.x;
+    docked.y = docked.previousY = open.y;
+    raiderInput(state, raider);
+    expect(docked.vitals.threats?.raider).toBeDefined();
+    expect(docked.vitals.warningUntil).toBeGreaterThan(state.tick);
+  });
+
+  test("a hostile blast cannot splash a ship inside dock airspace", () => {
+    const berth = offDock(120);
+    expect(inProtectedAirspace(berth.x, berth.y)).toBe(true);
+    expect(inShippingLane(berth.x, berth.y)).toBe(false);
+    const state = sanctuary(berth.x, berth.y);
+    const [docked] = state.ships;
+    // A small rock 24px off the hull stops the plasma short of a direct hit, so
+    // the splash rule is the only thing between the blast and the ship.
+    state.rocks = [
+      { x: docked.x + 24, y: docked.y, radius: 6, rockId: 1, integrity: 400 },
+    ];
+    const blast = (): void => {
+      state.projectiles = [
+        {
+          id: 1,
+          type: "plasma",
+          ownerId: "raider",
+          hostile: true,
+          x: docked.x + 36,
+          y: docked.y,
+          vx: -800,
+          vy: 0,
+          damage: 20,
+          born: state.tick,
+          expires: state.tick + 120,
+        },
+      ];
+      stepProjectiles(state);
+    };
+
+    blast();
+    expect(state.projectiles).toHaveLength(0);
+    expect(docked.vitals.warningUntil).toBe(0);
+    // Blast again past the warning window so the grace period is not what
+    // absorbs the second one.
+    state.tick = 700;
+    blast();
+    expect(state.projectiles).toHaveLength(0);
+    expect(docked.vitals.shield).toBe(HULLS.retrowflex.shield);
+    expect(docked.vitals.armor).toBe(HULLS.retrowflex.armor);
   });
 
   test("a fired shot breaks the Vezrik cloak", () => {

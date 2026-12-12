@@ -2088,3 +2088,117 @@ with the test in place, and each deletion fails exactly the new test.
 6. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
    agent proxy) — fourth run in a row. `gh api` REST covers every step.
 7. **`npm ci` first, still.** `node_modules` was absent at session start.
+
+## 2026-12-11
+
+**Merged:** `#490` — `test: pin the port desk gates, flight-fire immunity and
+salvage custody`. The Phase 2 pull request the 2026-12-10 run left open,
+reviewed from a fresh checkout as Phase 1 requires. Merged as-is at the reviewed
+head SHA `1da80c2` (unchanged from the opening inventory), CI `build-and-test`
+green, no corrective commits needed. Squash commit `2abe399`.
+
+All seven mutations in its body were reproduced independently before merging,
+one guard at a time against the full suite, restoring between runs. Every one
+holds: each fails exactly its named test and nothing else.
+
+| mutation                                                       | result                                                             |
+| -------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `port-services.ts` adjacency gate → `false`                    | 1 failed / 1191 passed — `refuses an order the desk did not post…` |
+| `port-services.ts` `player.hp <= 0` → `false`                  | same test, same counts                                             |
+| `port-services.ts` `option.disabled` clause deleted            | same test, same counts                                             |
+| `flight-combat.ts:466` airspace candidate skip → `false`       | `a hostile shot never reaches a ship inside dock airspace`         |
+| `flight-combat.ts:486` `inShippingLane` damage guard → `false` | `a hostile shot cannot damage a ship inside a shipping lane`       |
+| `flight-ecology.ts:189-191` custody clause → `true`            | `reserves a rescue wreck for its owner…`                           |
+| `flight-ecology.ts:191` `>=` → `>`                             | same test                                                          |
+
+The dead-list cleanup is real and structural, not a reading of coverage:
+`portOptions` claims `station === "moon-tram"` in its `meltwater-bridge ||
+moon-tram` branch and returns unconditionally, so the later survey list can
+never see it. Confirmed against `src/engine/content/sign-defs.ts`:
+`spaceport.moon-tram` is "A machine seal would restore the signal lights" (a
+seal repair) and `spaceport.moon-relay` is the survey site.
+
+**Closed:** nothing. The opening inventory was one pull request —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100` returned `#490` on
+page 1 and `[]` on page 2. No Jules pull requests, no duplicates to group, no
+drafts or review holds, no human pull requests to leave alone.
+`git ls-remote --heads origin` returned `main` alone after the merge, so
+`delete_branch_on_merge` had already removed `claude/daily-2026-12-10` and there
+was no branch cleanup to do.
+
+Main was green before any work: `format:check` clean, `type-check` clean,
+`build:ts` clean, 1187 tests in 130 files passing, `git diff --check` clean —
+exactly the numbers `#490`'s body claimed for main.
+
+**Found in main:** no correctness defect. The 24-hour window is a single commit,
+`2abe399`, the `#490` merge: four test files and one dead line, no behavior
+change. But reproducing its row 4 turned up a coverage gap in what just landed,
+and that is the Phase 2 entry.
+
+`#490`'s airspace test pins **one** of the three places the dock-airspace rule
+is enforced, and its "excluded" section lists four other live mutants without
+mentioning the other two. Both survivors are load-bearing and reachable, and
+both were measured alive on merged main (1192 tests pass with each one gone):
+
+1. **`flight-combat.ts:144`** — `!inProtectedAirspace(ship.x, ship.y)` in
+   `raiderInput`'s target search. Without it a raider acquires a ship sitting in
+   dock airspace: it abandons its home patrol to close on the berth, and
+   `warnPilot` (line 163) stamps `vitals.threats[raider]` and `warningUntil` on
+   the docked pilot. The shots would still be absorbed at line 466, so no damage
+   lands — but the threat record and the patrol break are both observable, and
+   `stepFlightCombat`'s own clear-on-entry at line 292 only wipes threats for
+   the ship whose controls are being processed.
+2. **`flight-combat.ts:519`** — the same skip in `stepProjectiles`' splash loop.
+   Line 466 only covers direct hits. Without 519 a plasma, mine, or missile that
+   detonates on a rock beside a berthed ship splashes it: measured 2.95 damage
+   (shield 60 → 57.05) from a 20-damage plasma at 30px with the 38px plasma
+   radius. Raiders reach this path — `raiderInput` sets `secondary`, and the
+   missile branch at line 353 fires on it.
+
+**What the Phase 2 pull request does:** two tests, no production change.
+
+- `a raider never records a threat against a ship in dock airspace` calls
+  `raiderInput` directly with a hostile tarkoz 310px off a retrowflex berthed
+  120px from Baddlar — inside the 590px acquisition range, outside the lane, and
+  with the raider itself clear of every dock's airspace so line 137 is not what
+  idles it. It then moves the ship to 295px, still in range, and asserts the
+  same raider does stamp a threat, so the first half is the rule and not the
+  geometry.
+- `a hostile blast cannot splash a ship inside dock airspace` parks a 6px rock
+  24px off the hull so the plasma detonates beside the ship instead of hitting
+  it, and blasts twice across the warning window (tick 600 then 700) so the
+  grace period is not what absorbs the second one.
+
+**For next time:**
+
+1. **`#490`'s mutation table row 4 names the wrong site, and the correction
+   matters.** It reads "`inProtectedAirspace` candidate skip → `false`", which
+   reads like `raiderInput`'s target skip at line 144. It is not: mutating line
+   144 passes the whole suite. The test it names only exercises
+   `stepProjectiles`, so the row is really line 466. Do not treat that row as
+   evidence that `raiderInput`'s skip is covered — this run's first test is what
+   covers it.
+2. **The dock-airspace rule has three enforcement points, not one.** Lines 144
+   (acquisition), 466 (direct hit) and 519 (splash). After this pull request all
+   three are pinned. If a later run is tempted to collapse them, check all three
+   — each produces a different observable, and a green suite with two of them
+   deleted is still possible if only one test exists.
+3. **The four live mutants `#490` handed forward are still fair game** and were
+   not touched here: the mine arming delay (`state.tick - shot.born < 36`), the
+   scoop speed gate (`> 52`), `decodeFlightFrame`'s trailing-byte and
+   duplicate-id rejections, and `validSavedShip`'s `ship.id.length <= 64`.
+4. **Its two product calls are still open and still need a human:** saving while
+   in flight _practice_ mode loses the flight on load
+   (`saveGameToSlot` sets `actorId` only when `!this.flight.practice`), and
+   `HULL_SLOTS.avarren = 4` can never be filled against the load budget of 5.
+   Neither is a defect to fix in Phase 2.
+5. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — fourth run in a row. `gh api` REST covered every step
+   including the pinned squash merge
+   (`PUT /repos/{owner}/{repo}/pulls/490/merge`, `merge_method=squash`,
+   `sha=1da80c2`).
+6. **`npm ci` first, still.** `node_modules` was absent at session start.
+7. **`git checkout -- <file>` will eat uncommitted Phase 2 work.** I lost the
+   new tests once that way while restoring a mutated source file and had to
+   re-apply them. Restore mutations from a copy in the scratchpad, never with
+   `git checkout`, until the Phase 2 work is committed.
