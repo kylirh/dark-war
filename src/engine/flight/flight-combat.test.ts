@@ -59,7 +59,12 @@ function snipe(state: FlightState): void {
   stepProjectiles(state);
 }
 
-/** A point `distance` px from Baddlar, on the side away from its traffic lane. */
+/**
+ * A point `distance` px from Baddlar, on the side away from its traffic lane.
+ *
+ * Every dock is a traffic-route endpoint, so a berth has to be parked clear of
+ * the lane to leave the airspace rule as the only thing that can protect it.
+ */
 function offDock(distance: number): { x: number; y: number } {
   const dock = FLIGHT_DOCKS.baddlar;
   const [, lane] = TRAFFIC_ROUTES[0];
@@ -145,13 +150,7 @@ describe("flight combat", () => {
   });
 
   test("a hostile shot never reaches a ship inside dock airspace", () => {
-    // Every dock is a traffic-route endpoint, so park clear of its lane to
-    // leave the airspace rule as the only thing that can stop the bullet.
-    const dock = FLIGHT_DOCKS.baddlar;
-    const [, lane] = TRAFFIC_ROUTES[0];
-    const away = Math.atan2(dock.y - lane.y, dock.x - lane.x);
-    const x = dock.x + Math.cos(away) * 120;
-    const y = dock.y + Math.sin(away) * 120;
+    const { x, y } = offDock(120);
     expect(inProtectedAirspace(x, y)).toBe(true);
     expect(inShippingLane(x, y)).toBe(false);
     const state = sanctuary(x, y);
