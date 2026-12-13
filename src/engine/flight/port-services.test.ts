@@ -156,6 +156,52 @@ describe("flight port services", () => {
     ).toEqual(["survey"]);
   });
 
+  it("surveys each Jenivice relay on its own, beacon included", () => {
+    const game = new Game({ worldSeed: 83 });
+    game.resetToWorld(FLIGHT_DOCKS.jenivice.address);
+    const state = game.getState();
+    const player = state.player;
+    player.pilot = { hulls: ["retrowflex"], salvageClaims: [] };
+    // Both are survey desks on the same plane, so one record must not retire
+    // the other. Coordinates are the signs' own, from createFlightDestination.
+    const relay = { x: 8, y: 15 };
+    const beacon = { x: 55, y: 15 };
+
+    const beaconOrder = portOptions(player, "jenivice:weather-beacon");
+    expect(beaconOrder.map(({ action }) => action.service)).toEqual(["survey"]);
+    expect(beaconOrder[0].disabled).toBeFalsy();
+
+    beside(player, relay);
+    expect(
+      runPortService(
+        state,
+        player,
+        portOptions(player, "jenivice:solar-relay")[0].action,
+      ),
+    ).toContain("Survey recorded");
+    expect(player.pilot.surveyed).toEqual(["jenivice:solar-relay"]);
+
+    // The beacon's own order is still open after the relay is recorded.
+    expect(portOptions(player, "jenivice:weather-beacon")[0].disabled).toBe(
+      false,
+    );
+    beside(player, beacon);
+    expect(
+      runPortService(
+        state,
+        player,
+        portOptions(player, "jenivice:weather-beacon")[0].action,
+      ),
+    ).toContain("Survey recorded");
+    expect(player.pilot.surveyed).toEqual([
+      "jenivice:solar-relay",
+      "jenivice:weather-beacon",
+    ]);
+    expect(portOptions(player, "jenivice:weather-beacon")[0].disabled).toBe(
+      true,
+    );
+  });
+
   it.each(["jenivice", "xennon", "switchyard", "lantern"] as const)(
     "provides a walking route to each %s console",
     (dock) => {

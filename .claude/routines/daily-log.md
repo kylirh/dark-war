@@ -2202,3 +2202,120 @@ both were measured alive on merged main (1192 tests pass with each one gone):
    new tests once that way while restoring a mutated source file and had to
    re-apply them. Restore mutations from a copy in the scratchpad, never with
    `git checkout`, until the Phase 2 work is committed.
+
+## 2026-12-12
+
+**Merged:** `#491` — `test: pin the raider acquisition and splash sides of dock
+airspace`. The Phase 2 pull request the 2026-12-11 run left open, reviewed from
+a fresh checkout as Phase 1 requires. Fixed on the branch before merging (see
+below), then squash-merged at the reviewed head SHA `2cd0556`, CI
+`build-and-test` green. Squash commit `b793d5d`.
+
+Both of its oracle rows reproduce exactly, measured against merged `main` one
+guard at a time and restoring the source from a scratchpad copy between runs:
+
+| mutation                                                        | main today                 | with `#491`                                                               |
+| --------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------- |
+| `flight-combat.ts:144` `!inProtectedAirspace(ship…)` → `!false` | 130 files, 1192 tests pass | 1 failed / 1193 passed — `a raider never records a threat…`, nothing else |
+| `flight-combat.ts:519` `inProtectedAirspace(body…)` → `false`   | 130 files, 1192 tests pass | 1 failed / 1193 passed — `a hostile blast cannot splash…`, nothing else   |
+
+Its 2.95-damage splash figure is real, not a reading of the diff: with `:519`
+removed and the earlier `warningUntil` assertion disabled, the second blast
+produces `expected 57.05263157894737 to be 60`. Worth knowing for anyone
+reading that body later — the first assertion that actually trips on the `:519`
+mutant is the threat stamp, because the splash path reaches `warnPilot` before
+the grace period absorbs the first shot. Its correction to `#490`'s
+mutation-table row 4 also holds: mutating `:144` alone leaves the whole suite
+green, so that row really was `:466`.
+
+**Fixed before merging:** `#491`'s body claimed its new `offDock()` helper
+"replaces the dock/lane trigonometry `#490` had inline in its airspace test, so
+the three tests that need a berth clear of the lane derive it one way." It did
+not — the original block was still there in `a hostile shot never reaches a ship
+inside dock airspace`, so the helper _duplicated_ it. Commit `2cd0556` points
+that test at `offDock(120)` and moves the rationale comment onto the helper.
+Test-only; re-measured after the dedup, mutating `:466` to `false` still fails
+exactly that test and nothing else.
+
+**Closed:** nothing. The opening inventory was one pull request —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100` returned `#491` on
+page 1 and `[]` on page 2. No Jules pull requests, no duplicates to group, no
+drafts or review holds, no human pull requests to leave alone.
+`git ls-remote --heads origin` returned `main` alone after the merge, so
+`delete_branch_on_merge` had already removed `claude/daily-2026-12-11` and there
+was no branch cleanup to do. No unmerged branches were left behind.
+
+Main was green before any work: `format:check` clean, `type-check` clean,
+`build:ts` clean, 1192 tests in 130 files passing, `git diff --check` clean —
+exactly the numbers `#491`'s body claimed for it.
+
+**Found in main:** two live mutants on **consecutive lines of the one production
+function the 24-hour window touched**, `portOptions` in
+`src/engine/flight/port-services.ts`. The window is two commits, `2abe399`
+(`#490`) and `b793d5d` (`#491`), and `#490`'s only production change was
+deleting the unreachable `"moon-tram"` entry from the survey-station list at
+`:239`. Reproducing that line's remaining entries is what turned these up.
+Each was measured alive on merged main — the full suite passes, 130 files /
+1194 tests, with either one gone:
+
+1. **`:239`, the `"weather-beacon"` entry.** Delete it and `portOptions` falls
+   through to the market branch and returns `[]`, so Jenivice's
+   `weather-beacon` desk silently posts no order at all. It is reachable and
+   player-facing: `flight-destination-worlds.ts:174` places
+   `addSign("weather-beacon", 55, 15)` on the Jenivice plane beside the solar
+   relay, and `sign-defs.ts:84` gives it a real
+   `activity: "flight-services"` entry ("Meltwater Weather Beacon"). Of the
+   three survey signs in the game — `jenivice:solar-relay`,
+   `jenivice:weather-beacon`, `xennon:moon-relay` — only the first and third
+   had any coverage.
+2. **`:246`, `pilot.surveyed?.includes(signId)`.** Mutating it to
+   `!!pilot.surveyed?.length` passes the whole suite, and that mutant is a real
+   player-facing regression shape: recording any one survey would retire the
+   other two desks permanently. `#490`'s test surveys `solar-relay` and then
+   re-checks `solar-relay`, so nothing pinned the per-sign scoping.
+
+**What the Phase 2 pull request does:** one test, no production change.
+`surveys each Jenivice relay on its own, beacon included` asserts the beacon
+posts its own enabled `survey` order, records the solar relay, asserts the
+beacon's order is _still_ open, records the beacon too, and then asserts it is
+disabled. One test kills both mutants: each mutation fails exactly it and
+nothing else (1 failed / 1194 passed in both runs).
+
+**For next time:**
+
+1. **Mutate every element of a literal list, not just the one a diff touched.**
+   `#490` deleted one entry from the `:239` survey list and `#491` reviewed that
+   deletion; neither checked whether the _surviving_ entries were pinned, and
+   one of three was not. The same sweep is cheap on any `includes([...])` gate.
+2. **A per-key `includes(key)` gate deserves a two-key test.** `:246` is the
+   second one this project has had survive because a test exercised one key and
+   re-checked the same key. Both desks on one plane is what makes it fail.
+3. **The dock-airspace rule's three enforcement points are all pinned now**
+   (`flight-combat.ts:144` acquisition, `:466` direct hit, `:519` splash), and
+   after `#491` the suite will not stay green if one is collapsed. The
+   2026-12-11 entry's warning still stands: do not "simplify" any of the three
+   on the grounds that the others cover it.
+4. **The four live mutants `#490` and `#491` handed forward are still fair
+   game** and are still outside the window, so Phase 2 left them again: the
+   mine arming delay (`state.tick - shot.born < 36`), the scoop speed gate
+   (`> 52`), `decodeFlightFrame`'s trailing-byte and duplicate-id rejections,
+   and `validSavedShip`'s `ship.id.length <= 64`.
+5. **Two product calls are still open and still need a human,** unchanged from
+   the last two entries: saving while in flight _practice_ mode loses the
+   flight on load (`saveGameToSlot` sets `actorId` only when
+   `!this.flight.practice`), and `HULL_SLOTS.avarren = 4` can never be filled
+   against the load budget of 5.
+6. **Checked and deliberately not done:** `snipe()` and `blast()` in
+   `flight-combat.test.ts` build near-identical hostile projectile literals —
+   11 of 13 fields match — and `blast()` arrived with `#491`, so the
+   duplication is inside the window. I left it. The two fields that differ
+   (`type` and the x offset) are exactly what each test is about, and
+   parameterising them would make both tests less legible for no objective
+   gain. Not an objective duplication case; do not treat it as one without a
+   better reason than field count.
+7. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — fifth run in a row. `gh api` REST covered every step
+   including the pinned squash merge
+   (`PUT /repos/{owner}/{repo}/pulls/491/merge`, `merge_method=squash`,
+   `sha=2cd0556`).
+8. **`npm ci` first, still.** `node_modules` was absent at session start.
