@@ -1,4 +1,5 @@
-import { syncRiders } from "../systems/vehicle-seats";
+import { carSurface, overlapsCar } from "../systems/vehicle-motion";
+import { recoverCar, syncRiders } from "../systems/vehicle-seats";
 import { VehicleEntity, TAURUS_ID, taurus } from "../entities/vehicle-entity";
 import {
   createFlightDestination,
@@ -1817,6 +1818,7 @@ export class Game {
     if (car && this.multiplayerMode === "offline") {
       if (car.seats[0] !== this.state.player.id || this.state.player.hp <= 0)
         car.seats = [];
+      if (!carSurface(car, this.state.tiles)) recoverCar(this.state, car);
       if (car.seats.length) syncRiders(this.state, car);
     }
     this.isDead = false;
@@ -1893,6 +1895,10 @@ export class Game {
           levelKind !== "outside" ||
           entity.id !== TAURUS_ID ||
           !Array.isArray(entity.seats) ||
+          entity.seats.length > 4 ||
+          new Set(entity.seats).size !== entity.seats.length ||
+          entity.seats.some((id) => typeof id !== "string") ||
+          !Number.isSafeInteger(entity.generation) ||
           ![
             entity.worldX,
             entity.worldY,
@@ -2303,12 +2309,22 @@ export class Game {
       queue.push([x, y]);
     };
 
+    const vehicle = taurus(this.state);
     enqueue(preferred[0], preferred[1]);
     let head = 0;
     while (head < queue.length) {
       const [x, y] = queue[head++];
       if (
         this.state.tiles.passable(x, y) &&
+        (!vehicle ||
+          (!overlapsCar(
+            vehicle,
+            this.state.tiles,
+            x * 32 + 16,
+            y * 32 + 16,
+            9,
+          ) &&
+            this.state.tiles.getTile(x, y) !== TileType.HOLE)) &&
         !isTileOccupiedByActor(this.state, x, y, ignoredActorId)
       ) {
         return [x, y];

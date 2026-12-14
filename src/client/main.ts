@@ -40,7 +40,8 @@ import { GameLoop } from "../engine/core/game-loop";
 import { isDebug, setDebug, toggleDebug } from "../engine/utils/debug";
 import { GameEntity } from "../engine/entities/game-entity";
 import { taurus, seated, TAURUS_ID } from "../engine/entities/vehicle-entity";
-import { inReach } from "../engine/systems/vehicle-seats";
+import { driveCar, DriveControls } from "../engine/systems/vehicle-motion";
+import { inReach, syncRiders } from "../engine/systems/vehicle-seats";
 import { InputCallbacks, InputHandler } from "./systems/input";
 import { PLAYER_BASE_SPEED } from "../engine/utils/player-stats";
 import { MouseTracker } from "./systems/mouse-tracker";
@@ -643,7 +644,16 @@ class DarkWar {
     };
     this.characterModal.onNewGame = () => this.handleNewGame();
     this.characterModal.onResetTaurus = () => {
-      if (!this.isOnlineMode())
+      if (this.isOnlineMode()) {
+        const car = taurus(this.game.getState());
+        if (car)
+          this.dispatchOnlineAction({
+            type: "CAR",
+            operation: "reset",
+            generation: car.generation,
+          });
+        else this.ui.showAlert("Return to Baddlar first.");
+      } else
         this.runOfflinePlayerCommand(CommandType.INTERACT, {
           type: "INTERACT",
           targetId: TAURUS_ID,
@@ -932,7 +942,8 @@ class DarkWar {
       this.render();
     });
 
-    client.onState((serializedState) => {
+    client.onState((serializedState, keyframe) => {
+      if (keyframe) this.pendingDrives = [];
       if (this.flight) {
         this.disposeFlight();
         this.hasOnlineSnapshot = false;
@@ -1023,6 +1034,8 @@ class DarkWar {
     // Capture the predicted local-player position before the authoritative
     // state overwrites it, so we can reconcile rather than hard-snap.
     const previousPlayer = this.game.getState().player;
+    const before = taurus(this.game.getState());
+    const mounted = previousPlayer && before?.seats.includes(previousPlayer.id);
     const hadPrediction =
       this.onlineConnected && previousPlayer != null && previousPlayer.hp > 0;
     const predictedX = previousPlayer?.worldX;
@@ -1032,7 +1045,40 @@ class DarkWar {
     const state = this.game.getState();
     const player = state.player;
 
+    const car = taurus(state);
+    const aboard = car?.seats.includes(player.id);
     if (
+      !!mounted !== !!aboard ||
+      (aboard && before?.generation !== car?.generation)
+    ) {
+      this.inputHandler.resetKeys();
+      this.cancelAutoMove();
+      this.localInputVx = this.localInputVy = 0;
+    }
+    if (
+      !car ||
+      !aboard ||
+      car.generation !== before?.generation ||
+      car.seats[0] !== player.id ||
+      car.handingOver
+    ) {
+      this.pendingDrives = [];
+      if (car?.generation !== before?.generation) {
+        this.entityInterp.delete(TAURUS_ID);
+        this.entityDisplay.delete(TAURUS_ID);
+      }
+    } else {
+      const ack = this.multiplayerClient?.getLastAckedSeq() ?? 0;
+      this.pendingDrives = this.pendingDrives.filter(
+        (sample) => sample.seq > ack,
+      );
+      for (const sample of this.pendingDrives)
+        driveCar(car, sample.input, sample.dt, state.tiles);
+      syncRiders(state, car);
+    }
+    if (
+      !mounted &&
+      !aboard &&
       hadPrediction &&
       this.hasOnlineSnapshot &&
       predictedX !== undefined &&
@@ -1094,6 +1140,12 @@ class DarkWar {
 
     for (const e of state.entities) {
       if (!("worldX" in e) || e.id === localId) continue;
+      if (
+        e.kind === EntityKind.VEHICLE &&
+        e.seats[0] === localId &&
+        !e.handingOver
+      )
+        continue;
       const buf = this.entityInterp.get(e.id);
       if (!buf || buf.length < 2) continue;
 
@@ -1111,8 +1163,15 @@ class DarkWar {
       }
       const span = s1.t - s0.t;
       const a = span > 0 ? (renderTime - s0.t) / span : 0;
-      const ix = s0.x + (s1.x - s0.x) * a;
-      const iy = s0.y + (s1.y - s0.y) * a;
+      const across = state.levelKind === "outside";
+      const ix =
+        s0.x +
+        (across ? wrapDelta(s0.x, s1.x, state.mapWidth * 32) : s1.x - s0.x) *
+          Math.max(0, a);
+      const iy =
+        s0.y +
+        (across ? wrapDelta(s0.y, s1.y, state.mapHeight * 32) : s1.y - s0.y) *
+          Math.max(0, a);
 
       const ent = e as GameEntity;
       const prev = this.entityDisplay.get(e.id) ?? { x: ix, y: iy };
@@ -1122,6 +1181,8 @@ class DarkWar {
       ent.worldY = iy;
       this.entityDisplay.set(e.id, { x: ix, y: iy });
     }
+    const car = taurus(state);
+    if (car) syncRiders(state, car);
   }
 
   /**
@@ -1727,8 +1788,39 @@ class DarkWar {
       } else if (this.hasOnlineSnapshot) {
         // Advance click-to-move first so the steering velocity it sets feeds
         // this frame's prediction and gets sent to the server.
-        this.updateAutoMove(state);
-        this.predictLocalPlayer(state, dt);
+        const car = taurus(state);
+        if (!car?.seats.includes(state.player.id)) {
+          this.updateAutoMove(state);
+          this.predictLocalPlayer(state, dt);
+        } else if (car.seats[0] === state.player.id && !car.handingOver) {
+          const client = this.getReadyOnlineClient();
+          if (client) {
+            const input = this.inputHandler.driveControls();
+            let sample = this.pendingDrives.at(-1);
+            if (
+              !sample ||
+              sample.elapsed >= 0.05 - 1e-6 ||
+              input.brake !== sample.input.brake ||
+              input.throttle !== sample.input.throttle ||
+              input.steer !== sample.input.steer
+            ) {
+              const seq = client.sendAction({
+                type: "DRIVE",
+                generation: car.generation,
+                ...input,
+              });
+              sample = { seq, input, dt: 0, elapsed: 0 };
+              this.pendingDrives.push(sample);
+              if (this.pendingDrives.length > 12) this.pendingDrives.shift();
+            }
+            const scaled = dt * state.sim.timeScale;
+            sample.elapsed += dt;
+            sample.dt += scaled;
+            car.prevWorldX = car.worldX;
+            car.prevWorldY = car.worldY;
+            driveCar(car, input, scaled, state.tiles);
+          }
+        }
         // Glide remote entities between snapshots.
         this.interpolateRemoteEntities(state);
       }
@@ -1877,6 +1969,12 @@ class DarkWar {
   /**
    * Render game at variable framerate with interpolation (called by GameLoop)
    */
+  private pendingDrives: {
+    seq: number;
+    input: DriveControls;
+    elapsed: number;
+    dt: number;
+  }[] = [];
   private readonly vehicleHint = document.createElement("div");
   private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
@@ -1889,7 +1987,6 @@ class DarkWar {
     const car = taurus(state);
     if (
       car &&
-      !this.isOnlineMode() &&
       (car.seats.includes(state.player.id) || inReach(state, state.player, car))
     ) {
       if (!this.vehicleHint.isConnected) {
@@ -1900,9 +1997,20 @@ class DarkWar {
       this.vehicleHint.hidden = false;
       const driving = car.seats.includes(state.player.id);
       const label = driving
-        ? Math.round(Math.hypot(car.velocityX, car.velocityY)) + " px/s · Exit"
+        ? (car.handingOver
+            ? "Braking"
+            : car.seats[0] === state.player.id
+              ? "Driver"
+              : "Passenger") +
+          " · " +
+          car.seats.length +
+          "/4 · " +
+          Math.round(Math.hypot(car.velocityX, car.velocityY)) +
+          " px/s · Exit"
         : car.condition
-          ? "Drive"
+          ? car.seats.length
+            ? "Ride"
+            : "Drive"
           : "Repair";
       this.vehicleHint.textContent =
         "Taurus · " +
@@ -2663,10 +2771,21 @@ class DarkWar {
     const car = taurus(ground);
     if (
       car &&
-      !this.isOnlineMode() &&
       (seated(ground, ground.player.id) || inReach(ground, ground.player, car))
     ) {
       this.inputHandler.resetKeys();
+      if (this.isOnlineMode()) {
+        this.dispatchOnlineAction({
+          type: "CAR",
+          operation: car.seats.includes(ground.player.id)
+            ? "exit"
+            : car.condition
+              ? "board"
+              : "repair",
+          generation: car.generation,
+        });
+        return;
+      }
       this.runOfflinePlayerCommand(CommandType.INTERACT, {
         type: "INTERACT",
         targetId: TAURUS_ID,

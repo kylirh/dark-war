@@ -1,6 +1,8 @@
 /** Authoritative interaction, access checks and occupied player poses. */
 import { VehicleEntity, taurus, YARD } from "../entities/vehicle-entity";
+import { SIM_DT_MS } from "./simulation/constants";
 import { EntityKind, GameState, Player, TileType } from "../types";
+import { emitPlayerAlert } from "../utils/player-alerts";
 import { setPositionFromGrid } from "../utils/helpers";
 import { wrapDelta, wrapValue } from "../utils/wrap";
 import { carSurface, overlapsCar, PARK, stopped } from "./vehicle-motion";
@@ -75,18 +77,36 @@ export function syncRiders(state: GameState, car: VehicleEntity): void {
   }
 }
 
+function timer(state: GameState, car: VehicleEntity): number {
+  return state.multiplayer.mode === "online" ? car.hostTick : state.sim.nowTick;
+}
+
 export function interactCar(state: GameState, player: Player): string {
   const car = taurus(state);
   if (!car || player.hp <= 0 || player.resting || player.fallDistance)
     return "Taurus unavailable.";
   if (car.seats.includes(player.id)) {
-    if (!stopped(car)) return "Brake to a stop before exiting.";
+    if (!stopped(car)) {
+      if (car.seats[0] === player.id || car.handingOver)
+        return "Brake to a stop before exiting.";
+      const start = car.requests.get(player.id);
+      if (start === undefined) {
+        car.requests.set(player.id, timer(state, car));
+        emitPlayerAlert(state, "Passenger wants to get out. Please stop.", {
+          audiencePlayerIds: [car.seats[0]],
+        });
+      } else if ((timer(state, car) - start) * SIM_DT_MS >= 10000) {
+        releaseRider(state, car, player);
+        return "Exited safely.";
+      }
+      return "Stop requested. Interact again after ten seconds to exit safely.";
+    }
     const exit =
       carSurface(car, state.tiles) > 0.55 && exitPosition(state, car);
     if (!exit) {
-      const start = car.requests.get(player.id) ?? state.sim.nowTick;
+      const start = car.requests.get(player.id) ?? timer(state, car);
       car.requests.set(player.id, start);
-      if (state.sim.nowTick - start < 100)
+      if ((timer(state, car) - start) * SIM_DT_MS < 5000)
         return "No dry exit. Wait five seconds and interact again to exit safely.";
     }
     releaseRider(state, car, player, exit || undefined);
@@ -101,7 +121,13 @@ export function interactCar(state: GameState, player: Player): string {
     car.contacts.clear();
     return "Taurus repaired. Interact again to drive.";
   }
-  if (car.seats.length) return "Driver seat occupied.";
+  if (car.seats.length >= 4) return "Car full.";
+  if (car.seats.length) {
+    car.seats.push(player.id);
+    syncRiders(state, car);
+    return "Hover Taurus · Passenger";
+  }
+  car.requests.clear();
   car.seats.push(player.id);
   car.generation++;
   car.controls = PARK;
@@ -168,7 +194,9 @@ export function recoverCar(state: GameState, car: VehicleEntity): void {
   car.contacts.clear();
   car.controls = PARK;
   car.generation++;
-  car.parkedSince = state.sim.nowTick;
+  car.requests.clear();
+  car.handingOver = false;
+  car.parkedSince = timer(state, car);
   for (const actor of state.entities) {
     if (
       (actor.kind === EntityKind.PLAYER || actor.kind === EntityKind.MONSTER) &&
@@ -194,6 +222,7 @@ export function releaseRider(
   car.requests.delete(player.id);
   if (index === 0) {
     car.controls = PARK;
+    car.handingOver = car.seats.length > 0 && !stopped(car);
     car.generation++;
   }
   player.velocityX = player.velocityY = 0;
@@ -203,8 +232,9 @@ export function releaseRider(
       drySpot(state, car, car.gridX, car.gridY, stopped(car) ? 9 : 44)),
   );
   if (!car.seats.length) {
+    car.handingOver = false;
     car.velocityX = car.velocityY = 0;
-    car.parkedSince = state.sim.nowTick;
+    car.parkedSince = timer(state, car);
     if (
       carSurface(car, state.tiles) <= 0.55 ||
       (!inReach(state, player, car) && !exitPosition(state, car))
@@ -219,7 +249,7 @@ export function resetStuckCar(state: GameState): string {
   if (
     car.seats.length ||
     !stopped(car) ||
-    state.sim.nowTick - car.parkedSince < 200
+    (timer(state, car) - car.parkedSince) * SIM_DT_MS < 10000
   )
     return "Leave the Taurus empty and stopped for ten seconds.";
   recoverCar(state, car);

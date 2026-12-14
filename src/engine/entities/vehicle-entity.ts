@@ -12,6 +12,20 @@ export class VehicleEntity extends GameEntity {
   seats: string[] = [];
   generation = 0;
   parkedSince = 0;
+  handingOver = false;
+  braking = true;
+  #hostTick = 0;
+  /** Unscaled server ticks. Resting and time dilation must never accelerate exit timers. */
+  get hostTick(): number {
+    return this.#hostTick;
+  }
+  #inputAge = 0;
+  /** Expire continuous LAN input even when the simulation clock slows. */
+  advanceInput(seconds: number): void {
+    this.#hostTick++;
+    this.#inputAge += seconds;
+    if (this.#inputAge >= 0.25) this.controls = PARK;
+  }
   #contacts = new Set<string>();
   #requests = new Map<string, number>();
   get contacts(): Set<string> {
@@ -32,6 +46,8 @@ export class VehicleEntity extends GameEntity {
   }
   set controls(value: DriveControls) {
     this.#controls = value;
+    this.#inputAge = 0;
+    this.braking = value.brake;
   }
 }
 

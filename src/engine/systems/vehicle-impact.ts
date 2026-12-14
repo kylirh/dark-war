@@ -109,6 +109,7 @@ export function moveTaurus(
       (!car.controls.throttle || car.controls.brake))
   )
     return;
+  const wasStopped = stopped(car);
   const actors = state.entities
     .filter(
       (e) =>
@@ -181,9 +182,12 @@ export function moveTaurus(
     if (!overlapsCar(car, state.tiles, x, y, actor ? 15 : 19))
       car.contacts.delete(key);
   }
-  if (!stopped(car)) {
-    car.requests.delete(car.seats[0]);
-  } else if (contacts.size) {
+  if (stopped(car) !== wasStopped) car.requests.clear();
+  if (stopped(car) && car.handingOver) {
+    car.handingOver = false;
+    car.generation++;
+  }
+  if (stopped(car) && contacts.size) {
     for (const key of contacts) car.contacts.add(key);
   }
   if (!loss) return;

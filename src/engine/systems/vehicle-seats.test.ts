@@ -64,3 +64,22 @@ it("offers a repeatable kit and one driveable car across offline saves", () => {
   expect(interactCar(restored, restored.player)).toBe("Parked.");
   expect(taurus(restored)?.seats).toEqual([]);
 });
+
+it("allows a passenger to leave after a sustained stop request without taking the wheel", () => {
+  const game = new Game({ mode: "online" });
+  game.reset(0);
+  const s = game.getState(),
+    car = taurus(s)!;
+  const passenger = game.addNetworkPlayer("passenger");
+  car.condition = 100;
+  car.seats = [s.player.id, passenger.id];
+  car.velocityY = -100;
+  expect(interactCar(s, passenger)).toContain("Stop requested");
+  for (let i = 0; i < 199; i++) car.advanceInput(0.05);
+  s.sim.nowTick += 500;
+  expect(interactCar(s, passenger)).toContain("Stop requested");
+  car.advanceInput(0.05);
+  expect(interactCar(s, passenger)).toContain("Exited safely");
+  expect(car.seats).toEqual([s.player.id]);
+  expect(car.velocityY).toBe(-100);
+});
