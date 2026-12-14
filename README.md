@@ -20,6 +20,21 @@ findable, unlimited CTDM time-dilation device in offline play, data-driven items
 monsters, save slots, LAN hosting/discovery in Electron, and join-by-address
 multiplayer.
 
+## Driving on Baddlar
+
+In a fresh game, ask Marda by the MegaCorp entrance for a free hovercar
+repair kit. Head east to the salvage yard just west of the Park Workshop.
+Stand beside the sea-green 1996 Ford Taurus and press **O** to repair it.
+Press **O** again to board.
+
+Use **W/S** for forward and reverse, **A/D** to steer, and **Space** to brake
+or drift. Stop on dry ground and press **O** to get out. On LAN the first
+player aboard drives. Three passengers can join while the car is stopped.
+Collisions can hurt bystanders and damage the car and terrain. If the
+Taurus breaks down, Marda can give you another kit.
+
+[Vehicle playtest and recovery instructions](docs/reviews/2026-12-14-vehicle-implementation.md)
+
 ## Spaceflight
 
 Follow the signs along the west side of MegaCorp to Baddlar Spaceport.

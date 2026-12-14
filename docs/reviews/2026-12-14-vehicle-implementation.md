@@ -2,6 +2,10 @@
 
 December 14, 2026 · Branch `feature/vehicles` · Base `2732c9e2`
 
+Merged into `main` at `17fc6823` after incorporating upstream through
+`16d71a91`. Integration checks passed with 1,212 Vitest tests, 14 Node tests,
+both type checks and the desktop and static web builds.
+
 ## Play the slice
 
 Start a new Baddlar game. Ask Marda for a hovercar kit beside the MegaCorp entrance (15, 56). Follow the path east to the SALVAGE sign west of the Park Workshop. The broken green Taurus is at (41, 63). Interact once to spend the kit and again to board. The default bindings are **O** for Interact, **W/S** for forward and reverse, **A/D** to steer and **Space** to brake or drift. Stop on land before exiting. Revisit Marda after a breakdown. If the car is wedged, leave it empty for ten seconds and choose **Reset stuck Taurus** in the game menu.

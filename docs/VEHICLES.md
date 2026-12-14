@@ -1,6 +1,6 @@
 # Dark War surface vehicles
 
-**Implemented for playtesting on `feature/vehicles` · December 14, 2026**
+**Implemented for playtesting on `main` · December 14, 2026**
 
 Read the [playtest instructions, review results and performance measurements](reviews/2026-12-14-vehicle-implementation.md). The design below records the intended behavior and verification targets.
 

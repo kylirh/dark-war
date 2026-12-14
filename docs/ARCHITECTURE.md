@@ -268,11 +268,18 @@ input sequence numbers; server snapshots acknowledge the highest processed
 sequence. Movement-only client prediction is reconciled against authoritative
 snapshots. Firing and hits remain server-authoritative.
 
-State broadcasts use keyframes and deltas. Protocol 31 carries the flight
+State broadcasts use keyframes and deltas. Protocol 31 introduced the flight
 stream in binary snapshots with per-pilot transfer epochs and deltas based on
-the last queued frame. Boarding switches the client to the flight stream.
+the last queued frame. Boarding a ship switches the client to the flight stream.
 Landing switches it back to ground snapshots. The host rejects mismatched
 protocol versions.
+
+Protocol 32 adds `CAR` interactions and `DRIVE` controls to the ground stream.
+The shared Taurus is a `VehicleEntity` on Baddlar. Its ordered seats, control
+generation, condition and pose travel in ground snapshots. The driver predicts
+motion. The host validates seat changes, repairs and impacts, and brakes on
+input timeout. After a room restart, riders resume on foot and the car keeps
+its condition. See [surface vehicles](VEHICLES.md).
 
 Simulated worlds are keyed by world-space and plane identity. Empty planes
 remain frozen; players may occupy different planes and migrate independently.
