@@ -27,7 +27,7 @@ function setup() {
   setPositionFromGrid(car, 40, 57);
   car.velocityX = 480;
   syncRiders(state, car);
-  return { state, car };
+  return { game, state, car };
 }
 it("charges once per wall hit, breaks and requires a fresh repair", () => {
   const { state, car } = setup();
@@ -119,4 +119,59 @@ it("keeps Marda's kit available after an impact she survives", () => {
   expect(startConversation(state, state.player, marda)).toBe(true);
   applyDialogueChoice(state, state.player, "repair-kit", 1);
   expect(state.player.repairKit).toBe(true);
+});
+
+it.each([
+  [90, 2, 1],
+  [195, 10, 3],
+  [410, 25, 6],
+])(
+  "hits a walking player at %i px/s while sparing occupants",
+  (speed, loss, damage) => {
+    const { game, state, car } = setup();
+    const walker = game.addNetworkPlayer("walker"),
+      passenger = game.addNetworkPlayer("passenger");
+    car.seats.push(passenger.id);
+    syncRiders(state, car);
+    setPositionFromGrid(walker, 41, 57);
+    walker.worldX += 1;
+    const before = walker.hp,
+      inside = passenger.hp;
+    car.velocityX = speed;
+    moveTaurus(state, car, 0.04);
+    processEventQueue(state);
+    expect(walker.hp).toBe(before - damage);
+    expect(passenger.hp).toBe(inside);
+    expect(car.condition).toBe(100 - loss);
+  },
+);
+it("reserves four distinct dry landings when breaking down in a tight space", () => {
+  const { game, state, car } = setup();
+  for (const id of ["a", "b", "c"])
+    car.seats.push(game.addNetworkPlayer(id).id);
+  syncRiders(state, car);
+  car.condition = 1;
+  for (let x = 39; x <= 42; x++)
+    for (const y of [56, 58]) setStateTile(state, x, y, TileType.WALL);
+  setStateTile(state, 42, 57, TileType.WALL);
+  for (let i = 0; i < 4; i++) moveTaurus(state, car, 0.05);
+  expect(car.condition).toBe(0);
+  expect(car.seats).toEqual([]);
+  expect(car.gridY).toBe(63);
+  expect(
+    new Set(state.players.map((p) => p.gridX + p.gridY * state.mapWidth)).size,
+  ).toBe(4);
+  for (const p of state.players)
+    expect(state.tiles.passable(p.gridX, p.gridY)).toBe(true);
+});
+it("returns Marda to the entrance if her route is cut off", () => {
+  const { state } = setup();
+  const marda = state.entityManager.getById(WORKSHOP_BUILDER_ID)!;
+  setPositionFromGrid(marda, 40, 51);
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++)
+      if (i || j) setStateTile(state, 40 + i, 51 + j, TileType.WALL);
+  state.sim.nowTick = 40;
+  ensureMechanic(state);
+  expect([marda.gridX, marda.gridY]).toEqual([15, 56]);
 });

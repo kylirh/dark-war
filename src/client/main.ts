@@ -1980,13 +1980,24 @@ class DarkWar {
     this.frameProfiler.frame(performance.now());
     this.vehicleHint.hidden = true;
     if (this.flight) {
+      Sound.hoverMotor();
       this.renderer.renderFlight(this.flight, alpha);
       return;
     }
     const state = this.game.getState();
     const car = taurus(state);
+    const showCar =
+      !this.characterModal.isOpen() &&
+      !this.isDialogueActive() &&
+      state.player.hp > 0;
+    Sound.hoverMotor(
+      showCar && car?.seats.includes(state.player.id)
+        ? Math.hypot(car.velocityX, car.velocityY)
+        : undefined,
+    );
     if (
       car &&
+      showCar &&
       (car.seats.includes(state.player.id) || inReach(state, state.player, car))
     ) {
       if (!this.vehicleHint.isConnected) {
@@ -2006,11 +2017,22 @@ class DarkWar {
           car.seats.length +
           "/4 · " +
           Math.round(Math.hypot(car.velocityX, car.velocityY)) +
-          " px/s · Exit"
+          " px/s · " +
+          (car.seats[0] === state.player.id
+            ? "Brake [" +
+              this.preferences.keyBindings.vehicleBrake.replace("Key", "") +
+              "] · Exit"
+            : car.velocityX || car.velocityY
+              ? "Ask to stop"
+              : "Exit")
         : car.condition
-          ? car.seats.length
-            ? "Ride"
-            : "Drive"
+          ? car.velocityX || car.velocityY
+            ? "Wait for a stop"
+            : car.seats.length >= 4
+              ? "Car full"
+              : car.seats.length
+                ? "Ride"
+                : "Drive"
           : "Repair";
       this.vehicleHint.textContent =
         "Taurus · " +
@@ -2657,6 +2679,9 @@ class DarkWar {
     if (!this.isOnlineMode()) {
       this.gameLoop.pause();
     }
+    this.inputHandler.resetKeys();
+    this.vehicleHint.hidden = true;
+    Sound.hoverMotor();
     this.inventoryBar.setVisible(false);
     this.characterModal.open(tab, state.player);
   }
@@ -2977,6 +3002,7 @@ class DarkWar {
     const pilot = state.player.pilot;
     if (
       this.flight ||
+      seated(state, state.player.id) ||
       !from ||
       !pilot?.hulls.includes(hull) ||
       cargoUnits(state.player) > maxCargo(hull, pilot.outfits?.[hull])
@@ -3685,6 +3711,7 @@ class DarkWar {
     if (BROWSER_DEVELOPMENT && this.checkpointBeforeReload) {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
+    Sound.hoverMotor();
     this.vehicleHint.remove();
     this.gameLoop.stop();
     this.flight?.dispose();

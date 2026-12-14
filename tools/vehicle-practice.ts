@@ -3,11 +3,11 @@ import { FlatTileSource } from "../src/engine/core/tile-source";
 import { TileType } from "../src/engine/types";
 import { driveCar } from "../src/engine/systems/vehicle-motion";
 import { wrapValue } from "../src/engine/utils/wrap";
-import { taurusArt } from "../src/client/systems/taurus-art";
 
 const ctx = document.querySelector("canvas")!.getContext("2d")!;
 const speed = document.querySelector("#speed")!;
-const car = taurusArt();
+const car = new Image();
+car.src = "/assets/img/taurus.png";
 const tiles = new FlatTileSource(Array(64 * 32).fill(TileType.GRASS), 64, 32);
 for (let x = 0; x < 64; x++) {
   for (let y = 10; y <= 21; y++)
@@ -76,7 +76,7 @@ function draw(now: number): void {
   ctx.translate(400, 240);
   ctx.rotate(pose.facingAngle);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(car, -28, -15);
+  ctx.drawImage(car, 64, 0, 64, 64, -32, -32, 64, 64);
   ctx.restore();
   speed.textContent =
     Math.round(Math.hypot(pose.velocityX, pose.velocityY)) + " px/s";

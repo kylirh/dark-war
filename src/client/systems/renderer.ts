@@ -1,4 +1,4 @@
-import { taurusArt } from "./taurus-art";
+import { WRECKS } from "../../engine/core/salvage-yard";
 import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
@@ -117,7 +117,26 @@ export interface MatterManipulatorOverlay {
  * Handles rendering the game using Pixi.js
  */
 export class Renderer {
-  private carTexture?: Texture;
+  private salvageSheet?: Texture;
+  private readonly salvageFrames = new Map<number, Texture>();
+  private previousCondition?: number;
+  private readonly reduceMotion =
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** Cache native pixel crops. Each half of a wreck has independent fog and damage. */
+  private salvageFrame(x: number, y: number, w = 32, h = 32): Texture {
+    const key = y * 256 + x;
+    let frame = this.salvageFrames.get(key);
+    if (!frame) {
+      frame = new Texture({
+        source: this.salvageSheet!.source,
+        frame: new Rectangle(x, y, w, h),
+      });
+      this.salvageFrames.set(key, frame);
+    }
+    return frame;
+  }
   private pixi: WebGLRenderer;
   private stage: Container;
   private readonly canvas: HTMLCanvasElement;
@@ -220,6 +239,8 @@ export class Renderer {
         this.spriteSheet.source.scaleMode = "nearest";
       }
       this.spriteSheetImage = await this.loadSpriteSheetImage(spriteSheetUrl);
+      this.salvageSheet = await Assets.load<Texture>("./assets/img/taurus.png");
+      this.salvageSheet.source.scaleMode = "nearest";
     } catch (error) {
       console.error("Failed to load sprite sheet:", error);
     } finally {
@@ -1243,6 +1264,16 @@ export class Renderer {
     const nowMs = this.getNowMs();
     const usingShadowFov = options.fov;
 
+    const car = taurus(state);
+    const aboard = car?.seats.includes(player.id);
+    if (
+      aboard &&
+      car &&
+      !this.reduceMotion &&
+      car.condition < (this.previousCondition ?? 0)
+    )
+      this.shakeIntensity = Math.max(this.shakeIntensity, 3);
+    this.previousCondition = car?.condition;
     // Screen shake — triggered by new explosion effects (ageTicks=0 = fresh this sim tick)
     const hasNewExplosion = effects.some(
       (e) => e.type === "explosion" && e.ageTicks === 0,
@@ -1267,8 +1298,9 @@ export class Renderer {
     const worldH = state.mapHeight * CELL_CONFIG.h;
 
     if ("worldX" in player) {
-      const targetX = (player as any).worldX;
-      const targetY = (player as any).worldY;
+      const lead = aboard && !this.reduceMotion ? 0.16 : 0;
+      const targetX = player.worldX + (car?.velocityX ?? 0) * lead;
+      const targetY = player.worldY + (car?.velocityY ?? 0) * lead;
       const playerWasHit =
         this.lastRenderedPlayerHp !== undefined &&
         player.hp < this.lastRenderedPlayerHp;
@@ -1592,7 +1624,62 @@ export class Renderer {
           continue;
         }
 
-        if (isProductionWater) {
+        const yard =
+          car &&
+          this.salvageSheet &&
+          mx >= 35 &&
+          mx <= 46 &&
+          my >= 59 &&
+          my <= 68;
+        const wreck =
+          yard && tileType === TileType.BUILDING
+            ? WRECKS.findIndex(
+                ([x, y]) => y === my && (x === mx || x + 1 === mx),
+              )
+            : -1;
+        if (
+          yard &&
+          (wreck >= 0 ||
+            tileType === TileType.RUBBLE ||
+            (my === 59 &&
+              (mx === 37 || mx === 38) &&
+              tileType === TileType.FENCE))
+        ) {
+          renderGround("prototype_dirt");
+          const extra = wreck === 1 || wreck === 6 ? 0 : wreck === 5 ? 1 : -1;
+          const frame =
+            wreck >= 0
+              ? this.salvageFrame(
+                  (extra >= 0 ? extra : wreck % 4) * 64 +
+                    (mx - WRECKS[wreck][0]) * 32,
+                  extra >= 0 ? 160 : 64 + 32 * Math.floor(wreck / 4),
+                )
+              : tileType === TileType.RUBBLE
+                ? this.salvageFrame(((mx + my * 2) % 4) * 32, 128)
+                : this.salvageFrame(128 + (mx - 37) * 32, 128);
+          const part = this.acquireSprite(frame);
+          part.position.set(screenX, screenY);
+          part.zIndex = tileSortY;
+          if (damage) part.tint = 0xc59c85;
+          applyFovAlpha(part);
+          this.entityContainer.addChild(part);
+        } else if (
+          yard &&
+          tileType === TileType.FLOOR &&
+          productionGround === GroundType.DIRT
+        ) {
+          renderGround(
+            coordinateHash % 3 ? "prototype_dirt" : "prototype_dirt_alt",
+          );
+          if (Math.abs(mx - 41) > 1 && coordinateHash % 3 !== 0) {
+            const scrap = this.acquireSprite(
+              this.salvageFrame(128 + 32 * (coordinateHash % 4), 160),
+            );
+            scrap.position.set(screenX, screenY);
+            applyFovAlpha(scrap);
+            this.mapContainer.addChild(scrap);
+          }
+        } else if (isProductionWater) {
           renderGround(
             productionGround === GroundType.WATER_DEEP
               ? "prototype_water_deep"
@@ -2138,7 +2225,6 @@ export class Renderer {
       this.entityContainer.addChild(core);
     };
 
-    const car = taurus(state);
     const renderDepthEntity = (
       entity: GameState["entities"][number],
       forceDead: boolean = false,
@@ -2156,14 +2242,56 @@ export class Renderer {
       if (car?.seats.includes(entity.id)) return;
       const { screenX, screenY, sortY } = getEntityScreenPosition(entity);
       if (entity.kind === EntityKind.VEHICLE) {
-        this.carTexture ??= Texture.from(taurusArt());
-        this.carTexture.source.scaleMode = "nearest";
-        const body = this.acquireSprite(this.carTexture);
+        if (!this.salvageSheet) return;
+        const speed = Math.hypot(entity.velocityX, entity.velocityY);
+        const angle = entity.facingAngle;
+        const afloat =
+          state.tiles.getTile(entity.gridX, entity.gridY) ===
+          TileType.WATER_SHALLOW;
+        const shadow = this.acquireSprite(this.salvageFrame(192, 0, 64, 64));
+        shadow.anchor.set(0.5);
+        shadow.position.set(screenX + 1, screenY + 3);
+        shadow.rotation = angle;
+        shadow.alpha = 0.45;
+        shadow.zIndex = sortY + 10;
+        this.entityContainer.addChild(shadow);
+        if (afloat && speed > 30 && !this.reduceMotion) {
+          const wake = this.acquireSprite(this.salvageFrame(192, 128, 64, 32));
+          wake.anchor.set(0.5);
+          wake.rotation = Math.atan2(entity.velocityY, entity.velocityX);
+          wake.position.set(
+            screenX - (entity.velocityX * 36) / speed,
+            screenY - (entity.velocityY * 36) / speed,
+          );
+          wake.alpha = 0.7 + 0.15 * Math.sin(nowMs / 95);
+          wake.zIndex = sortY + 9;
+          this.entityContainer.addChild(wake);
+        }
+        const braking = entity.braking && speed > 1;
+        const body = this.acquireSprite(
+          this.salvageFrame(
+            !entity.condition ? 0 : braking ? 128 : 64,
+            0,
+            64,
+            64,
+          ),
+        );
+        const lift = entity.condition
+          ? 4 + (this.reduceMotion ? 0 : Math.round(Math.sin(nowMs / 310)))
+          : 0;
         body.anchor.set(0.5);
-        body.position.set(screenX, screenY - (entity.condition ? 4 : 0));
-        body.rotation = entity.facingAngle;
+        body.position.set(screenX, screenY - lift);
+        body.rotation = angle;
         body.zIndex = sortY + 12;
-        body.tint = entity.condition ? 0xffffff : 0xaca18a;
+        if (entity.condition)
+          this.addGlow(
+            this.entityContainer,
+            "rgba(82, 246, 239, 0.32)",
+            screenX,
+            screenY + 4,
+            sortY + 11,
+            0.75,
+          );
         this.entityContainer.addChild(body);
         return;
       }

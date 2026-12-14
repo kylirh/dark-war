@@ -45,6 +45,14 @@
       "height": 3296,
       "tileWidth": 32,
       "tileHeight": 32
+    },
+    {
+      "key": "taurus",
+      "image": "assets/img/taurus.png",
+      "width": 256,
+      "height": 320,
+      "tileWidth": 32,
+      "tileHeight": 32
     }
   ],
   "aseprite": [],

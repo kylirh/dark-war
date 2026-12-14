@@ -128,3 +128,19 @@ the crooked original tri-corne hat, sampled into a rusted palette.
 > straight along their length with painted spiral stripes. Big clean clusters,
 > limited palettes, playful outline-free chunky pixel art that reads at 32px,
 > original designs.
+
+## Hover Taurus and salvage yard
+
+The original pixel artwork in `taurus.aseprite` uses a 32 px grid. The brief
+was a faded sea-green 1996 family sedan on four recessed hover pods, a coral
+replacement panel, rounded glass, warm highlights and cool shadows among
+stripped cars and scrap. The sheet includes centered pivot, door and pod
+slices. Row zero holds 64 × 64 broken, running, braking and contact shadow
+frames with the nose east. The next rows hold wreck halves, scrap, the sign,
+wake, stacks and litter. The bottom eight heading studies are for reference.
+Runtime uses nearest-neighbor rotation to track the continuous collision body.
+
+Export the whole sheet with
+`aseprite -b assets-src/production/taurus.aseprite --save-as app/assets/img/taurus.png`
+and run `npm run gen:visual-assets` to validate the atlas. The committed PNG
+keeps builds independent of an Aseprite installation.

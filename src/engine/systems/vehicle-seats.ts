@@ -38,6 +38,7 @@ export function inReach(
 export function exitPosition(
   state: GameState,
   car: VehicleEntity,
+  reserved: readonly [number, number][] = [],
 ): [number, number] | undefined {
   for (const [dx, dy] of [
     [0, -1],
@@ -61,7 +62,11 @@ export function exitPosition(
     )
       continue;
 
-    if (safeFoot(state, car, x, y)) return [x, y];
+    if (
+      !reserved.some(([rx, ry]) => rx === x && ry === y) &&
+      safeFoot(state, car, x, y)
+    )
+      return [x, y];
   }
   return undefined;
 }
@@ -145,6 +150,7 @@ export function safeFoot(
 ): boolean {
   if (
     !state.tiles.passable(x, y) ||
+    state.portals.some(({ source }) => source.x === x && source.y === y) ||
     [TileType.HOLE, TileType.STAIRS_UP, TileType.STAIRS_DOWN].includes(
       state.tiles.getTile(x, y),
     )
@@ -179,6 +185,11 @@ export function drySpot(
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
         const x = wrapValue(cx + dx, state.mapWidth),
           y = wrapValue(cy + dy, state.mapHeight);
+        if (!stopped(car)) {
+          const rx = wrapDelta(car.worldX, x * 32 + 16, state.mapWidth * 32),
+            ry = wrapDelta(car.worldY, y * 32 + 16, state.mapHeight * 32);
+          if (rx * car.velocityX + ry * car.velocityY > 0) continue;
+        }
         if (safeFoot(state, car, x, y, clearance)) return [x, y];
       }
     }

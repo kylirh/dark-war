@@ -31,6 +31,8 @@ function hitStructure(
   y: number,
   amount: number,
 ): void {
+  if (state.portals.some(({ source }) => source.x === x && source.y === y))
+    return;
   const index = state.worldPlane.indexFor(x, y);
   const tile = state.tiles.getTile(x, y);
   const layers = state.worldPlane.layers;
@@ -201,10 +203,20 @@ export function moveTaurus(
   emitPlayerAlert(state, "Taurus broken. Get a repair kit from Marda.", {
     audiencePlayerIds: [...car.seats],
   });
-  if (carSurface(car, state.tiles) <= 0.55 || !exitPosition(state, car))
+  const riders = state.players.filter((p) => car.seats.includes(p.id));
+  const exits: [number, number][] = [];
+  if (carSurface(car, state.tiles) > 0.55) {
+    while (exits.length < riders.length) {
+      const position = exitPosition(state, car, exits);
+      if (!position) break;
+      exits.push(position);
+    }
+  }
+  if (exits.length < riders.length) {
     recoverCar(state, car);
-  for (const player of state.players) {
-    if (car.seats.includes(player.id))
-      releaseRider(state, car, player, exitPosition(state, car));
+    exits.length = 0;
+  }
+  for (const [i, player] of riders.entries()) {
+    releaseRider(state, car, player, exits[i] ?? exitPosition(state, car));
   }
 }

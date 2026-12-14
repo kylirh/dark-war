@@ -405,6 +405,7 @@ export class Physics {
     entity.prevWorldY = entity.worldY;
 
     this.applyVelocityAndClamp(state, entity, dt, PLAYER_RADIUS);
+    this.blockWalkingThroughCar(state, entity, PLAYER_RADIUS);
 
     body.setPosition(entity.worldX, entity.worldY);
     this.system.update();
@@ -587,27 +588,7 @@ export class Physics {
       // player (e.g. spider venom) covers less ground per step.
       this.applyVelocityAndClamp(state, entity, dt, entityRadius);
 
-      if (
-        car &&
-        this.isSolidActor(entity) &&
-        overlapsCar(
-          car,
-          state.tiles,
-          entity.worldX,
-          entity.worldY,
-          entityRadius,
-        ) &&
-        !overlapsCar(
-          car,
-          state.tiles,
-          entity.prevWorldX,
-          entity.prevWorldY,
-          entityRadius,
-        )
-      ) {
-        entity.worldX = entity.prevWorldX;
-        entity.worldY = entity.prevWorldY;
-      }
+      if (car) this.blockWalkingThroughCar(state, entity, entityRadius);
       // Update physics body position
       if (entity.physicsBody) {
         entity.physicsBody.setPosition(entity.worldX, entity.worldY);
@@ -750,6 +731,35 @@ export class Physics {
   /**
    * Actors occupy space. Projectiles, items, and explosives remain trigger-like.
    */
+  private blockWalkingThroughCar(
+    state: GameState,
+    entity: GameEntity,
+    entityRadius: number,
+  ): void {
+    const car = taurus(state);
+    if (
+      car &&
+      this.isSolidActor(entity) &&
+      overlapsCar(
+        car,
+        state.tiles,
+        entity.worldX,
+        entity.worldY,
+        entityRadius,
+      ) &&
+      !overlapsCar(
+        car,
+        state.tiles,
+        entity.prevWorldX,
+        entity.prevWorldY,
+        entityRadius,
+      )
+    ) {
+      entity.worldX = entity.prevWorldX;
+      entity.worldY = entity.prevWorldY;
+    }
+  }
+
   private isSolidActor(entity: GameEntity): boolean {
     if (
       entity.kind !== EntityKind.PLAYER &&
