@@ -23,9 +23,21 @@ import {
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 
 export type NetworkAction =
+  | {
+      type: "CAR";
+      operation: "board" | "repair" | "reset" | "exit";
+      generation: number;
+    }
+  | {
+      type: "DRIVE";
+      generation: number;
+      throttle: number;
+      steer: number;
+      brake: boolean;
+    }
   | {
       type: "FIRE";
       dx: number;
@@ -131,6 +143,16 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
       typeof action.hull === "string" &&
       Object.prototype.hasOwnProperty.call(HULLS, action.hull),
     PORT_SERVICE: (): boolean => isPortAction(action),
+    CAR: () =>
+      Number.isSafeInteger(action.generation) &&
+      ["board", "repair", "reset", "exit"].some(
+        (op) => op === action.operation,
+      ),
+    DRIVE: () =>
+      Number.isSafeInteger(action.generation) &&
+      [-1, 0, 1].some((n) => n === action.throttle) &&
+      [-1, 0, 1].some((n) => n === action.steer) &&
+      typeof action.brake === "boolean",
     CRAFT: (): boolean =>
       typeof action.recipeId === "string" &&
       /^[a-z][a-z-]{0,39}$/.test(action.recipeId),

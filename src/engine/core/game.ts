@@ -1,3 +1,6 @@
+import { carSurface, overlapsCar } from "../systems/vehicle-motion";
+import { recoverCar, syncRiders } from "../systems/vehicle-seats";
+import { VehicleEntity, TAURUS_ID, taurus } from "../entities/vehicle-entity";
 import {
   createFlightDestination,
   flightDockFor,
@@ -1811,6 +1814,13 @@ export class Game {
       });
     }
 
+    const car = taurus(this.state);
+    if (car && this.multiplayerMode === "offline") {
+      if (car.seats[0] !== this.state.player.id || this.state.player.hp <= 0)
+        car.seats = [];
+      if (!carSurface(car, this.state.tiles)) recoverCar(this.state, car);
+      if (car.seats.length) syncRiders(this.state, car);
+    }
     this.isDead = false;
     this.normalizeCurrentCompletedExploration();
     this.updateFOV();
@@ -1877,7 +1887,41 @@ export class Game {
     levelKind: LevelKind,
   ): Entity[] {
     const hydrated: Entity[] = [];
+    let foundCar = false;
     for (const entity of entities) {
+      if (entity.kind === EntityKind.VEHICLE) {
+        if (
+          foundCar ||
+          levelKind !== "outside" ||
+          entity.id !== TAURUS_ID ||
+          !Array.isArray(entity.seats) ||
+          entity.seats.length > 4 ||
+          new Set(entity.seats).size !== entity.seats.length ||
+          entity.seats.some((id) => typeof id !== "string") ||
+          !Number.isSafeInteger(entity.generation) ||
+          ![
+            entity.worldX,
+            entity.worldY,
+            entity.facingAngle,
+            entity.velocityX,
+            entity.velocityY,
+            entity.condition,
+          ].every(Number.isFinite) ||
+          entity.condition < 0 ||
+          entity.condition > 100
+        )
+          throw new Error("Invalid Taurus save");
+        foundCar = true;
+        const car = Object.assign(new VehicleEntity(), entity, {
+          seats: [...entity.seats],
+        });
+        if (this.multiplayerMode === "offline") {
+          car.velocityX = car.velocityY = 0;
+          car.seats = car.condition > 0 ? car.seats.slice(0, 1) : [];
+        }
+        hydrated.push(car);
+        continue;
+      }
       if (
         entity.kind === EntityKind.MONSTER &&
         ((entity.type as string) === "tri-corne-horse" ||
@@ -2265,12 +2309,22 @@ export class Game {
       queue.push([x, y]);
     };
 
+    const vehicle = taurus(this.state);
     enqueue(preferred[0], preferred[1]);
     let head = 0;
     while (head < queue.length) {
       const [x, y] = queue[head++];
       if (
         this.state.tiles.passable(x, y) &&
+        (!vehicle ||
+          (!overlapsCar(
+            vehicle,
+            this.state.tiles,
+            x * 32 + 16,
+            y * 32 + 16,
+            9,
+          ) &&
+            this.state.tiles.getTile(x, y) !== TileType.HOLE)) &&
         !isTileOccupiedByActor(this.state, x, y, ignoredActorId)
       ) {
         return [x, y];

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Taurus handling lab</title>
+  <style>
+    body {
+      margin: 0;
+      background: #122832;
+      color: #fff1cf;
+      text-align: center;
+      font: 16px system-ui;
+    }
+    canvas {
+      width: min(100vw, 960px);
+      image-rendering: pixelated;
+    }
+  </style>
+  <p>W/S accelerate and reverse · A/D steer · Shift brake or drift · R reset</p>
+  <canvas width="800" height="480"></canvas>
+  <p id="speed"></p>
+  <script type="module" src="./vehicle-practice.ts"></script>
+</html>

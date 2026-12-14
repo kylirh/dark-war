@@ -39,6 +39,9 @@ import { Game } from "../engine/core/game";
 import { GameLoop } from "../engine/core/game-loop";
 import { isDebug, setDebug, toggleDebug } from "../engine/utils/debug";
 import { GameEntity } from "../engine/entities/game-entity";
+import { taurus, seated, TAURUS_ID } from "../engine/entities/vehicle-entity";
+import { driveCar, DriveControls } from "../engine/systems/vehicle-motion";
+import { inReach, syncRiders } from "../engine/systems/vehicle-seats";
 import { InputCallbacks, InputHandler } from "./systems/input";
 import { PLAYER_BASE_SPEED } from "../engine/utils/player-stats";
 import { MouseTracker } from "./systems/mouse-tracker";
@@ -640,6 +643,25 @@ class DarkWar {
       this.characterModal.renderInventory(state.player);
     };
     this.characterModal.onNewGame = () => this.handleNewGame();
+    this.characterModal.onResetTaurus = () => {
+      if (this.isOnlineMode()) {
+        const car = taurus(this.game.getState());
+        if (car)
+          this.dispatchOnlineAction({
+            type: "CAR",
+            operation: "reset",
+            generation: car.generation,
+          });
+        else this.ui.showAlert("Return to Baddlar first.");
+      } else
+        this.runOfflinePlayerCommand(CommandType.INTERACT, {
+          type: "INTERACT",
+          targetId: TAURUS_ID,
+          resetCar: true,
+          x: 0,
+          y: 0,
+        });
+    };
     this.characterModal.onSave = () => this.handleSave();
     this.characterModal.onLoad = () => this.handleLoad();
     this.characterModal.onQuit = () => this.handleQuit();
@@ -920,7 +942,8 @@ class DarkWar {
       this.render();
     });
 
-    client.onState((serializedState) => {
+    client.onState((serializedState, keyframe) => {
+      if (keyframe) this.pendingDrives = [];
       if (this.flight) {
         this.disposeFlight();
         this.hasOnlineSnapshot = false;
@@ -1011,6 +1034,8 @@ class DarkWar {
     // Capture the predicted local-player position before the authoritative
     // state overwrites it, so we can reconcile rather than hard-snap.
     const previousPlayer = this.game.getState().player;
+    const before = taurus(this.game.getState());
+    const mounted = previousPlayer && before?.seats.includes(previousPlayer.id);
     const hadPrediction =
       this.onlineConnected && previousPlayer != null && previousPlayer.hp > 0;
     const predictedX = previousPlayer?.worldX;
@@ -1020,7 +1045,40 @@ class DarkWar {
     const state = this.game.getState();
     const player = state.player;
 
+    const car = taurus(state);
+    const aboard = car?.seats.includes(player.id);
     if (
+      !!mounted !== !!aboard ||
+      (aboard && before?.generation !== car?.generation)
+    ) {
+      this.inputHandler.resetKeys();
+      this.cancelAutoMove();
+      this.localInputVx = this.localInputVy = 0;
+    }
+    if (
+      !car ||
+      !aboard ||
+      car.generation !== before?.generation ||
+      car.seats[0] !== player.id ||
+      car.handingOver
+    ) {
+      this.pendingDrives = [];
+      if (car?.generation !== before?.generation) {
+        this.entityInterp.delete(TAURUS_ID);
+        this.entityDisplay.delete(TAURUS_ID);
+      }
+    } else {
+      const ack = this.multiplayerClient?.getLastAckedSeq() ?? 0;
+      this.pendingDrives = this.pendingDrives.filter(
+        (sample) => sample.seq > ack,
+      );
+      for (const sample of this.pendingDrives)
+        driveCar(car, sample.input, sample.dt, state.tiles);
+      syncRiders(state, car);
+    }
+    if (
+      !mounted &&
+      !aboard &&
       hadPrediction &&
       this.hasOnlineSnapshot &&
       predictedX !== undefined &&
@@ -1082,6 +1140,12 @@ class DarkWar {
 
     for (const e of state.entities) {
       if (!("worldX" in e) || e.id === localId) continue;
+      if (
+        e.kind === EntityKind.VEHICLE &&
+        e.seats[0] === localId &&
+        !e.handingOver
+      )
+        continue;
       const buf = this.entityInterp.get(e.id);
       if (!buf || buf.length < 2) continue;
 
@@ -1099,8 +1163,15 @@ class DarkWar {
       }
       const span = s1.t - s0.t;
       const a = span > 0 ? (renderTime - s0.t) / span : 0;
-      const ix = s0.x + (s1.x - s0.x) * a;
-      const iy = s0.y + (s1.y - s0.y) * a;
+      const across = state.levelKind === "outside";
+      const ix =
+        s0.x +
+        (across ? wrapDelta(s0.x, s1.x, state.mapWidth * 32) : s1.x - s0.x) *
+          Math.max(0, a);
+      const iy =
+        s0.y +
+        (across ? wrapDelta(s0.y, s1.y, state.mapHeight * 32) : s1.y - s0.y) *
+          Math.max(0, a);
 
       const ent = e as GameEntity;
       const prev = this.entityDisplay.get(e.id) ?? { x: ix, y: iy };
@@ -1110,6 +1181,8 @@ class DarkWar {
       ent.worldY = iy;
       this.entityDisplay.set(e.id, { x: ix, y: iy });
     }
+    const car = taurus(state);
+    if (car) syncRiders(state, car);
   }
 
   /**
@@ -1445,6 +1518,7 @@ class DarkWar {
   }
 
   private triggerRightClickMove(tileX: number, tileY: number): void {
+    if (seated(this.game.getState(), this.game.getState().player.id)) return;
     const state = this.game.getState();
     if (this.isLocalPlayerDead()) return;
     this.stopAutoMove(state);
@@ -1714,8 +1788,39 @@ class DarkWar {
       } else if (this.hasOnlineSnapshot) {
         // Advance click-to-move first so the steering velocity it sets feeds
         // this frame's prediction and gets sent to the server.
-        this.updateAutoMove(state);
-        this.predictLocalPlayer(state, dt);
+        const car = taurus(state);
+        if (!car?.seats.includes(state.player.id)) {
+          this.updateAutoMove(state);
+          this.predictLocalPlayer(state, dt);
+        } else if (car.seats[0] === state.player.id && !car.handingOver) {
+          const client = this.getReadyOnlineClient();
+          if (client) {
+            const input = this.inputHandler.driveControls();
+            let sample = this.pendingDrives.at(-1);
+            if (
+              !sample ||
+              sample.elapsed >= 0.05 - 1e-6 ||
+              input.brake !== sample.input.brake ||
+              input.throttle !== sample.input.throttle ||
+              input.steer !== sample.input.steer
+            ) {
+              const seq = client.sendAction({
+                type: "DRIVE",
+                generation: car.generation,
+                ...input,
+              });
+              sample = { seq, input, dt: 0, elapsed: 0 };
+              this.pendingDrives.push(sample);
+              if (this.pendingDrives.length > 12) this.pendingDrives.shift();
+            }
+            const scaled = dt * state.sim.timeScale;
+            sample.elapsed += dt;
+            sample.dt += scaled;
+            car.prevWorldX = car.worldX;
+            car.prevWorldY = car.worldY;
+            driveCar(car, input, scaled, state.tiles);
+          }
+        }
         // Glide remote entities between snapshots.
         this.interpolateRemoteEntities(state);
       }
@@ -1751,6 +1856,9 @@ class DarkWar {
     // Apply time scaling to deltaTime
     const scaledDt = dt * state.sim.timeScale * REAL_TIME_SPEED;
 
+    const car = taurus(state);
+    if (car?.seats[0] === state.player.id)
+      car.controls = this.inputHandler.driveControls();
     // Update physics (smooth movement with time scaling)
     this.physics.updatePhysics(state, scaledDt);
 
@@ -1861,13 +1969,80 @@ class DarkWar {
   /**
    * Render game at variable framerate with interpolation (called by GameLoop)
    */
+  private pendingDrives: {
+    seq: number;
+    input: DriveControls;
+    elapsed: number;
+    dt: number;
+  }[] = [];
+  private readonly vehicleHint = document.createElement("div");
   private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
+    this.vehicleHint.hidden = true;
     if (this.flight) {
+      Sound.hoverMotor();
       this.renderer.renderFlight(this.flight, alpha);
       return;
     }
     const state = this.game.getState();
+    const car = taurus(state);
+    const showCar =
+      !this.characterModal.isOpen() &&
+      !this.isDialogueActive() &&
+      state.player.hp > 0;
+    Sound.hoverMotor(
+      showCar && car?.seats.includes(state.player.id)
+        ? Math.hypot(car.velocityX, car.velocityY)
+        : undefined,
+    );
+    if (
+      car &&
+      showCar &&
+      (car.seats.includes(state.player.id) || inReach(state, state.player, car))
+    ) {
+      if (!this.vehicleHint.isConnected) {
+        this.vehicleHint.style.cssText =
+          "position:fixed;bottom:18%;left:50%;transform:translateX(-50%);background:#12383deb;color:#fff4d6;border:1px solid #7cccae;padding:7px 13px;border-radius:8px;font:600 14px system-ui;pointer-events:none;z-index:12";
+        document.body.append(this.vehicleHint);
+      }
+      this.vehicleHint.hidden = false;
+      const driving = car.seats.includes(state.player.id);
+      const label = driving
+        ? (car.handingOver
+            ? "Braking"
+            : car.seats[0] === state.player.id
+              ? "Driver"
+              : "Passenger") +
+          " · " +
+          car.seats.length +
+          "/4 · " +
+          Math.round(Math.hypot(car.velocityX, car.velocityY)) +
+          " px/s · " +
+          (car.seats[0] === state.player.id
+            ? "Brake [" +
+              this.preferences.keyBindings.vehicleBrake.replace("Key", "") +
+              "] · Exit"
+            : car.velocityX || car.velocityY
+              ? "Ask to stop"
+              : "Exit")
+        : car.condition
+          ? car.velocityX || car.velocityY
+            ? "Wait for a stop"
+            : car.seats.length >= 4
+              ? "Car full"
+              : car.seats.length
+                ? "Ride"
+                : "Drive"
+          : "Repair";
+      this.vehicleHint.textContent =
+        "Taurus · " +
+        car.condition +
+        "% · " +
+        label +
+        " [" +
+        this.preferences.keyBindings.interact.replace("Key", "") +
+        "]";
+    }
     if (!this.isOnlineMode()) this.consumePendingAlerts(state);
     const isDead = this.isLocalPlayerDead();
 
@@ -2019,6 +2194,11 @@ class DarkWar {
 
   private handleUpdateVelocity(vx: number, vy: number): void {
     const state = this.game.getState();
+    if (seated(state, state.player.id)) {
+      this.renderer.requestPlayerCameraFollow(state.player);
+      this.localInputVx = this.localInputVy = 0;
+      return;
+    }
     const player = state.player;
 
     if (player.resting) {
@@ -2120,6 +2300,10 @@ class DarkWar {
   }
 
   private updateAutoMove(state: ReturnType<Game["getState"]>): void {
+    if (seated(state, state.player.id)) {
+      this.cancelAutoMove();
+      return;
+    }
     if (!this.autoMovePath || this.autoMovePath.length === 0) {
       return;
     }
@@ -2495,6 +2679,9 @@ class DarkWar {
     if (!this.isOnlineMode()) {
       this.gameLoop.pause();
     }
+    this.inputHandler.resetKeys();
+    this.vehicleHint.hidden = true;
+    Sound.hoverMotor();
     this.inventoryBar.setVisible(false);
     this.characterModal.open(tab, state.player);
   }
@@ -2605,6 +2792,34 @@ class DarkWar {
 
     this.cancelAutoMove();
 
+    const ground = this.game.getState();
+    const car = taurus(ground);
+    if (
+      car &&
+      (seated(ground, ground.player.id) || inReach(ground, ground.player, car))
+    ) {
+      this.inputHandler.resetKeys();
+      if (this.isOnlineMode()) {
+        this.dispatchOnlineAction({
+          type: "CAR",
+          operation: car.seats.includes(ground.player.id)
+            ? "exit"
+            : car.condition
+              ? "board"
+              : "repair",
+          generation: car.generation,
+        });
+        return;
+      }
+      this.runOfflinePlayerCommand(CommandType.INTERACT, {
+        type: "INTERACT",
+        targetId: TAURUS_ID,
+        x: car.gridX,
+        y: car.gridY,
+      });
+      this.inputHandler.resetKeys();
+      return;
+    }
     // Show prompt if no direction given
     if (dx === 0 && dy === 0) {
       this.ui.showAlert("Which direction?");
@@ -2787,6 +3002,7 @@ class DarkWar {
     const pilot = state.player.pilot;
     if (
       this.flight ||
+      seated(state, state.player.id) ||
       !from ||
       !pilot?.hulls.includes(hull) ||
       cargoUnits(state.player) > maxCargo(hull, pilot.outfits?.[hull])
@@ -3495,6 +3711,8 @@ class DarkWar {
     if (BROWSER_DEVELOPMENT && this.checkpointBeforeReload) {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
+    Sound.hoverMotor();
+    this.vehicleHint.remove();
     this.gameLoop.stop();
     this.flight?.dispose();
     this.flight = null;

@@ -18,6 +18,7 @@ const BINDINGS = [
   ["flightPractice", "Flight · Opt-in practice", "KeyP"],
   ["flightChart", "Flight · System chart", "KeyM"],
   ["flightCruise", "Flight · Cruise assist", "KeyC"],
+  ["vehicleBrake", "Driving · Brake / drift", "Space"],
   ["moveUp", "Move Up", "KeyW"],
   ["moveLeft", "Move Left", "KeyA"],
   ["moveDown", "Move Down", "KeyS"],

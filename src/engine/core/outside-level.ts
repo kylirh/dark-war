@@ -1,3 +1,5 @@
+import { VehicleEntity, TAURUS_ID } from "../entities/vehicle-entity";
+import { stampSalvageYard } from "./salvage-yard";
 import { SPACEPORT_ENTRANCE } from "./spaceport-world";
 import { SURFACE_STAIRS_DOWN } from "./vertical-layout";
 import {
@@ -32,7 +34,7 @@ import {
 import { signPlacementFromMarker } from "./signs";
 
 export interface OutsideLevelData extends Omit<DungeonData, "map"> {
-  entities: Array<ItemEntity | MonsterEntity>;
+  entities: Entity[];
   worldPlane: WorldPlane;
   workshopDoor: [number, number];
   signs: SignPlacement[];
@@ -43,8 +45,8 @@ const WIDTH = OUTSIDE_MAP_WIDTH;
 const HEIGHT = OUTSIDE_MAP_HEIGHT;
 export const OUTSIDE_CAVE_MOUTH: readonly [number, number] = [62, 40];
 const PARK_WORKSHOP_ORIGIN: readonly [number, number] = [57, 56];
-/** Where the workshop builder greets the player, just east of the start. */
-const BUILDER_START: readonly [number, number] = [15, 58];
+/** Where the workshop builder greets the player, beside the MegaCorp doors. */
+const BUILDER_START: readonly [number, number] = [15, 56];
 
 /** Resolve the workshop entrance from its Tiled-authored portal marker. */
 export function parkWorkshopDoor(): [number, number] {
@@ -133,9 +135,7 @@ export function createOutsideLevel(): OutsideLevelData {
 
   // The workshop builder gives the player the CTDM and Matter Manipulator in
   // conversation. The pickaxe remains available near the starting workshop.
-  const entities: Array<ItemEntity | MonsterEntity> = [
-    new ItemEntity(14, 58, ItemType.PICKAXE),
-  ];
+  const entities: Entity[] = [new ItemEntity(14, 58, ItemType.PICKAXE)];
   const consumedSpawnMarkers = new Set<string>();
   const outsideAddress = { spaceId: "outside", planeId: "surface" };
 
@@ -155,6 +155,13 @@ export function createOutsideLevel(): OutsideLevelData {
     PARK_WORKSHOP_ORIGIN[0],
     PARK_WORKSHOP_ORIGIN[1],
   );
+  stampSalvageYard(worldPlane);
+  const car = consumeSpawnMarker(
+    consumedSpawnMarkers,
+    TAURUS_ID,
+    () => new VehicleEntity(),
+  );
+  if (car) entities.push(car);
   const signs: SignPlacement[] = [
     {
       id: "outside/surface:sign:park-welcome",

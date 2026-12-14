@@ -1,3 +1,13 @@
+import { taurus, seated } from "../src/engine/entities/vehicle-entity";
+import {
+  interactCar,
+  releaseRider,
+  resetStuckCar,
+  recoverCar,
+  exitPosition,
+} from "../src/engine/systems/vehicle-seats";
+import { carSurface } from "../src/engine/systems/vehicle-motion";
+import { emitPlayerAlert } from "../src/engine/utils/player-alerts";
 import { flightTowReady } from "../src/engine/flight/flight-ecology";
 import { inProtectedAirspace } from "../src/engine/flight/flight-combat";
 import {
@@ -301,7 +311,20 @@ export class RoomSession {
       for (const player of [...world.game.getState().players]) {
         world.game.detachPlayer(player.id);
       }
-      world.physics.rebuildAll(world.game.getState());
+      const ground = world.game.getState();
+      const car = taurus(ground);
+      if (car) {
+        car.seats = [];
+        car.parkedSince = 0;
+        car.velocityX = car.velocityY = 0;
+        car.handingOver = false;
+        car.braking = true;
+        car.generation++;
+        if (carSurface(car, ground.tiles) <= 0.55 || !exitPosition(ground, car))
+          recoverCar(ground, car);
+        // resumeNetworkPlayer reserves a distinct walkable tile clear of the car on join.
+      }
+      world.physics.rebuildAll(ground);
     }
     // Pre-create the entry world (the outside city, depth 0).
     this.getOrCreateDepthWorld(0);
@@ -322,7 +345,7 @@ export class RoomSession {
         ) &&
         ![...this.worlds.values()].some(({ game }) => {
           const state = game.getState();
-          if (state.worldPlane.plots.size > 0) return true;
+          if (state.worldPlane.plots.size > 0 || taurus(state)) return true;
           if (state.levelKind !== "outside") return false;
           const herd = state.entities.filter(
             (entity) =>
@@ -936,6 +959,14 @@ export class RoomSession {
     const client = this.clients.get(socket);
     if (!client) return;
 
+    const departure = this.worldOfPlayer(client.playerId)?.game;
+    const rider = departure?.getPlayerById(client.playerId);
+    if (departure && rider) {
+      const state = departure.getState(),
+        car = taurus(state);
+      if (car?.seats.includes(rider.id))
+        releaseRider(state, car, rider, exitPosition(state, car));
+    }
     const savedPilot = this.capturePilot(client);
     const ship = savedPilot?.ship;
     if (
@@ -1049,6 +1080,14 @@ export class RoomSession {
       client.flightNeedsKeyframe = true;
       return;
     }
+    if (
+      ["flight_board", "velocity", "select_weapon", "inventory_swap"].includes(
+        message.type,
+      )
+    ) {
+      const surface = this.worldOfPlayer(client.playerId)?.game.getState();
+      if (surface && seated(surface, client.playerId)) return;
+    }
     if (message.type === "flight_board") {
       this.boardHull(client, message.hull);
       return;
@@ -1108,7 +1147,9 @@ export class RoomSession {
         return;
       }
       if (
-        (message.action.type === "CRAFT" ||
+        (message.action.type === "CAR" ||
+          message.action.type === "DRIVE" ||
+          message.action.type === "CRAFT" ||
           message.action.type === "BUY_HULL" ||
           message.action.type === "PORT_SERVICE" ||
           message.action.type === "EQUIPMENT" ||
@@ -1223,6 +1264,47 @@ export class RoomSession {
     )
       return;
 
+    const car = taurus(state);
+    if (action.type === "DRIVE") {
+      if (
+        car &&
+        car.condition &&
+        !car.handingOver &&
+        car.seats[0] === playerId &&
+        car.generation === action.generation
+      )
+        car.controls = {
+          throttle: action.throttle,
+          steer: action.steer,
+          brake: action.brake,
+        };
+      return;
+    }
+    if (action.type === "CAR") {
+      if (!car) return;
+      const aboard = car.seats.includes(playerId);
+      if (action.operation === "exit" ? !aboard : aboard) return;
+      // Socket callbacks run serially. A first driver increments the control
+      // generation, but other players may have seen that same empty car.
+      if (
+        action.generation !== car.generation &&
+        !(
+          action.operation === "board" &&
+          car.seats.length &&
+          action.generation === car.generation - 1
+        )
+      )
+        return;
+      if (action.operation === "repair" && car.condition) return;
+      if (action.operation === "board" && !car.condition) return;
+      const result =
+        action.operation === "reset"
+          ? resetStuckCar(state)
+          : interactCar(state, player);
+      emitPlayerAlert(state, result, { audiencePlayerIds: [playerId] });
+      return;
+    }
+    if (car?.seats.includes(playerId)) return;
     if (action.type === "SIGN_CLOSE") {
       world.game.clearSignView(playerId);
       return;
@@ -1664,6 +1746,7 @@ export class RoomSession {
     state.sim.targetTimeScale = timeScale;
     const scaledDt = dt * timeScale;
 
+    taurus(state)?.advanceInput(dt);
     physics.updatePhysics(state, scaledDt);
     physics.updateBullets(state, scaledDt);
     physics.updateExplosives(state);

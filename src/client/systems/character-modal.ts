@@ -135,6 +135,7 @@ export class CharacterModal {
   public onInventoryDiscard: InventoryDiscard | null = null;
   public onInventorySwap: ((from: number, to: number) => void) | null = null;
   public onNewGame: (() => void) | null = null;
+  public onResetTaurus: (() => void) | null = null;
   public onSave: (() => void) | null = null;
   public onLoad: (() => void) | null = null;
   public onQuit: (() => void) | null = null;
@@ -642,6 +643,12 @@ export class CharacterModal {
     };
 
     btnGroup.appendChild(makeBtn("Resume Game", () => this.close()));
+    btnGroup.appendChild(
+      makeBtn("Reset stuck Taurus", () => {
+        this.close();
+        this.onResetTaurus?.();
+      }),
+    );
     btnGroup.appendChild(makeBtn("Save Game", () => this.onSave?.()));
     btnGroup.appendChild(makeBtn("Load Game", () => this.onLoad?.()));
     btnGroup.appendChild(

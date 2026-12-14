@@ -66,8 +66,8 @@ describe("social actors", () => {
         (e as { type: MonsterType }).type === MonsterType.WORKSHOP_BUILDER,
     );
     expect(builders).toHaveLength(2);
-    // One greets the player just east of the start so they are equipped at once.
-    const start = builders.find((b) => b.gridX === 15 && b.gridY === 58);
+    // One greets the player by the MegaCorp doors so they are equipped at once.
+    const start = builders.find((b) => b.gridX === 15 && b.gridY === 56);
     expect(start).toBeTruthy();
     expect(start!.social?.defId).toBe("settler.workshop-builder");
     // The other tends the park workshop (south-east), from the prefab marker.

@@ -158,7 +158,7 @@ export class MultiplayerClient {
     this.onFlightCallback?.(mode, frame, [...this.flightActors.values()]);
   }
 
-  private onStateCallback?: (state: SerializedState) => void;
+  private onStateCallback?: (state: SerializedState, keyframe: boolean) => void;
   private onConnectedCallback?: (
     playerId: string,
     roomId: string,
@@ -268,7 +268,9 @@ export class MultiplayerClient {
 
   // ── Callbacks ────────────────────────────────────────────────────────────────
 
-  public onState(callback: (state: SerializedState) => void): void {
+  public onState(
+    callback: (state: SerializedState, keyframe: boolean) => void,
+  ): void {
     this.onStateCallback = callback;
   }
 
@@ -503,7 +505,7 @@ export class MultiplayerClient {
       this.applyAck(message.ackSeq);
       this.stateBaseline = message.state;
       this.baselineSeq = message.seq;
-      this.onStateCallback?.(message.state);
+      this.onStateCallback?.(message.state, true);
       return;
     }
 
@@ -524,7 +526,7 @@ export class MultiplayerClient {
       const reconstructed = applyStateDelta(this.stateBaseline, message.delta);
       this.stateBaseline = reconstructed;
       this.baselineSeq = message.delta.seq;
-      this.onStateCallback?.(reconstructed);
+      this.onStateCallback?.(reconstructed, false);
       return;
     }
 

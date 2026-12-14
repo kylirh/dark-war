@@ -52,6 +52,7 @@ export interface TileDefinition {
 // ========================================
 
 export enum EntityKind {
+  VEHICLE = "vehicle",
   PLAYER = "player",
   MONSTER = "monster",
   BULLET = "bullet",
@@ -407,6 +408,7 @@ export const STACKABLE_ITEMS_SET: ReadonlySet<ItemType> = new Set<ItemType>(
 );
 
 export interface Player extends BaseEntity {
+  repairKit?: boolean;
   pilot?: PilotProgress;
   kind: EntityKind.PLAYER;
   hpMax: number;
@@ -584,7 +586,13 @@ export interface Effect {
   beamPoints?: BeamPoint[];
 }
 
-export type Entity = Player | Monster | Item | Bullet | Explosive;
+export type Entity =
+  | import("./entities/vehicle-entity").VehicleEntity
+  | Player
+  | Monster
+  | Item
+  | Bullet
+  | Explosive;
 
 /** A sound queued by the simulation, optionally positioned in the game world. */
 export interface SoundCue {
@@ -715,6 +723,7 @@ export type CommandData =
       x: number;
       y: number;
       targetId?: string;
+      resetCar?: boolean;
       exact?: boolean;
     }
   | { type: "RELOAD" }

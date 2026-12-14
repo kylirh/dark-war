@@ -1,3 +1,4 @@
+import { protectRepairSite } from "../systems/vehicle-recovery";
 import {
   FLOOR_MAX_DAMAGE,
   GameState,
@@ -46,6 +47,7 @@ export function applyWallDamageAtIndex(
   // surface "The holowall vibrates and shimmers." should check the tile first.
   if (tile === TileType.HOLOWALL) return false;
   const isFloor = tile === TileType.FLOOR;
+
   const isWallLike = isWallLikeTile(tile);
 
   if (!isWallLike && !isFloor) return false;
@@ -53,6 +55,8 @@ export function applyWallDamageAtIndex(
   const current = getStateDamageAtIndex(state, tileIndex);
   const maxDamage = isFloor ? FLOOR_MAX_DAMAGE : WALL_MAX_DAMAGE;
   const next = Math.min(maxDamage, current + amount);
+  if (isFloor && next === maxDamage && protectRepairSite(state, x, y))
+    return false;
   setStateDamageAtIndex(state, tileIndex, next);
 
   if (next >= maxDamage) {

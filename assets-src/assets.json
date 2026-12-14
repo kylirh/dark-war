@@ -8,6 +8,13 @@
       "tileWidth": 32,
       "tileHeight": 32,
       "generator": ["node", "tools/gen-spritesheet.mjs"]
+    },
+    {
+      "key": "taurus",
+      "image": "app/assets/img/taurus.png",
+      "runtimePath": "assets/img/taurus.png",
+      "tileWidth": 32,
+      "tileHeight": 32
     }
   ],
   "asepriteSources": [
@@ -15,6 +22,11 @@
       "source": "assets-src/legacy/dark-war.aseprite",
       "enabled": false,
       "note": "Legacy source retained for reference while asset families are rebuilt."
+    },
+    {
+      "source": "assets-src/production/taurus.aseprite",
+      "enabled": false,
+      "note": "Committed atlas. Export the complete sheet with Aseprite when the source changes."
     }
   ]
 }

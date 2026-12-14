@@ -46,6 +46,54 @@ class SoundManager {
   private sounds: Map<SoundEffect, HTMLAudioElement> = new Map();
   private enabled: boolean = true;
   private volume: number = 0.5;
+  private motor?: {
+    context: AudioContext;
+    oscillator: OscillatorNode;
+    gain: GainNode;
+  };
+  /** One continuous, quiet motor voice shared across trips. */
+  public hoverMotor(speed?: number): void {
+    const active =
+      speed !== undefined &&
+      this.enabled &&
+      this.volume > 0 &&
+      !document.hidden;
+    if (!active) {
+      if (this.motor) {
+        const { context, oscillator, gain } = this.motor;
+        gain.gain.setTargetAtTime(0, context.currentTime, 0.035);
+        oscillator.stop(context.currentTime + 0.15);
+        oscillator.onended = () => {
+          void context.close();
+        };
+        this.motor = undefined;
+      }
+      return;
+    }
+    if (!this.motor) {
+      if (typeof AudioContext === "undefined") return;
+      const context = new AudioContext();
+      const oscillator = context.createOscillator(),
+        gain = context.createGain();
+      oscillator.type = "triangle";
+      gain.gain.value = 0;
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      this.motor = { context, oscillator, gain };
+    }
+    const { context, oscillator, gain } = this.motor;
+    const power = Math.min(1, speed / 480);
+    oscillator.frequency.setTargetAtTime(
+      76 + power * 98,
+      context.currentTime,
+      0.075,
+    );
+    gain.gain.setTargetAtTime(
+      this.volume * (0.04 + 0.05 * power),
+      context.currentTime,
+      0.08,
+    );
+  }
 
   /**
    * Preload all sound effects

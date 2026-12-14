@@ -1,3 +1,6 @@
+import { seated, TAURUS_ID } from "../../entities/vehicle-entity";
+import { protectRepairSite } from "../vehicle-recovery";
+import { interactCar, resetStuckCar } from "../vehicle-seats";
 import { runPortService } from "../../flight/port-services";
 import { buyHull, claimFacilityCache } from "../../flight/pilot-progress";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
@@ -238,6 +241,12 @@ export function resolveCommand(state: GameState, cmd: Command): void {
       (e) => e.id === cmd.actorId && e.kind === EntityKind.PLAYER,
     ) as Player | undefined;
     if (player && player.hp <= 0) return;
+    if (
+      player &&
+      seated(state, player.id) &&
+      !(cmd.data.type === "INTERACT" && cmd.data.targetId === TAURUS_ID)
+    )
+      return;
     if (
       player &&
       state.conversations.has(player.id) &&
@@ -1249,6 +1258,10 @@ function resolveMineCommand(state: GameState, cmd: Command): void {
     );
     return;
   }
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
+    return;
+  }
   const dropped = minedItemForTile(tile);
   if (dropped === null) {
     alertMsg(state, "There's nothing to mine there.", player.id);
@@ -1311,6 +1324,10 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
     return;
   }
 
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
+    return;
+  }
   const occupied = isTileOccupiedByActor(state, tileX, tileY);
   if (occupied) {
     alertMsg(state, "Something's in the way.", player.id);
@@ -1357,6 +1374,10 @@ function resolveShapeTerrainCommand(state: GameState, cmd: Command): void {
     fixture !== FixtureType.NONE
   ) {
     alertMsg(state, "Clear this cell before shaping its terrain.", player.id);
+    return;
+  }
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
     return;
   }
   const occupied = isTileOccupiedByActor(state, tileX, tileY);
@@ -1564,7 +1585,9 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
         alertMsg(state, "The holowall needs open floor.", player.id);
         return;
       }
-      const occupied = isTileOccupiedByActor(state, tx, ty);
+      const occupied =
+        protectRepairSite(state, tx, ty) ||
+        isTileOccupiedByActor(state, tx, ty);
       if (occupied) {
         alertMsg(state, "Something's in the way.", player.id);
         return;
@@ -1825,6 +1848,15 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
 
   if (cmd.data.type !== "INTERACT") return;
   const { exact, targetId } = cmd.data;
+  if (targetId === TAURUS_ID && actor.kind === EntityKind.PLAYER) {
+    if (state.multiplayer.mode === "offline")
+      alertMsg(
+        state,
+        cmd.data.resetCar ? resetStuckCar(state) : interactCar(state, actor),
+        actor.id,
+      );
+    return;
+  }
   const wraps = state.levelKind === "outside";
   const x = wraps ? wrapValue(cmd.data.x, state.mapWidth) : cmd.data.x;
   const y = wraps ? wrapValue(cmd.data.y, state.mapHeight) : cmd.data.y;
