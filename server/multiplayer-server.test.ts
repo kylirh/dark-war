@@ -73,7 +73,7 @@ function gridPosition(entity: { worldX: number; worldY: number }): {
 
 async function approachMarda(
   socket: WebSocket,
-  approach: "west" | "north",
+  approach: "west" | "south",
 ): Promise<any> {
   let lastPosition = "unknown";
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -501,15 +501,13 @@ describe("multiplayer server (multi-world)", () => {
       waitFor(guest, "state_full"),
     ]);
 
-    // Separate the initially co-located solid player bodies, then approach the
-    // same speaker from different sides.
-    send(guest, { type: "velocity", vx: 0, vy: -180 });
-    await delay(400);
-    send(guest, { type: "velocity", vx: 0, vy: 0 });
+    // The host spawns west of the guest. Approach along separate streets.
+    // Sending the guest north first can block the host against the streetlight
+    // at (13, 55). Keep the guest on the southern road until the host arrives.
     const hostNearMarda = await approachMarda(host, "west");
     interactWithMarda(host, hostNearMarda, 1);
     await delay(100);
-    const guestNearMarda = await approachMarda(guest, "north");
+    const guestNearMarda = await approachMarda(guest, "south");
     interactWithMarda(guest, guestNearMarda, 1);
     await delay(100);
 
