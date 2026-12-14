@@ -269,7 +269,7 @@ balance playtesting and public hosting follow the
 
 ## Surface vehicle expansion
 
-**Status: IN PROGRESS**
+**Status: IMPLEMENTED ON `feature/vehicles`**
 
 The [surface vehicle playtest](VEHICLES.md) gives each Baddlar world one
 shared hover-converted 1996 Ford Taurus. Get free repair supplies from Marda
@@ -278,6 +278,8 @@ drive freely. Up to four players can board at a stop. The first drives.
 Impacts damage actors, destructible terrain and the car. A breakdown requires
 another repair. The [playable slices](VEHICLES.md#implementation-sequence)
 cover handling, offline play, crashes, shared LAN driving and polish.
+The [implementation review](reviews/2026-12-14-vehicle-implementation.md)
+records checks for each slice and the remaining player feedback goals.
 
 ## Deferred work
 
@@ -321,7 +323,7 @@ files without coordination. Before starting:
 | Surface     | Local worktree     | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
 | Browser dev | `main`             | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
 | Spaceflight | `main`             | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                     |
-| Vehicles    | `feature/vehicles` | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | in progress | [Design review](reviews/2026-12-14-vehicle-design.md)             |
+| Vehicles    | `feature/vehicles` | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)     |
 | Next        | unassigned         | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21
