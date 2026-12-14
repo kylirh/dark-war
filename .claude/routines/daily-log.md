@@ -2319,3 +2319,100 @@ nothing else (1 failed / 1194 passed in both runs).
    (`PUT /repos/{owner}/{repo}/pulls/491/merge`, `merge_method=squash`,
    `sha=2cd0556`).
 8. **`npm ci` first, still.** `node_modules` was absent at session start.
+
+## 2026-12-14
+
+**Merged:** nothing. The opening inventory was empty —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100&page=1` returned
+`[]`, and page 2 likewise. No Jules pull requests, no prior-run Claude pull
+requests, no duplicates to group, no drafts or review holds, and no human pull
+requests to leave alone. `git ls-remote --heads origin` returned `main` alone,
+so `delete_branch_on_merge` had already removed `claude/daily-2026-12-12` after
+`#492` merged and there was no branch cleanup to do. No unmerged branches were
+left behind.
+
+**Closed:** nothing — there was nothing open to close.
+
+Main was green before any work: `format:check` clean, `type-check` clean,
+`build:ts` clean, 1195 tests in 130 files passing, `git diff --check` clean.
+`node_modules` was absent again, so `npm ci` ran first.
+
+**Found in main:** the 24-hour window is a single test-only commit, `16d71a9`
+(`#492`), adding one test and no production change. That test holds up — both
+mutants its body claims are dead, and each fails exactly it:
+
+| mutation                                            | with `#492`                |
+| --------------------------------------------------- | -------------------------- |
+| `port-services.ts:246` → `!!pilot.surveyed?.length` | 1 failed / 8 passed (file) |
+| `:239` survey list, drop `"weather-beacon"`         | 1 failed / 8 passed (file) |
+
+Acting on the 2026-12-12 entry's **For next time #1 and #2** — mutate every
+element of a literal list, and give every per-key `includes(key)` gate a two-key
+test — I swept the rest of `portOptions`. Three of the four neighbours are
+already pinned, measured one at a time against merged main:
+
+| mutation                                                                           | result on main                              |
+| ---------------------------------------------------------------------------------- | ------------------------------------------- |
+| `:239` drop `"solar-relay"`                                                        | 2 failed / 1193 passed — dead               |
+| `:239` drop `"moon-relay"`                                                         | 1 failed / 1194 passed — dead               |
+| `:209` drop `station === "moon-tram"`                                              | 1 failed / 1194 passed — dead               |
+| `:212` `pilot.surfaceRepairs?.includes(signId)` → `!!pilot.surfaceRepairs?.length` | **130 files / 1195 tests all pass — alive** |
+
+`:212` is the third per-key `includes(key)` gate this project has had survive,
+and the direct analogue of `:246` thirty-four lines below it. The regression
+shape is reachable and player-facing: the two surface-repair desks sit on
+different planes — `jenivice:meltwater-bridge` at (49, 14) and `xennon:moon-tram`
+at (8, 15) — so collapsing the gate means restoring the meltwater bridge
+permanently retires the mining tram desk, and the tram signal lights at
+`(5|8|11, 14)` can never be lit.
+
+The gap is wider than the one gate. Before this pull request, **no test anywhere
+touched `surfaceRepairs`, `meltwater-bridge`, or the surface-repair branch of
+`runPortService` (`:447`–`:464`)** — `grep -rn "meltwater-bridge\|surfaceRepairs\|moon-tram" --include=*.test.ts src/`
+returned exactly one line, the `portOptions` call at `port-services.test.ts:151`.
+The greenhouse test only ever exercised the `false` side of `:447`.
+
+**What the Phase 2 pull request does:** one test, no production change.
+`repairs each surface fixture on its own, across planes` restores the meltwater
+bridge on Jenivice, asserts the bridge desk is now disabled and that ceramics
+(not seals) paid for it, crosses to Xennon with `visitGroundWorld`, asserts the
+tram's order is _still_ open, repairs it too, and then asserts it is disabled.
+It kills two live mutants, each failing exactly it and nothing else:
+
+| mutation                                           | before (main) | after (this branch)    |
+| -------------------------------------------------- | ------------- | ---------------------- |
+| `:212` per-key → any-length                        | 1195 passed   | 1 failed / 1195 passed |
+| `:449` `bridge ? "ceramics" : "seals"` → `"seals"` | 1195 passed   | 1 failed / 1195 passed |
+
+**For next time:**
+
+1. **The per-key `includes(key)` sweep is now finished for `portOptions`.** Both
+   gates — `:212` `surfaceRepairs` and `:246` `surveyed` — have two-key tests,
+   and all three entries of the `:239` survey list plus the `:209` repair branch
+   are pinned. Do not re-report these. If a fourth per-key gate is ever added,
+   the two-key test is the standing requirement.
+2. **Grep the test tree for a feature's identifiers before trusting a mutation
+   sweep to be the whole story.** `:212` looked like one unpinned line; the grep
+   showed the entire surface-repair path had never been executed. One cheap grep
+   reframed the finding.
+3. **The four live mutants handed forward by `#490`/`#491` are still outside the
+   window and still fair game:** the mine arming delay
+   (`state.tick - shot.born < 36`), the scoop speed gate (`> 52`),
+   `decodeFlightFrame`'s trailing-byte and duplicate-id rejections, and
+   `validSavedShip`'s `ship.id.length <= 64`.
+4. **The dock-airspace rule's three enforcement points remain pinned**
+   (`flight-combat.ts:144`, `:466`, `:519`). The standing warning holds: do not
+   "simplify" any of the three on the grounds that the others cover it.
+5. **Two product calls are still open and still need a human,** unchanged for
+   four entries now: saving while in flight _practice_ mode loses the flight on
+   load (`saveGameToSlot` sets `actorId` only when `!this.flight.practice`), and
+   `HULL_SLOTS.avarren = 4` can never be filled against the load budget of 5.
+6. **Checked and deliberately not done:** the bridge repair's
+   `state.worldPlane.editCell(...JENIVICE_BRIDGE, …)` and the tram's three
+   `FixtureType.LIGHT` cells at `(5|8|11, 14)` are still unasserted. The new test
+   runs both paths, so they execute, but nothing pins the resulting tiles. That
+   is a real coverage gap and a fair follow-up — I left it out to keep this pull
+   request to the one per-sign scoping oracle rather than growing it into a
+   world-edit test.
+7. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — sixth run in a row. `gh api` REST covered every step.

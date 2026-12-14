@@ -156,6 +156,57 @@ describe("flight port services", () => {
     ).toEqual(["survey"]);
   });
 
+  it("repairs each surface fixture on its own, across planes", () => {
+    const game = new Game({ worldSeed: 83 });
+    game.resetToWorld(FLIGHT_DOCKS.jenivice.address);
+    const jenivice = game.getState();
+    jenivice.player.pilot = {
+      hulls: ["retrowflex"],
+      salvageClaims: [],
+      cargo: { ceramics: 1, seals: 1 },
+    };
+    // The bridge and the tram are surface repairs on different planes, so one
+    // record must not retire the other. Coordinates are the signs' own, from
+    // createFlightDestination.
+    beside(jenivice.player, { x: 49, y: 14 });
+    expect(
+      runPortService(
+        jenivice,
+        jenivice.player,
+        portOptions(jenivice.player, "jenivice:meltwater-bridge")[0].action,
+      ),
+    ).toContain("meltwater bridge is open");
+    expect(jenivice.player.pilot.surfaceRepairs).toEqual([
+      "jenivice:meltwater-bridge",
+    ]);
+    // The bridge spends ceramics; the tram's seals are untouched.
+    expect(jenivice.player.pilot.cargo).toEqual({ ceramics: 0, seals: 1 });
+    expect(
+      portOptions(jenivice.player, "jenivice:meltwater-bridge")[0].disabled,
+    ).toBe(true);
+
+    expect(
+      game.visitGroundWorld({ ...FLIGHT_DOCKS.xennon.address, entry: "start" }),
+    ).toBe(true);
+    const xennon = game.getState();
+    // The tram's own order is still open after the bridge is recorded.
+    const tram = portOptions(xennon.player, "xennon:moon-tram")[0];
+    expect(tram.disabled).toBe(false);
+    beside(xennon.player, { x: 8, y: 15 });
+    expect(runPortService(xennon, xennon.player, tram.action)).toContain(
+      "tram signal lights are running",
+    );
+    const pilot = xennon.player.pilot!;
+    expect(pilot.surfaceRepairs).toEqual([
+      "jenivice:meltwater-bridge",
+      "xennon:moon-tram",
+    ]);
+    expect(pilot.cargo).toEqual({ ceramics: 0, seals: 0 });
+    expect(portOptions(xennon.player, "xennon:moon-tram")[0].disabled).toBe(
+      true,
+    );
+  });
+
   it("surveys each Jenivice relay on its own, beacon included", () => {
     const game = new Game({ worldSeed: 83 });
     game.resetToWorld(FLIGHT_DOCKS.jenivice.address);
