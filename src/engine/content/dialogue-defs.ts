@@ -26,6 +26,7 @@ export type DialogueCondition =
   | { type: "speakerUnowned" };
 
 export type DialogueEffect =
+  | { type: "giveRepairKit" }
   | { type: "giveStarterGear" }
   | { type: "adjustAffinity"; value: number }
   | {
@@ -88,6 +89,12 @@ export const DIALOGUE_DEFS: Record<string, DialogueDef> = {
             ],
             next: "gaveGear",
           },
+          {
+            id: "repair-kit",
+            label: "Got anything I can use to fix a hovercar?",
+            effects: [{ type: "giveRepairKit" }],
+            next: "gaveKit",
+          },
           { id: "name", label: "I'm new around here.", next: "askName" },
           {
             id: "help",
@@ -96,6 +103,11 @@ export const DIALOGUE_DEFS: Record<string, DialogueDef> = {
           },
           { id: "leave", label: "I'll be going." },
         ],
+      },
+      gaveKit: {
+        text: "“That old Taurus? One kit will do it. Head east to the salvage yard just west of the Park Workshop. Come back if you bend something!”",
+        choices: [],
+        next: "greeting",
       },
       gaveGear: {
         text: "“Here — you'll want these.” She presses a Cognitive Time Dilation Module and a Matter Manipulator into your hands. “The CTDM slows time when things get hairy. The Manipulator mines and builds. Go on, get the feel of them.”",

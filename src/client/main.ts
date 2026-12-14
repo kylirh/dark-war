@@ -39,6 +39,8 @@ import { Game } from "../engine/core/game";
 import { GameLoop } from "../engine/core/game-loop";
 import { isDebug, setDebug, toggleDebug } from "../engine/utils/debug";
 import { GameEntity } from "../engine/entities/game-entity";
+import { taurus, seated, TAURUS_ID } from "../engine/entities/vehicle-entity";
+import { inReach } from "../engine/systems/vehicle-seats";
 import { InputCallbacks, InputHandler } from "./systems/input";
 import { PLAYER_BASE_SPEED } from "../engine/utils/player-stats";
 import { MouseTracker } from "./systems/mouse-tracker";
@@ -1445,6 +1447,7 @@ class DarkWar {
   }
 
   private triggerRightClickMove(tileX: number, tileY: number): void {
+    if (seated(this.game.getState(), this.game.getState().player.id)) return;
     const state = this.game.getState();
     if (this.isLocalPlayerDead()) return;
     this.stopAutoMove(state);
@@ -1751,6 +1754,9 @@ class DarkWar {
     // Apply time scaling to deltaTime
     const scaledDt = dt * state.sim.timeScale * REAL_TIME_SPEED;
 
+    const car = taurus(state);
+    if (car?.seats[0] === state.player.id)
+      car.controls = this.inputHandler.driveControls();
     // Update physics (smooth movement with time scaling)
     this.physics.updatePhysics(state, scaledDt);
 
@@ -1861,13 +1867,42 @@ class DarkWar {
   /**
    * Render game at variable framerate with interpolation (called by GameLoop)
    */
+  private readonly vehicleHint = document.createElement("div");
   private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
+    this.vehicleHint.hidden = true;
     if (this.flight) {
       this.renderer.renderFlight(this.flight, alpha);
       return;
     }
     const state = this.game.getState();
+    const car = taurus(state);
+    if (
+      car &&
+      !this.isOnlineMode() &&
+      (car.seats.includes(state.player.id) || inReach(state, state.player, car))
+    ) {
+      if (!this.vehicleHint.isConnected) {
+        this.vehicleHint.style.cssText =
+          "position:fixed;top:14%;left:50%;transform:translateX(-50%);background:#12383deb;color:#fff4d6;border:1px solid #7cccae;padding:7px 13px;border-radius:8px;font:600 14px system-ui;pointer-events:none;z-index:12";
+        document.body.append(this.vehicleHint);
+      }
+      this.vehicleHint.hidden = false;
+      const driving = car.seats.includes(state.player.id);
+      const label = driving
+        ? Math.round(Math.hypot(car.velocityX, car.velocityY)) + " px/s · Exit"
+        : car.condition
+          ? "Drive"
+          : "Repair";
+      this.vehicleHint.textContent =
+        "Taurus · " +
+        car.condition +
+        "% · " +
+        label +
+        " [" +
+        this.preferences.keyBindings.interact.replace("Key", "") +
+        "]";
+    }
     if (!this.isOnlineMode()) this.consumePendingAlerts(state);
     const isDead = this.isLocalPlayerDead();
 
@@ -2019,6 +2054,11 @@ class DarkWar {
 
   private handleUpdateVelocity(vx: number, vy: number): void {
     const state = this.game.getState();
+    if (seated(state, state.player.id)) {
+      this.renderer.requestPlayerCameraFollow(state.player);
+      this.localInputVx = this.localInputVy = 0;
+      return;
+    }
     const player = state.player;
 
     if (player.resting) {
@@ -2120,6 +2160,10 @@ class DarkWar {
   }
 
   private updateAutoMove(state: ReturnType<Game["getState"]>): void {
+    if (seated(state, state.player.id)) {
+      this.cancelAutoMove();
+      return;
+    }
     if (!this.autoMovePath || this.autoMovePath.length === 0) {
       return;
     }
@@ -2605,6 +2649,23 @@ class DarkWar {
 
     this.cancelAutoMove();
 
+    const ground = this.game.getState();
+    const car = taurus(ground);
+    if (
+      car &&
+      !this.isOnlineMode() &&
+      (seated(ground, ground.player.id) || inReach(ground, ground.player, car))
+    ) {
+      this.inputHandler.resetKeys();
+      this.runOfflinePlayerCommand(CommandType.INTERACT, {
+        type: "INTERACT",
+        targetId: TAURUS_ID,
+        x: car.gridX,
+        y: car.gridY,
+      });
+      this.inputHandler.resetKeys();
+      return;
+    }
     // Show prompt if no direction given
     if (dx === 0 && dy === 0) {
       this.ui.showAlert("Which direction?");
@@ -3495,6 +3556,7 @@ class DarkWar {
     if (BROWSER_DEVELOPMENT && this.checkpointBeforeReload) {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
+    this.vehicleHint.remove();
     this.gameLoop.stop();
     this.flight?.dispose();
     this.flight = null;

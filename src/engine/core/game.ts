@@ -1,3 +1,5 @@
+import { syncRiders } from "../systems/vehicle-seats";
+import { VehicleEntity, TAURUS_ID, taurus } from "../entities/vehicle-entity";
 import {
   createFlightDestination,
   flightDockFor,
@@ -1811,6 +1813,12 @@ export class Game {
       });
     }
 
+    const car = taurus(this.state);
+    if (car && this.multiplayerMode === "offline") {
+      if (car.seats[0] !== this.state.player.id || this.state.player.hp <= 0)
+        car.seats = [];
+      if (car.seats.length) syncRiders(this.state, car);
+    }
     this.isDead = false;
     this.normalizeCurrentCompletedExploration();
     this.updateFOV();
@@ -1877,7 +1885,37 @@ export class Game {
     levelKind: LevelKind,
   ): Entity[] {
     const hydrated: Entity[] = [];
+    let foundCar = false;
     for (const entity of entities) {
+      if (entity.kind === EntityKind.VEHICLE) {
+        if (
+          foundCar ||
+          levelKind !== "outside" ||
+          entity.id !== TAURUS_ID ||
+          !Array.isArray(entity.seats) ||
+          ![
+            entity.worldX,
+            entity.worldY,
+            entity.facingAngle,
+            entity.velocityX,
+            entity.velocityY,
+            entity.condition,
+          ].every(Number.isFinite) ||
+          entity.condition < 0 ||
+          entity.condition > 100
+        )
+          throw new Error("Invalid Taurus save");
+        foundCar = true;
+        const car = Object.assign(new VehicleEntity(), entity, {
+          seats: [...entity.seats],
+        });
+        if (this.multiplayerMode === "offline") {
+          car.velocityX = car.velocityY = 0;
+          car.seats = car.condition > 0 ? car.seats.slice(0, 1) : [];
+        }
+        hydrated.push(car);
+        continue;
+      }
       if (
         entity.kind === EntityKind.MONSTER &&
         ((entity.type as string) === "tri-corne-horse" ||

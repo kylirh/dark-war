@@ -46,6 +46,17 @@ export class InputHandler {
     this.handleKeyDown(e);
   private readonly onKeyUp = (e: KeyboardEvent): void => this.handleKeyUp(e);
 
+  private brakeCode?: string;
+  /** Read current controls independently from normalized walking speed. */
+  public driveControls(): import("../../engine/systems/vehicle-motion").DriveControls {
+    return {
+      throttle:
+        Number(this.keysPressed.moveUp) - Number(this.keysPressed.moveDown),
+      steer:
+        Number(this.keysPressed.moveRight) - Number(this.keysPressed.moveLeft),
+      brake: !!this.brakeCode,
+    };
+  }
   private keysPressed = {
     moveUp: false,
     moveLeft: false,
@@ -98,6 +109,10 @@ export class InputHandler {
     }
     if (modal) return;
     e.preventDefault();
+    if (action === "vehicleBrake") {
+      this.brakeCode = e.code;
+      return;
+    }
     if (action in this.keysPressed) {
       this.keysPressed[action as keyof typeof this.keysPressed] = true;
       this.movementCodes.set(e.code, action as keyof typeof this.keysPressed);
@@ -170,6 +185,7 @@ export class InputHandler {
   private readonly onBlur = (): void => this.resetKeys();
 
   private handleKeyUp(e: KeyboardEvent): void {
+    if (e.code === this.brakeCode) this.brakeCode = undefined;
     const action = this.movementCodes.get(e.code);
     if (!action) return;
     this.movementCodes.delete(e.code);
@@ -232,6 +248,7 @@ export class InputHandler {
    * Reset all key states (useful when starting a new game)
    */
   public resetKeys(): void {
+    this.brakeCode = undefined;
     this.movementCodes.clear();
     this.keysPressed.moveUp = false;
     this.keysPressed.moveLeft = false;

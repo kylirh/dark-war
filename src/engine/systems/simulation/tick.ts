@@ -1,3 +1,4 @@
+import { seated } from "../../entities/vehicle-entity";
 import { tickPortDemand } from "../../flight/port-services";
 import {
   GameState,
@@ -364,7 +365,7 @@ export const MAGNET_PULL_PX = 7; // per tick
  * vending machines) are excluded. Wrap-aware on the toroidal outside world.
  */
 function processMagneticPickup(state: GameState): void {
-  const players = getAlivePlayers(state);
+  const players = getAlivePlayers(state).filter((p) => !seated(state, p.id));
   if (players.length === 0) return;
   const wraps = state.levelKind === "outside";
   const worldW = state.mapWidth * CELL_CONFIG.w;
@@ -496,7 +497,7 @@ function processHoleFalls(state: GameState): void {
   // warping the whole party and double-applying fall damage. Monsters still fall.
   const online = state.multiplayer?.mode === "online";
 
-  const players = getAlivePlayers(state);
+  const players = getAlivePlayers(state).filter((p) => !seated(state, p.id));
   if (!online) {
     for (const player of players) {
       const playerTileIndex = idxFor(

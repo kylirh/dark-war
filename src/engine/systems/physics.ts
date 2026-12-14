@@ -13,6 +13,9 @@
  * - Wall sliding allows smooth corridor navigation
  */
 
+import { taurus } from "../entities/vehicle-entity";
+import { driveCar, overlapsCar } from "./vehicle-motion";
+import { syncRiders } from "./vehicle-seats";
 import { System, Circle, Box, Response } from "detect-collisions";
 import {
   GameState,
@@ -269,6 +272,7 @@ export class Physics {
       this.system.remove(entity.physicsBody);
     }
 
+    if (entity.kind === EntityKind.VEHICLE) return;
     // Create appropriate collider based on entity type
     let radius: number;
     if (entity.kind === EntityKind.PLAYER) {
@@ -521,6 +525,20 @@ export class Physics {
     // Reconcile bodies for entities spawned/despawned since the last frame.
     this.syncEntityBodies(state);
 
+    const car = taurus(state);
+    if (car) {
+      for (const player of state.players) {
+        if (car.seats.includes(player.id)) {
+          if (player.physicsBody) this.removeEntity(player as GameEntity);
+        } else if (!player.physicsBody && player instanceof GameEntity)
+          this.updateEntityBody(player);
+      }
+      car.prevWorldX = car.worldX;
+      car.prevWorldY = car.worldY;
+      if (car.condition && car.seats.length)
+        driveCar(car, car.controls, dt, state.tiles);
+      syncRiders(state, car);
+    }
     // Build entity Map once for O(1) lookup in collision handlers
     const entityMap = new Map<string, GameEntity>();
     for (const entity of state.entities) {
@@ -530,8 +548,11 @@ export class Physics {
     }
 
     // Process each entity
-    for (const entity of state.entities) {
-      if (!(entity instanceof GameEntity)) continue;
+    for (const candidate of state.entities) {
+      if (!(candidate instanceof GameEntity)) continue;
+      const entity: GameEntity = candidate as GameEntity;
+      if (entity.kind === EntityKind.VEHICLE || car?.seats.includes(entity.id))
+        continue;
 
       // Items are static - never move them
       if (entity.kind === EntityKind.ITEM) {
@@ -566,6 +587,27 @@ export class Physics {
       // player (e.g. spider venom) covers less ground per step.
       this.applyVelocityAndClamp(state, entity, dt, entityRadius);
 
+      if (
+        car &&
+        this.isSolidActor(entity) &&
+        overlapsCar(
+          car,
+          state.tiles,
+          entity.worldX,
+          entity.worldY,
+          entityRadius,
+        ) &&
+        !overlapsCar(
+          car,
+          state.tiles,
+          entity.prevWorldX,
+          entity.prevWorldY,
+          entityRadius,
+        )
+      ) {
+        entity.worldX = entity.prevWorldX;
+        entity.worldY = entity.prevWorldY;
+      }
       // Update physics body position
       if (entity.physicsBody) {
         entity.physicsBody.setPosition(entity.worldX, entity.worldY);

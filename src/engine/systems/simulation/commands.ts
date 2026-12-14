@@ -1,3 +1,5 @@
+import { seated, TAURUS_ID } from "../../entities/vehicle-entity";
+import { interactCar } from "../vehicle-seats";
 import { runPortService } from "../../flight/port-services";
 import { buyHull, claimFacilityCache } from "../../flight/pilot-progress";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
@@ -238,6 +240,12 @@ export function resolveCommand(state: GameState, cmd: Command): void {
       (e) => e.id === cmd.actorId && e.kind === EntityKind.PLAYER,
     ) as Player | undefined;
     if (player && player.hp <= 0) return;
+    if (
+      player &&
+      seated(state, player.id) &&
+      !(cmd.data.type === "INTERACT" && cmd.data.targetId === TAURUS_ID)
+    )
+      return;
     if (
       player &&
       state.conversations.has(player.id) &&
@@ -1825,6 +1833,11 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
 
   if (cmd.data.type !== "INTERACT") return;
   const { exact, targetId } = cmd.data;
+  if (targetId === TAURUS_ID && actor.kind === EntityKind.PLAYER) {
+    if (state.multiplayer.mode === "offline")
+      alertMsg(state, interactCar(state, actor), actor.id);
+    return;
+  }
   const wraps = state.levelKind === "outside";
   const x = wraps ? wrapValue(cmd.data.x, state.mapWidth) : cmd.data.x;
   const y = wraps ? wrapValue(cmd.data.y, state.mapHeight) : cmd.data.y;

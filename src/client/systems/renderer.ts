@@ -1,3 +1,5 @@
+import { taurusArt } from "./taurus-art";
+import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
 import { getWaterTarget } from "../../engine/systems/simulation/farming";
@@ -115,6 +117,7 @@ export interface MatterManipulatorOverlay {
  * Handles rendering the game using Pixi.js
  */
 export class Renderer {
+  private carTexture?: Texture;
   private pixi: WebGLRenderer;
   private stage: Container;
   private readonly canvas: HTMLCanvasElement;
@@ -2135,6 +2138,7 @@ export class Renderer {
       this.entityContainer.addChild(core);
     };
 
+    const car = taurus(state);
     const renderDepthEntity = (
       entity: GameState["entities"][number],
       forceDead: boolean = false,
@@ -2149,7 +2153,20 @@ export class Renderer {
         : true;
       if (!shouldRenderEntity) return;
 
+      if (car?.seats.includes(entity.id)) return;
       const { screenX, screenY, sortY } = getEntityScreenPosition(entity);
+      if (entity.kind === EntityKind.VEHICLE) {
+        this.carTexture ??= Texture.from(taurusArt());
+        this.carTexture.source.scaleMode = "nearest";
+        const body = this.acquireSprite(this.carTexture);
+        body.anchor.set(0.5);
+        body.position.set(screenX, screenY - (entity.condition ? 4 : 0));
+        body.rotation = entity.facingAngle;
+        body.zIndex = sortY + 12;
+        body.tint = entity.condition ? 0xffffff : 0xaca18a;
+        this.entityContainer.addChild(body);
+        return;
+      }
       const baselineY =
         entity.kind === EntityKind.BULLET
           ? screenY

@@ -281,6 +281,9 @@ function applyEffect(
   freeText?: string,
 ): void {
   switch (effect.type) {
+    case "giveRepairKit":
+      player.repairKit = true;
+      break;
     case "giveStarterGear": {
       grantCoreDevice(player, ItemType.MATTER_MANIPULATOR);
       // The CTDM is inert online (real-time) — only gift it offline.

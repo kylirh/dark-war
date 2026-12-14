@@ -86,6 +86,7 @@ export function carSurface(
         factor &&
         tile !== TileType.WATER_SHALLOW &&
         (dx || dy) &&
+        tiles.getTile(cx, cy) !== TileType.WATER_SHALLOW &&
         !tiles.canTraverse(cx, cy, x, y, true)
       )
         factor = 0;

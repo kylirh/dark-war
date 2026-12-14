@@ -87,7 +87,7 @@ describe("consumed spawn-marker ledger", () => {
     const game = new Game({ mode: "offline" });
     game.reset(0);
     const initial = game.getState().consumedSpawnMarkers;
-    expect(initial.size).toBe(18); // two builders and sixteen tri-cornes
+    expect(initial.size).toBe(19); // two builders, the Taurus and sixteen tri-cornes
 
     const restored = new Game({ mode: "offline" });
     restored.deserialize(game.serialize());
