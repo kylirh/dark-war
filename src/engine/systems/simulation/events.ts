@@ -64,6 +64,8 @@ import {
 import { triggerExplosion } from "./explosives";
 import { addToInventory } from "../../utils/inventory";
 import { reconcileSnagglepussCompanion } from "./snagglepuss-social";
+import { taurus } from "../../entities/vehicle-entity";
+import { releaseRider } from "../vehicle-seats";
 import { dropPlayerInventoryOnDeath } from "../../utils/player-respawn";
 import { signViewForPlacement } from "./signs";
 
@@ -979,6 +981,8 @@ function processPlayerDeathEvent(state: GameState, event: GameEvent): void {
   if (player) {
     player.velocityX = 0;
     player.velocityY = 0;
+    const car = taurus(state);
+    if (car?.seats.includes(player.id)) releaseRider(state, car, player);
     dropPlayerInventoryOnDeath(state, player);
   }
 

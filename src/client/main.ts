@@ -642,6 +642,16 @@ class DarkWar {
       this.characterModal.renderInventory(state.player);
     };
     this.characterModal.onNewGame = () => this.handleNewGame();
+    this.characterModal.onResetTaurus = () => {
+      if (!this.isOnlineMode())
+        this.runOfflinePlayerCommand(CommandType.INTERACT, {
+          type: "INTERACT",
+          targetId: TAURUS_ID,
+          resetCar: true,
+          x: 0,
+          y: 0,
+        });
+    };
     this.characterModal.onSave = () => this.handleSave();
     this.characterModal.onLoad = () => this.handleLoad();
     this.characterModal.onQuit = () => this.handleQuit();
@@ -1884,7 +1894,7 @@ class DarkWar {
     ) {
       if (!this.vehicleHint.isConnected) {
         this.vehicleHint.style.cssText =
-          "position:fixed;top:14%;left:50%;transform:translateX(-50%);background:#12383deb;color:#fff4d6;border:1px solid #7cccae;padding:7px 13px;border-radius:8px;font:600 14px system-ui;pointer-events:none;z-index:12";
+          "position:fixed;bottom:18%;left:50%;transform:translateX(-50%);background:#12383deb;color:#fff4d6;border:1px solid #7cccae;padding:7px 13px;border-radius:8px;font:600 14px system-ui;pointer-events:none;z-index:12";
         document.body.append(this.vehicleHint);
       }
       this.vehicleHint.hidden = false;

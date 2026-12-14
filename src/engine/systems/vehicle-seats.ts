@@ -1,5 +1,5 @@
 /** Authoritative interaction, access checks and occupied player poses. */
-import { VehicleEntity, taurus } from "../entities/vehicle-entity";
+import { VehicleEntity, taurus, YARD } from "../entities/vehicle-entity";
 import { EntityKind, GameState, Player, TileType } from "../types";
 import { setPositionFromGrid } from "../utils/helpers";
 import { wrapDelta, wrapValue } from "../utils/wrap";
@@ -58,16 +58,8 @@ export function exitPosition(
       overlapsCar(car, state.tiles, x * 32 + 16, y * 32 + 16, 8)
     )
       continue;
-    if (
-      state.entities.some(
-        (e) =>
-          (e.kind === EntityKind.MONSTER || e.kind === EntityKind.PLAYER) &&
-          e.gridX === x &&
-          e.gridY === y,
-      )
-    )
-      continue;
-    return [x, y];
+
+    if (safeFoot(state, car, x, y)) return [x, y];
   }
   return undefined;
 }
@@ -87,22 +79,26 @@ export function interactCar(state: GameState, player: Player): string {
   const car = taurus(state);
   if (!car || player.hp <= 0 || player.resting || player.fallDistance)
     return "Taurus unavailable.";
-  if (!stopped(car)) return "Wait for the car to stop.";
   if (car.seats.includes(player.id)) {
+    if (!stopped(car)) return "Brake to a stop before exiting.";
     const exit =
       carSurface(car, state.tiles) > 0.55 && exitPosition(state, car);
-    if (!exit) return "No dry exit. Move to open ground.";
-    car.seats = [];
-    car.generation++;
-    car.controls = PARK;
-    setPositionFromGrid(player, ...exit);
+    if (!exit) {
+      const start = car.requests.get(player.id) ?? state.sim.nowTick;
+      car.requests.set(player.id, start);
+      if (state.sim.nowTick - start < 100)
+        return "No dry exit. Wait five seconds and interact again to exit safely.";
+    }
+    releaseRider(state, car, player, exit || undefined);
     return "Parked.";
   }
+  if (!stopped(car)) return "Wait for the car to stop.";
   if (!inReach(state, player, car)) return "Move closer to the Taurus.";
   if (!car.condition) {
     if (!player.repairKit) return "Ask Marda by MegaCorp for a repair kit.";
     player.repairKit = false;
     car.condition = 100;
+    car.contacts.clear();
     return "Taurus repaired. Interact again to drive.";
   }
   if (car.seats.length) return "Driver seat occupied.";
@@ -111,4 +107,121 @@ export function interactCar(state: GameState, player: Player): string {
   car.controls = PARK;
   syncRiders(state, car);
   return "Hover Taurus · Driver";
+}
+
+/** A dry footprint clear of the car and of other actors, including across seams. */
+export function safeFoot(
+  state: GameState,
+  car: VehicleEntity,
+  x: number,
+  y: number,
+  clearance = 9,
+): boolean {
+  if (
+    !state.tiles.passable(x, y) ||
+    [TileType.HOLE, TileType.STAIRS_UP, TileType.STAIRS_DOWN].includes(
+      state.tiles.getTile(x, y),
+    )
+  )
+    return false;
+  const wx = x * 32 + 16,
+    wy = y * 32 + 16;
+  if (overlapsCar(car, state.tiles, wx, wy, clearance)) return false;
+  return !state.entities.some(
+    (e) =>
+      (e.kind === EntityKind.MONSTER || e.kind === EntityKind.PLAYER) &&
+      Math.abs(wrapDelta(wx, e.worldX, state.mapWidth * 32)) < 20 &&
+      Math.abs(wrapDelta(wy, e.worldY, state.mapHeight * 32)) < 20,
+  );
+}
+
+/** Resolve a forced exit, death drop or emergency landing on dry ground. */
+export function drySpot(
+  state: GameState,
+  car: VehicleEntity,
+  cx: number,
+  cy: number,
+  clearance = 9,
+): [number, number] {
+  for (
+    let radius = 0;
+    radius <= Math.max(state.mapWidth, state.mapHeight) / 2;
+    radius++
+  ) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const x = wrapValue(cx + dx, state.mapWidth),
+          y = wrapValue(cy + dy, state.mapHeight);
+        if (safeFoot(state, car, x, y, clearance)) return [x, y];
+      }
+    }
+  }
+  throw new Error("No safe landing on Baddlar");
+}
+
+/** Reuse the existing car, including any damage. */
+export function recoverCar(state: GameState, car: VehicleEntity): void {
+  car.velocityX = car.velocityY = 0;
+  car.facingAngle = -Math.PI / 2;
+  setPositionFromGrid(car, YARD.x, YARD.y);
+  car.contacts.clear();
+  car.controls = PARK;
+  car.generation++;
+  car.parkedSince = state.sim.nowTick;
+  for (const actor of state.entities) {
+    if (
+      (actor.kind === EntityKind.PLAYER || actor.kind === EntityKind.MONSTER) &&
+      !car.seats.includes(actor.id) &&
+      overlapsCar(car, state.tiles, actor.worldX, actor.worldY, 12)
+    ) {
+      setPositionFromGrid(actor, ...drySpot(state, car, YARD.x, YARD.y, 13));
+      actor.physicsBody?.setPosition(actor.worldX, actor.worldY);
+    }
+  }
+  syncRiders(state, car);
+}
+
+export function releaseRider(
+  state: GameState,
+  car: VehicleEntity,
+  player: Player,
+  exit?: [number, number],
+): void {
+  const index = car.seats.indexOf(player.id);
+  if (index < 0) return;
+  car.seats.splice(index, 1);
+  car.requests.delete(player.id);
+  if (index === 0) {
+    car.controls = PARK;
+    car.generation++;
+  }
+  player.velocityX = player.velocityY = 0;
+  setPositionFromGrid(
+    player,
+    ...(exit ??
+      drySpot(state, car, car.gridX, car.gridY, stopped(car) ? 9 : 44)),
+  );
+  if (!car.seats.length) {
+    car.velocityX = car.velocityY = 0;
+    car.parkedSince = state.sim.nowTick;
+    if (
+      carSurface(car, state.tiles) <= 0.55 ||
+      (!inReach(state, player, car) && !exitPosition(state, car))
+    )
+      recoverCar(state, car);
+  }
+}
+
+export function resetStuckCar(state: GameState): string {
+  const car = taurus(state);
+  if (!car) return "Return to Baddlar first.";
+  if (
+    car.seats.length ||
+    !stopped(car) ||
+    state.sim.nowTick - car.parkedSince < 200
+  )
+    return "Leave the Taurus empty and stopped for ten seconds.";
+  recoverCar(state, car);
+  return "Taurus returned to the salvage yard.";
 }

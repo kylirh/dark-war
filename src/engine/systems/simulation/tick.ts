@@ -1,3 +1,4 @@
+import { ensureMechanic } from "../vehicle-recovery";
 import { seated } from "../../entities/vehicle-entity";
 import { tickPortDemand } from "../../flight/port-services";
 import {
@@ -136,6 +137,7 @@ export function stepSimulationTick(state: GameState): void {
     }
   }
 
+  ensureMechanic(state);
   // 5. Cleanup and increment
   clearCommandsForTick(state, tick);
 

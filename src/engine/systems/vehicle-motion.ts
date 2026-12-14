@@ -1,4 +1,10 @@
 /** Shared hovercar integrator. Coordinates and velocities use world pixels. */
+import {
+  GroundType,
+  FixtureType,
+  StructureType,
+} from "../core/world-semantics";
+import { WorldPlane } from "../core/world-plane";
 import { TileSource } from "../core/tile-source";
 import { TileType } from "../types";
 import { wrapDelta, wrapValue } from "../utils/wrap";
@@ -82,6 +88,21 @@ export function carSurface(
       if (!overlapsCar(car, tiles, x * 32 + 16, y * 32 + 16, 16)) continue;
       const tile = tiles.getTile(x, y);
       let factor = driveSurface(tile);
+      if (tiles instanceof WorldPlane) {
+        const index = tiles.indexFor(x, y);
+        const { fixture, ground, structure } = tiles.layers;
+        if (
+          fixture[index] === FixtureType.GARDEN ||
+          fixture[index] === FixtureType.CRATE
+        )
+          factor = 0;
+        if (
+          ground[index] === GroundType.DIRT &&
+          structure[index] === StructureType.NONE &&
+          factor
+        )
+          factor = 0.85;
+      }
       if (
         factor &&
         tile !== TileType.WATER_SHALLOW &&

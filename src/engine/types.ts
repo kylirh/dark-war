@@ -723,6 +723,7 @@ export type CommandData =
       x: number;
       y: number;
       targetId?: string;
+      resetCar?: boolean;
       exact?: boolean;
     }
   | { type: "RELOAD" }

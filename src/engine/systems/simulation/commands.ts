@@ -1,5 +1,6 @@
 import { seated, TAURUS_ID } from "../../entities/vehicle-entity";
-import { interactCar } from "../vehicle-seats";
+import { protectRepairSite } from "../vehicle-recovery";
+import { interactCar, resetStuckCar } from "../vehicle-seats";
 import { runPortService } from "../../flight/port-services";
 import { buyHull, claimFacilityCache } from "../../flight/pilot-progress";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
@@ -1257,6 +1258,10 @@ function resolveMineCommand(state: GameState, cmd: Command): void {
     );
     return;
   }
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
+    return;
+  }
   const dropped = minedItemForTile(tile);
   if (dropped === null) {
     alertMsg(state, "There's nothing to mine there.", player.id);
@@ -1319,6 +1324,10 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
     return;
   }
 
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
+    return;
+  }
   const occupied = isTileOccupiedByActor(state, tileX, tileY);
   if (occupied) {
     alertMsg(state, "Something's in the way.", player.id);
@@ -1365,6 +1374,10 @@ function resolveShapeTerrainCommand(state: GameState, cmd: Command): void {
     fixture !== FixtureType.NONE
   ) {
     alertMsg(state, "Clear this cell before shaping its terrain.", player.id);
+    return;
+  }
+  if (protectRepairSite(state, tileX, tileY)) {
+    alertMsg(state, "Keep the Taurus and repair route clear.", player.id);
     return;
   }
   const occupied = isTileOccupiedByActor(state, tileX, tileY);
@@ -1572,7 +1585,9 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
         alertMsg(state, "The holowall needs open floor.", player.id);
         return;
       }
-      const occupied = isTileOccupiedByActor(state, tx, ty);
+      const occupied =
+        protectRepairSite(state, tx, ty) ||
+        isTileOccupiedByActor(state, tx, ty);
       if (occupied) {
         alertMsg(state, "Something's in the way.", player.id);
         return;
@@ -1835,7 +1850,11 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
   const { exact, targetId } = cmd.data;
   if (targetId === TAURUS_ID && actor.kind === EntityKind.PLAYER) {
     if (state.multiplayer.mode === "offline")
-      alertMsg(state, interactCar(state, actor), actor.id);
+      alertMsg(
+        state,
+        cmd.data.resetCar ? resetStuckCar(state) : interactCar(state, actor),
+        actor.id,
+      );
     return;
   }
   const wraps = state.levelKind === "outside";

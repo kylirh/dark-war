@@ -52,12 +52,14 @@ it("offers a repeatable kit and one driveable car across offline saves", () => {
   expect(car.gridY).toBeLessThan(59);
   expect(player.worldY).toBe(car.worldY);
   expect(player.physicsBody).toBeUndefined();
+  player.repairKit = true;
   const loaded = new Game({ mode: "offline" });
   loaded.deserialize(JSON.parse(JSON.stringify(game.serialize())));
   const restored = loaded.getState();
   expect(
     restored.entities.filter((e) => e.kind === EntityKind.VEHICLE),
   ).toHaveLength(1);
+  expect(restored.player.repairKit).toBe(true);
   expect(taurus(restored)?.velocityY).toBe(0);
   expect(interactCar(restored, restored.player)).toBe("Parked.");
   expect(taurus(restored)?.seats).toEqual([]);

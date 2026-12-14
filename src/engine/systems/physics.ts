@@ -14,7 +14,8 @@
  */
 
 import { taurus } from "../entities/vehicle-entity";
-import { driveCar, overlapsCar } from "./vehicle-motion";
+import { moveTaurus } from "./vehicle-impact";
+import { overlapsCar } from "./vehicle-motion";
 import { syncRiders } from "./vehicle-seats";
 import { System, Circle, Box, Response } from "detect-collisions";
 import {
@@ -527,17 +528,16 @@ export class Physics {
 
     const car = taurus(state);
     if (car) {
+      car.prevWorldX = car.worldX;
+      car.prevWorldY = car.worldY;
+      moveTaurus(state, car, dt);
+      syncRiders(state, car);
       for (const player of state.players) {
         if (car.seats.includes(player.id)) {
           if (player.physicsBody) this.removeEntity(player as GameEntity);
         } else if (!player.physicsBody && player instanceof GameEntity)
           this.updateEntityBody(player);
       }
-      car.prevWorldX = car.worldX;
-      car.prevWorldY = car.worldY;
-      if (car.condition && car.seats.length)
-        driveCar(car, car.controls, dt, state.tiles);
-      syncRiders(state, car);
     }
     // Build entity Map once for O(1) lookup in collision handlers
     const entityMap = new Map<string, GameEntity>();

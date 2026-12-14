@@ -11,6 +11,15 @@ export class VehicleEntity extends GameEntity {
   condition = 0;
   seats: string[] = [];
   generation = 0;
+  parkedSince = 0;
+  #contacts = new Set<string>();
+  #requests = new Map<string, number>();
+  get contacts(): Set<string> {
+    return this.#contacts;
+  }
+  get requests(): Map<string, number> {
+    return this.#requests;
+  }
   #controls: DriveControls = PARK;
   constructor() {
     super(YARD.x, YARD.y);
@@ -28,7 +37,7 @@ export class VehicleEntity extends GameEntity {
 
 /** Look up the surface's single vehicle, including on hydrated worlds. */
 export function taurus(state: GameState): VehicleEntity | undefined {
-  const car = state.entityManager.getById(TAURUS_ID);
+  const car = state.entityManager?.getById?.(TAURUS_ID);
   return car?.kind === EntityKind.VEHICLE ? car : undefined;
 }
 export function seated(state: GameState, id: string): boolean {
