@@ -2416,3 +2416,154 @@ It kills two live mutants, each failing exactly it and nothing else:
    world-edit test.
 7. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
    agent proxy) — sixth run in a row. `gh api` REST covered every step.
+
+## 2026-12-15
+
+**Merged:** `#493` — `test: pin the per-sign scoping of the two surface repair
+desks`. The Phase 2 pull request the 2026-12-14 run left open, reviewed from a
+fresh checkout as Phase 1 requires. Merged as-is at the reviewed head SHA
+`35a2d20` (unchanged from the opening inventory), CI `build-and-test` green, no
+corrective commits needed. Squash commit `b6c8747`.
+
+`main` had moved a long way under it — `#493` was based on `16d71a9` and `main`
+is now `2786c61`, 37 files of hover-taurus vehicle work later — so the merge was
+verified locally with `main` merged into the branch (clean, no conflicts) before
+merging. The squash commit's content is identical to that verified merge
+(`git diff b6c8747 pr-493` empty).
+
+Both of its oracle rows reproduce exactly, measured one guard at a time against
+merged `main`, restoring the source from a scratchpad copy between runs. Only
+the absolute counts differ from its body, because `main` grew from 1195 to 1212
+tests after the vehicle merge:
+
+| mutation                                                               | without the test | with it                |
+| ---------------------------------------------------------------------- | ---------------- | ---------------------- |
+| `port-services.ts:212` `surfaceRepairs?.includes(signId)` → `?.length` | 1212 passed      | 1 failed / 1212 passed |
+| `port-services.ts:449` `bridge ? "ceramics" : "seals"` → `"seals"`     | 1212 passed      | 1 failed / 1212 passed |
+
+Its reachability claims also hold: `flight-destination-worlds.ts:171` and `:180`
+really do place `meltwater-bridge` at (49, 14) on Jenivice and `moon-tram` at
+(8, 15) on Xennon, both with real `activity: "flight-services"` sign defs, and
+on `main` the only test reference to the whole surface-repair path was the one
+`portOptions(player, "xennon:moon-tram")` call its body named.
+
+**Closed:** nothing. The opening inventory was one pull request —
+`gh api repos/kylirh/dark-war/pulls?state=open&per_page=100&page=1` returned
+`#493`, page 2 `[]`. No Jules pull requests, no duplicates to group, no drafts
+or review holds, no human pull requests to leave alone. `git ls-remote --heads
+origin` returned `main` alone after the merge, so `delete_branch_on_merge` had
+already removed `claude/daily-2026-12-14`. No unmerged branches left behind.
+
+Main was green before any work: `format:check` clean, `type-check` clean,
+`build:ts` clean, 1212 tests in 134 files passing, `git diff --check` clean.
+
+**Found in main:** the 24-hour window is `16d71a9..b6c8747` — eleven commits,
+47 files, 2817 insertions. Almost all of it is the hover-taurus vehicle feature
+(`9cad145..2786c61`, merged 2026-12-14T17:39–22:42Z), which had never been
+through a Phase 2 review. The window boundary and the newest commit this log
+accounts for coincide for once, so nothing was unreviewed outside it.
+
+No correctness defect. The vehicle code is in better shape than its size
+suggests: `PROTOCOL_VERSION` bumped 31 → 32 alongside the two new
+`NetworkAction` members, `isNetworkAction` bounds `throttle`/`steer` to
+`{-1, 0, 1}` and whitelists the four `CAR` operations, no `Math.random` in
+`src/engine`/`src/net`/`server`, no `gridX`/`gridY` assignment, and the one
+`entities.push(car)` is `outside-level.ts`'s local generator array, not live
+state. `overlapsCar` is a correct four-axis SAT test between the oriented 48×24
+body and an axis-aligned probe, and its `27 + halfSize` early-out is a sound
+bound (the body half-diagonal is 26.83).
+
+What it does not have is tests. Fourteen tests cover 2817 lines, and a mutation
+sweep over the new guards found **eleven live mutants**. Three of them are the
+entire stranding-prevention rule, which had no coverage at all.
+
+**What the Phase 2 pull request does:** three tests, no production change. Six
+mutants, each failing exactly its named test and nothing else.
+
+| mutation                                                     | on `main`   | with the test          |
+| ------------------------------------------------------------ | ----------- | ---------------------- | --- | --- | ----------- | ---------------------- |
+| `vehicle-recovery.ts:21` car-footprint clause → `false`      | 1213 passed | 1 failed / 1213 passed |
+| `vehicle-recovery.ts:23` `return inYard \|\| (…)` → `inYard` | 1213 passed | 1 failed / 1213 passed |
+| `walls.ts:58` `protectRepairSite` hook → `false`             | 1213 passed | 1 failed / 1213 passed |
+| `game.ts:1894` `foundCar                                     |             | `→`false               |     | `   | 1213 passed | 1 failed / 1215 passed |
+| `game.ts:1898` `seats.length > 4` → `> 5`                    | 1213 passed | 1 failed / 1215 passed |
+| `vehicle-seats.ts:121` `inReach` gate → `false`              | 1213 passed | 1 failed / 1215 passed |
+
+**For next time:**
+
+1. **The stranding rule is reachable, and the yard is `FLOOR`.** I expected the
+   salvage yard to be non-floor because `stampSalvageYard` writes
+   `GroundType.DIRT`, so `applyWallDamageAt`'s `isFloor` branch could never
+   fire there. It resolves to `TileType.FLOOR` throughout, and so does Marda's
+   anchor at (15, 56). A pickaxe (`commands.ts:751`, 1 damage, nine blows to
+   `FLOOR_MAX_DAMAGE`) really can open a hole in the yard. Probe the resolved
+   `TileType`, never the semantic layer a generator wrote.
+2. **`protectRepairSite`'s reserved lane is only x 40–42.** The yard interior
+   is floor from x 35 to 46, so a car parked at, say, (38, 63) is protected by
+   its own footprint clause and nothing else — which is exactly what makes a
+   footprint-versus-neighbour test possible. (37, 63) and (39, 63) are
+   protected by nothing.
+3. **Five live mutants deliberately left, all measured alive on this branch.**
+   Fair game for a later run: `vehicle-seats.ts:91` (`player.resting ||
+player.fallDistance` in `interactCar`), `:153` (`safeFoot`'s portal guard),
+   `:191` (`drySpot`'s "never drop a rider in front of a moving car" filter),
+   `:263` (`resetStuckCar`'s ten-second parked requirement), and
+   `vehicle-impact.ts:187` (`stopped(car) !== wasStopped` clearing stop
+   requests). The last one is the most interesting: without it a passenger's
+   stale moving-stop timestamp carries into the stopped branch's five-second
+   wait, so the safe-exit delay can be skipped. `game.ts:1920`
+   (`car.condition > 0 ? seats.slice(0, 1) : []`) is also alive.
+4. **Checked and confirmed _not_ defects.** Do not re-report without new
+   evidence:
+   - `vehicle-impact.ts:192`'s `stopped(car) && contacts.size` — the
+     `stopped(car)` half is genuinely redundant, because `driveCar`'s
+     `obstructed` callback returns as soon as `contacts` is non-empty and
+     `driveCar` then zeroes velocity, so contacts imply stopped. Exactly the
+     redundant pair the 2026-12-03 entry warns about. Do not delete either half.
+   - `safeFoot` does not exclude the car's own occupants, and riders sit at the
+     car's centre, so in principle an exiting rider could veto their own exit
+     cell through the 20px actor scan. Not reachable: any cell centre within
+     20px of the car centre in both axes is also inside the body's
+     `12 + halfSize·(|c|+|s|)` lateral bound, so line 161's `overlapsCar` has
+     already rejected it. I could not construct a counter-example.
+   - `moveTaurus`'s breakdown fallback calls `exitPosition` without a
+     `reserved` list, which looks like it would stack riders on one cell. It
+     does not: `releaseRider` moves each player before the next call, and
+     `safeFoot`'s actor scan then sees them. The existing "reserves four
+     distinct dry landings" test proves it — four distinct cells.
+   - `Object.assign(new VehicleEntity(), entity, …)` on restore looks like it
+     should throw on the getter-only `contacts`/`requests`/`controls`
+     accessors. It cannot: those are prototype accessors and `#private`
+     fields, so they are never own enumerable properties. Confirmed against a
+     real save — the serialized Taurus carries exactly `facingAngle`,
+     `velocityX`, `velocityY`, `id`, `worldX`, `worldY`, `prevWorldX`,
+     `prevWorldY`, `kind`, `condition`, `seats`, `generation`, `parkedSince`,
+     `handingOver`, `braking`.
+5. **One documented requirement is unimplemented, and it is a product call.**
+   `docs/VEHICLES.md` says a terrain edit blocked by the car should "Tell the
+   builder 'Move the Taurus first.'" `applyWallDamageAtIndex` returns `false`
+   silently, so `commands.ts` falls through to `SoundEffect.MISS` with no
+   message at all. Needs wording and a decision about which call sites explain
+   themselves; left for a human.
+6. **`walls.ts:50` picked up a stray blank line** in the vehicle merge, between
+   `const isFloor` and `const isWallLike`. Prettier accepts it, so
+   `format:check` stays green. Cosmetic only, no oracle, deliberately not
+   touched.
+7. **Two product calls are still open and still need a human,** unchanged for
+   five runs: saving while in flight _practice_ mode loses the flight on load
+   (`saveGameToSlot` sets `actorId` only when `!this.flight.practice`), and
+   `HULL_SLOTS.avarren = 4` can never be filled against the load budget of 5.
+   The four flight mutants `#490`/`#491` handed forward are now well outside
+   the window and were left again.
+8. **The repository forbids commit-message attribution trailers.**
+   `scripts/validate-commit-message.mjs` rejects any uppercase anywhere in the
+   message, so `Co-Authored-By:` and `Claude-Session:` lines cannot be
+   committed. Every commit on `main` is a bare lowercase conventional subject;
+   match that. A merge commit needs a conventional subject too — `git merge`'s
+   default "Merge remote-tracking branch…" is rejected.
+9. **`mcp__github__*` is still unavailable** (`ERR_PROXY_TUNNEL`, 403 from the
+   agent proxy) — sixth run in a row. `gh api` REST covered every step
+   including the pinned squash merge
+   (`PUT /repos/{owner}/{repo}/pulls/493/merge`, `merge_method=squash`,
+   `sha=35a2d203…`).
+10. **`npm ci` first, still.** `node_modules` was absent at session start.

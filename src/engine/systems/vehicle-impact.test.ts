@@ -3,9 +3,10 @@ import { expect, it } from "vitest";
 import { Game } from "../core/game";
 import { WORKSHOP_BUILDER_ID } from "../core/actor-factory";
 import { taurus } from "../entities/vehicle-entity";
-import { EntityKind, TileType } from "../types";
+import { EntityKind, FLOOR_MAX_DAMAGE, TileType } from "../types";
 import { setPositionFromGrid } from "../utils/helpers";
 import { setStateTile } from "../utils/state-tiles";
+import { applyWallDamageAt } from "../utils/walls";
 import {
   startConversation,
   applyDialogueChoice,
@@ -85,6 +86,39 @@ it("charges condition but never breaks a protected tile", () => {
   expect(car.condition).toBe(75);
   expect(state.tiles.getTile(42, 57)).toBe(TileType.HOLOWALL);
   expect(state.worldPlane.layers.damage[42 + 57 * 128]).toBe(0);
+});
+
+it("never opens a hole under the parked Taurus or at Marda's repair spot", () => {
+  const { state, car } = setup();
+  car.seats = [];
+  car.velocityX = 0;
+  // The yard interior is floor throughout, but the reserved lane is only
+  // x 40-42. Parked at (38, 63) facing north the car is the sole thing
+  // protecting that cell, and (37, 63) beside it is protected by nothing.
+  car.facingAngle = -Math.PI / 2;
+  setPositionFromGrid(car, 38, 63);
+  const chipThrough = (x: number, y: number): boolean => {
+    let broke = false;
+    for (let i = 0; i < FLOOR_MAX_DAMAGE; i++)
+      broke = applyWallDamageAt(state, x, y, 1);
+    return broke;
+  };
+  for (const [x, y] of [
+    [38, 63],
+    [15, 56],
+  ] as const) {
+    expect(state.tiles.getTile(x, y)).toBe(TileType.FLOOR);
+    // The last blow is refused, so the pickaxe path reports a miss.
+    expect(chipThrough(x, y)).toBe(false);
+    expect(state.tiles.getTile(x, y)).toBe(TileType.FLOOR);
+    expect(state.holeCreatedTiles?.has(x + y * state.mapWidth) ?? false).toBe(
+      false,
+    );
+  }
+  // The same loop still breaks through one cell over, so this is the repair
+  // site rule and not a refusal to damage yard floors at all.
+  expect(chipThrough(37, 63)).toBe(true);
+  expect(state.tiles.getTile(37, 63)).toBe(TileType.HOLE);
 });
 
 it("never damages a walker approaching a stationary car with latched contacts", () => {
