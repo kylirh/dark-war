@@ -2481,11 +2481,11 @@ entire stranding-prevention rule, which had no coverage at all.
 mutants, each failing exactly its named test and nothing else.
 
 | mutation                                                     | on `main`   | with the test          |
-| ------------------------------------------------------------ | ----------- | ---------------------- | --- | --- | ----------- | ---------------------- |
+| ------------------------------------------------------------ | ----------- | ---------------------- |
 | `vehicle-recovery.ts:21` car-footprint clause → `false`      | 1213 passed | 1 failed / 1213 passed |
 | `vehicle-recovery.ts:23` `return inYard \|\| (…)` → `inYard` | 1213 passed | 1 failed / 1213 passed |
 | `walls.ts:58` `protectRepairSite` hook → `false`             | 1213 passed | 1 failed / 1213 passed |
-| `game.ts:1894` `foundCar                                     |             | `→`false               |     | `   | 1213 passed | 1 failed / 1215 passed |
+| `game.ts:1894` `foundCar \|\|` → `false \|\|`                | 1213 passed | 1 failed / 1215 passed |
 | `game.ts:1898` `seats.length > 4` → `> 5`                    | 1213 passed | 1 failed / 1215 passed |
 | `vehicle-seats.ts:121` `inReach` gate → `false`              | 1213 passed | 1 failed / 1215 passed |
 
