@@ -78,6 +78,7 @@ function isWater(state: GameState, index: number): boolean {
 }
 
 function canCultivate(state: GameState, index: number): boolean {
+  if (state.worldPlane.reservations.has(index)) return false;
   const { layers, width } = state.worldPlane;
   const ground = layers.ground[index];
   if (

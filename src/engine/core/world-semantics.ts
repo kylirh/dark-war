@@ -3,6 +3,12 @@
  * Stable dotted authoring keys will compile to these runtime values.
  */
 
+import {
+  buildingCells,
+  MASK_VERSION,
+  BuildingPlacement,
+  BLUEPRINTS,
+} from "../content/buildings";
 import { SerializedWorldPlane, TILE_DEFINITIONS, TileType } from "../types";
 import {
   createWorldPlaneLayers,
@@ -230,6 +236,9 @@ export function serializeWorldPlane(plane: WorldPlane): SerializedWorldPlane {
     fixture: Array.from(plane.layers.fixture),
     elevation: Array.from(plane.layers.elevation),
     damage: Array.from(plane.layers.damage),
+    buildings: plane.buildings.size
+      ? Array.from(plane.buildings.values(), (b) => ({ ...b }))
+      : undefined,
     farmSubsecondTicks: plane.farmSubsecondTicks || undefined,
     plots: plane.plots.size
       ? Array.from(plane.plots, ([index, plot]) => [
@@ -290,6 +299,8 @@ export function deserializeWorldPlane(
     },
     resolveSemanticTraversal,
   );
+  for (const placement of data.buildings ?? [])
+    registerBuilding(plane, { ...placement });
   plane.farmSubsecondTicks = data.farmSubsecondTicks ?? 0;
   for (const [index, plot] of data.plots ?? [])
     plane.plots.set(
@@ -450,4 +461,44 @@ function tileForFixture(fixture: FixtureType): TileType {
     case FixtureType.LIGHT:
       return TileType.LIGHT;
   }
+}
+
+/** Reconstruct the reservation index only from a matching, stamped footprint. */
+export function registerBuilding(
+  plane: WorldPlane,
+  placement: BuildingPlacement,
+): void {
+  const { id, x, y, version, blueprint, rotation } = placement;
+  if (
+    typeof id !== "string" ||
+    !id ||
+    plane.buildings.has(id) ||
+    version !== MASK_VERSION ||
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    !plane.inBounds(x, y) ||
+    !BLUEPRINTS.some(
+      (b) => b.key === blueprint && b.rotations.includes(rotation),
+    )
+  )
+    throw new Error("Invalid building identity, version or pose");
+  const indices = new Set<number>();
+  for (const cell of buildingCells(placement, plane.width, plane.height)) {
+    const index = plane.indexFor(cell.x, cell.y);
+    if (
+      indices.has(index) ||
+      plane.reservations.has(index) ||
+      plane.layers.structure[index] !==
+        (cell.solid ? StructureType.BUILDING : StructureType.NONE) ||
+      plane.layers.fixture[index] !== FixtureType.NONE ||
+      plane.layers.elevation[index] !==
+        plane.layers.elevation[plane.indexFor(x, y)] ||
+      (!cell.solid && !plane.passable(cell.x, cell.y))
+    )
+      throw new Error("Invalid building footprint: " + id);
+    indices.add(index);
+  }
+  plane.buildings.set(id, placement);
+  for (const index of indices) plane.reservations.set(index, placement);
+  plane.buildingRevision++;
 }

@@ -92,6 +92,7 @@ export function carSurface(
         const index = tiles.indexFor(x, y);
         const { fixture, ground, structure } = tiles.layers;
         if (
+          tiles.reservations.has(index) ||
           fixture[index] === FixtureType.STAIRS ||
           fixture[index] === FixtureType.GARDEN ||
           fixture[index] === FixtureType.CRATE

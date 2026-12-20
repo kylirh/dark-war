@@ -185,3 +185,24 @@ test("door art leaves a passage when open and retains the wall edges", () => {
     assert.equal(alpha(closed + 2, 5, 15, 23), 0);
   }
 });
+
+import { compileBuildingMasks } from "./building-masks.mjs";
+import { constructionAtlas } from "./construction-art.mjs";
+
+test("construction masks and sprite panels match their reviewed sources", () => {
+  const map = JSON.parse(
+    readFileSync(join(root, "assets-src/construction.tmj"), "utf8"),
+  );
+  const masks = JSON.parse(
+    readFileSync(join(root, "src/generated/building-masks.json"), "utf8"),
+  );
+  assert.deepEqual(compileBuildingMasks(map), masks.masks);
+  assert.deepEqual(
+    constructionAtlas(),
+    readFileSync(join(root, "app/assets/img/construction.png")),
+  );
+  map.layers[0].objects.pop();
+  assert.throws(() => compileBuildingMasks(map), /shed.*approach/);
+  map.layers[0].objects[1].y = 0;
+  assert.throws(() => compileBuildingMasks(map), /shed.*overlap/);
+});

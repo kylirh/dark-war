@@ -1,0 +1,159 @@
+{
+  "type": "map",
+  "version": "1.10",
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "tilewidth": 32,
+  "tileheight": 32,
+  "width": 3,
+  "height": 3,
+  "infinite": false,
+  "tilesets": [],
+  "nextlayerid": 4,
+  "nextobjectid": 11,
+  "layers": [
+    {
+      "id": 1,
+      "type": "objectgroup",
+      "x": 0,
+      "y": 0,
+      "visible": true,
+      "opacity": 1,
+      "name": "shed",
+      "objects": [
+        {
+          "id": 1,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 0,
+          "y": 0,
+          "width": 96,
+          "height": 32
+        },
+        {
+          "id": 2,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 0,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "id": 3,
+          "name": "bench",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 32,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "id": 4,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 64,
+          "y": 32,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "id": 5,
+          "name": "approach",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 32,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "objectgroup",
+      "x": 0,
+      "y": 0,
+      "visible": false,
+      "opacity": 1,
+      "name": "tower",
+      "objects": [
+        {
+          "id": 6,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 0,
+          "y": 0,
+          "width": 96,
+          "height": 64
+        },
+        {
+          "id": 7,
+          "name": "anchor",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 32,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "id": 8,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 0,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        },
+        {
+          "id": 9,
+          "name": "solid",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 64,
+          "y": 64,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "objectgroup",
+      "x": 0,
+      "y": 0,
+      "visible": false,
+      "opacity": 1,
+      "name": "cedar",
+      "objects": [
+        {
+          "id": 10,
+          "name": "anchor",
+          "type": "",
+          "rotation": 0,
+          "visible": true,
+          "x": 0,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    }
+  ]
+}

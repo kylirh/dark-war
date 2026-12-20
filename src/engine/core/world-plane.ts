@@ -3,6 +3,7 @@
  * two-dimensional world plane.
  */
 
+import type { BuildingPlacement } from "../content/buildings";
 import { FarmPlot, TileType } from "../types";
 import { TileSource } from "./tile-source";
 import type { WorldVisualState } from "../systems/terrain/world-visual-resolver";
@@ -72,6 +73,9 @@ export function createWorldPlaneLayers(
 
 /** A compositional plane that also satisfies current TileSource consumers. */
 export class WorldPlane implements TileSource {
+  readonly buildings = new Map<string, BuildingPlacement>();
+  readonly reservations = new Map<number, BuildingPlacement>();
+  buildingRevision = 0;
   readonly plots = new Map<number, FarmPlot>();
   farmSubsecondTicks = 0;
   private readonly resolvedTileCache: Uint16Array;
@@ -134,7 +138,8 @@ export class WorldPlane implements TileSource {
       tile: this.resolvedTileCache[index] as TileType,
       passable: (flags & CELL_PASSABLE) !== 0,
       opaque: (flags & CELL_OPAQUE) !== 0,
-      destructible: (flags & CELL_DESTRUCTIBLE) !== 0,
+      destructible:
+        (flags & CELL_DESTRUCTIBLE) !== 0 && !this.reservations.has(index),
     };
   }
 

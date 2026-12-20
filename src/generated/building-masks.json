@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "masks": [
+    {
+      "key": "shed",
+      "offsets": [
+        [-1, -1, "solid"],
+        [0, -1, "solid"],
+        [1, -1, "solid"],
+        [-1, 0, "solid"],
+        [0, 0, "bench"],
+        [1, 0, "solid"],
+        [0, 1, "approach"]
+      ]
+    },
+    {
+      "key": "tower",
+      "offsets": [
+        [-1, -2, "solid"],
+        [-1, -1, "solid"],
+        [0, -2, "solid"],
+        [0, -1, "solid"],
+        [1, -2, "solid"],
+        [1, -1, "solid"],
+        [0, 0, "anchor"],
+        [-1, 0, "solid"],
+        [1, 0, "solid"]
+      ]
+    },
+    { "key": "cedar", "offsets": [[0, 0, "anchor"]] }
+  ]
+}

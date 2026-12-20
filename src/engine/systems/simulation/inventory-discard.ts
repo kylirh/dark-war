@@ -84,6 +84,9 @@ function tossTile(state: GameState, player: Player): [number, number] {
       if (nextX === x && nextY === y) continue;
       if (
         !tiles.canTraverse(x, y, nextX, nextY, wraps) ||
+        state.worldPlane.reservations.has(
+          state.worldPlane.indexFor(nextX, nextY),
+        ) ||
         tiles.getTile(nextX, nextY) === TileType.HOLE
       )
         break;

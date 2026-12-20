@@ -678,6 +678,8 @@ export enum CommandType {
   /** Left-click: use whatever item is active (fire, eat, throw, place, ...). */
   USE_ITEM = "USE_ITEM",
   /** Matter Manipulator: mine the targeted wall back into a placeable block. */
+  BUILD = "BUILD",
+  DISMANTLE = "DISMANTLE",
   MINE = "MINE",
   /** Matter Manipulator: place a wall block from the inventory at a tile. */
   PLACE_BLOCK = "PLACE_BLOCK",
@@ -737,6 +739,14 @@ export type CommandData =
       targetWorldX?: number;
       targetWorldY?: number;
     }
+  | {
+      type: "BUILD";
+      tileX: number;
+      tileY: number;
+      blueprint: string;
+      rotation: number;
+    }
+  | { type: "DISMANTLE"; tileX: number; tileY: number; buildingId: string }
   | { type: "MINE"; tileX: number; tileY: number }
   | { type: "PLACE_BLOCK"; tileX: number; tileY: number; itemType: ItemType }
   | { type: "HARVEST"; tileX: number; tileY: number }
@@ -1080,6 +1090,7 @@ export interface FarmPlot {
 }
 
 export interface SerializedWorldPlane {
+  buildings?: import("./content/buildings").BuildingPlacement[];
   plots?: Array<[number, FarmPlot]>;
   farmSubsecondTicks?: number;
   width: number;

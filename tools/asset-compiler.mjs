@@ -412,17 +412,18 @@ export function compileAssetManifest(rootDirectory, options = {}) {
     config,
     options.asepritePath,
   );
-  const prefabs = filesWithExtension(
-    join(rootDirectory, "assets-src"),
-    ".tmj",
-  ).map((path) =>
-    compileTiledPrefab(
-      readJson(path),
-      path,
-      rootDirectory,
-      allowedSemanticKeys,
-    ),
-  );
+  const prefabs = filesWithExtension(join(rootDirectory, "assets-src"), ".tmj")
+    .filter(
+      (path) => path !== join(rootDirectory, "assets-src", "construction.tmj"),
+    )
+    .map((path) =>
+      compileTiledPrefab(
+        readJson(path),
+        path,
+        rootDirectory,
+        allowedSemanticKeys,
+      ),
+    );
 
   const semanticIds = Object.fromEntries(
     semanticKeys.map((semanticKey, index) => [semanticKey, index]),

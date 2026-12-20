@@ -1,3 +1,4 @@
+import { resolveConstruction, withinManipulatorReach } from "../construction";
 import { seated, TAURUS_ID } from "../../entities/vehicle-entity";
 import { protectRepairSite } from "../vehicle-recovery";
 import { interactCar, resetStuckCar } from "../vehicle-seats";
@@ -96,7 +97,6 @@ import {
   SKULKER_SHOT_VARIANCE,
   SKULKER_BULLET_SPEED,
   SKULKER_SHOOT_MAX_RANGE_PX,
-  MATTER_MANIPULATOR_RANGE,
   MAX_EDITABLE_ELEVATION,
   MIN_EDITABLE_ELEVATION,
   REST_HEAL_INTERVAL_TICKS,
@@ -175,12 +175,39 @@ function maybeEmitPlayerWeaponCallout(
   });
 }
 
+const WORLD_EDITS = new Set([
+  CommandType.MINE,
+  CommandType.PLACE_BLOCK,
+  CommandType.SHAPE_TERRAIN,
+  CommandType.BUILD,
+  CommandType.DISMANTLE,
+]);
+
 export function enqueueCommand(
   state: GameState,
   cmd: Omit<Command, "id">,
 ): void {
   const fullCmd: Command = { ...cmd, id: crypto.randomUUID() };
 
+  // Drag mining can cross several tiles between network ticks. Keep discrete
+  // edits in order at one per tick, with bounded lookahead for bursty input.
+  if (
+    state.sim.mode === "REALTIME" &&
+    fullCmd.source === "PLAYER" &&
+    WORLD_EDITS.has(cmd.type)
+  ) {
+    while (
+      state.commandsByTick
+        .get(fullCmd.tick)
+        ?.some((c) => c.actorId === cmd.actorId)
+    ) {
+      if (fullCmd.tick - cmd.tick >= 7) {
+        alertMsg(state, "Too many edits. Try again in a moment.", cmd.actorId);
+        return;
+      }
+      fullCmd.tick++;
+    }
+  }
   if (!state.commandsByTick.has(fullCmd.tick)) {
     state.commandsByTick.set(fullCmd.tick, []);
   }
@@ -193,6 +220,7 @@ export function enqueueCommand(
       (c) => c.actorId === fullCmd.actorId,
     );
     if (existingIdx >= 0) {
+      if (WORLD_EDITS.has(tickCommands[existingIdx].type)) return;
       tickCommands[existingIdx] = fullCmd;
       return;
     }
@@ -305,6 +333,10 @@ export function resolveCommand(state: GameState, cmd: Command): void {
       break;
     case CommandType.REPAIR:
       resolveRepairCommand(state, cmd);
+      break;
+    case CommandType.BUILD:
+    case CommandType.DISMANTLE:
+      commandExecuted = resolveConstruction(state, cmd);
       break;
     case CommandType.MINE:
       resolveMineCommand(state, cmd);
@@ -1211,17 +1243,6 @@ function befriendNearbySnagglepuss(state: GameState, player: Player): void {
   }
 }
 
-/** Chebyshev reach check for the Matter Manipulator's mine/place actions. */
-function withinManipulatorReach(
-  player: Player,
-  tileX: number,
-  tileY: number,
-): boolean {
-  const dx = Math.abs(tileX - player.gridX);
-  const dy = Math.abs(tileY - player.gridY);
-  return Math.max(dx, dy) <= MATTER_MANIPULATOR_RANGE;
-}
-
 /**
  * Matter Manipulator — mine the targeted fixture or structure back into its
  * placeable item. Ground terrain is unaffected.
@@ -1236,12 +1257,18 @@ function resolveMineCommand(state: GameState, cmd: Command): void {
 
   if (
     !inBoundsFor(tileX, tileY, state.mapWidth, state.mapHeight) ||
-    !withinManipulatorReach(player, tileX, tileY)
+    !withinManipulatorReach(state, player, tileX, tileY)
   ) {
     alertMsg(state, "That's out of reach.", player.id);
     return;
   }
 
+  if (
+    state.worldPlane.reservations.has(state.worldPlane.indexFor(tileX, tileY))
+  ) {
+    alertMsg(state, "Use Dismantle to recover the whole structure.", player.id);
+    return;
+  }
   if (removeCrop(state, tileX, tileY)) return;
   const tile = state.tiles.getTile(tileX, tileY);
   const structure = state.worldPlane.layers.structure[
@@ -1304,7 +1331,7 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
   }
   if (
     !inBoundsFor(tileX, tileY, state.mapWidth, state.mapHeight) ||
-    !withinManipulatorReach(player, tileX, tileY)
+    !withinManipulatorReach(state, player, tileX, tileY)
   ) {
     alertMsg(state, "That's out of reach.", player.id);
     return;
@@ -1313,7 +1340,12 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
   // Only build on open, walkable ground — never overwrite walls, doors,
   // stairs, or holes.
   const existing = state.tiles.getTile(tileX, tileY);
+  const cellIndex = state.worldPlane.indexFor(tileX, tileY);
   const buildable =
+    !state.worldPlane.reservations.has(cellIndex) &&
+    !state.worldPlane.plots.has(cellIndex) &&
+    state.worldPlane.layers.fixture[cellIndex] === FixtureType.NONE &&
+    !state.signs.some((sign) => sign.x === tileX && sign.y === tileY) &&
     tileIsPassable(existing) &&
     existing !== TileType.HOLE &&
     existing !== TileType.STAIRS_UP &&
@@ -1353,7 +1385,7 @@ function resolveShapeTerrainCommand(state: GameState, cmd: Command): void {
   const { tileX, tileY, delta } = cmd.data;
   if (
     !state.worldPlane.inBounds(tileX, tileY) ||
-    !withinManipulatorReach(player, tileX, tileY)
+    !withinManipulatorReach(state, player, tileX, tileY)
   ) {
     alertMsg(state, "That's out of reach.", player.id);
     return;
@@ -1369,6 +1401,7 @@ function resolveShapeTerrainCommand(state: GameState, cmd: Command): void {
     ground === GroundType.STONE ||
     ground === GroundType.FLOOR;
   if (
+    state.worldPlane.reservations.has(index) ||
     !shapeableGround ||
     structure !== StructureType.NONE ||
     fixture !== FixtureType.NONE
@@ -1440,7 +1473,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       if (
         state.multiplayer.mode === "online" &&
         player.hasMatterManipulator &&
-        withinManipulatorReach(player, tileX, tileY) &&
+        withinManipulatorReach(state, player, tileX, tileY) &&
         removeCrop(state, tileX, tileY)
       )
         return;
@@ -1586,6 +1619,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
         return;
       }
       const occupied =
+        state.worldPlane.reservations.has(state.worldPlane.indexFor(tx, ty)) ||
         protectRepairSite(state, tx, ty) ||
         isTileOccupiedByActor(state, tx, ty);
       if (occupied) {

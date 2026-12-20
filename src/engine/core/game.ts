@@ -692,6 +692,13 @@ export class Game {
     player.velocityY = 0;
     this.state.players = this.state.players.filter((p) => p.id !== playerId);
     this.state.entityManager.destroy(playerId);
+    // Discard queued drag edits before a plane goes to sleep.
+    for (const [tick, commands] of this.state.commandsByTick) {
+      this.state.commandsByTick.set(
+        tick,
+        commands.filter((c) => c.actorId !== playerId),
+      );
+    }
     endConversation(this.state, playerId);
     this.state.activeSignViews.delete(playerId);
     this.accessibilityCache.delete(playerId);

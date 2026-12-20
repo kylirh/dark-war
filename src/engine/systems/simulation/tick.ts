@@ -470,6 +470,8 @@ export function processMonsterAbilities(state: GameState): void {
     if (!state.tiles.canTraverse(lump.gridX, lump.gridY, nx, ny)) {
       continue;
     }
+    if (state.worldPlane.reservations.has(state.worldPlane.indexFor(nx, ny)))
+      continue;
     const occupied = isTileOccupiedByActor(state, nx, ny);
     if (occupied) continue;
 

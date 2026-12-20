@@ -35,6 +35,7 @@ export function applyWallDamageAtIndex(
   if (tileIndex < 0 || tileIndex >= state.mapWidth * state.mapHeight) {
     return false;
   }
+  if (state.worldPlane?.reservations?.has(tileIndex)) return false;
   const width = state.mapWidth;
   const height = state.mapHeight;
   const x = tileIndex % width;
