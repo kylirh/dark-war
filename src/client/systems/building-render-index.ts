@@ -48,6 +48,7 @@ export interface BuildingCellLike {
 export interface BuildingPlaneLike {
   buildings: ReadonlyMap<string, BuildingPlacementLike>;
   buildingRevision: number;
+  buildingSnapshot?: readonly BuildingPlacementLike[];
 }
 
 export interface BuildingRenderEntry {
@@ -88,7 +89,7 @@ function chunkKey(cx: number, cy: number): number {
 export class BuildingRenderIndex {
   private readonly chunks = new Map<number, BuildingRenderEntry[]>();
   private entries: BuildingRenderEntry[] = [];
-  private plane: BuildingPlaneLike | null = null;
+  private identity: object | null = null;
   private revision = Number.NaN;
   private mapWidth = 0;
   private mapHeight = 0;
@@ -126,15 +127,18 @@ export class BuildingRenderIndex {
   ): boolean {
     const source = plane ?? null;
     const revision = source?.buildingRevision ?? 0;
+    // Hydration creates a fresh plane for every LAN frame. The unchanged
+    // immutable list still identifies the same set of render bounds.
+    const identity = source?.buildingSnapshot ?? source;
     if (
-      source === this.plane &&
+      identity === this.identity &&
       revision === this.revision &&
       mapWidth === this.mapWidth &&
       mapHeight === this.mapHeight
     ) {
       return false;
     }
-    this.plane = source;
+    this.identity = identity;
     this.revision = revision;
     this.mapWidth = mapWidth;
     this.mapHeight = mapHeight;
@@ -287,11 +291,20 @@ export function visibleBuildingPanels(
   viewBottom: number,
 ): BuildingArtPanel[] {
   const panels: BuildingArtPanel[] = [];
-  for (const panel of art.panels) {
-    const panelTop = imageTop + panel.top;
-    if (panelTop < viewBottom && panelTop + panel.h > viewTop) {
-      panels.push(panel);
-    }
+  // Panels are non-overlapping and top-ordered. Seek to the first strip
+  // intersecting the view even when thousands of floors lie above it.
+  let start = 0,
+    end = art.panels.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    const panel = art.panels[middle];
+    if (imageTop + panel.top + panel.h <= viewTop) start = middle + 1;
+    else end = middle;
+  }
+  for (let i = start; i < art.panels.length; i++) {
+    const panel = art.panels[i];
+    if (imageTop + panel.top >= viewBottom) break;
+    panels.push(panel);
   }
   return panels;
 }

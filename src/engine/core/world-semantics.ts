@@ -301,6 +301,7 @@ export function deserializeWorldPlane(
   );
   for (const placement of data.buildings ?? [])
     prepareBuilding(plane, { ...placement }, "restore")();
+  plane.buildingSnapshot = data.buildings;
   plane.farmSubsecondTicks = data.farmSubsecondTicks ?? 0;
   for (const [index, plot] of data.plots ?? [])
     plane.plots.set(
@@ -504,6 +505,7 @@ export function prepareBuilding(
   return () => {
     plane.buildings.set(id, placement);
     for (const index of indices) plane.reservations.set(index, placement);
+    plane.buildingSnapshot = undefined;
     plane.buildingRevision++;
   };
 }

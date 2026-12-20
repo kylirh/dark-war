@@ -1675,6 +1675,12 @@ export class Game {
     if (!data.plane) {
       throw new Error("Invalid save: missing world plane");
     }
+    if (
+      !Array.isArray(data.playerStart) ||
+      data.playerStart.length !== 2 ||
+      !data.playerStart.every(Number.isSafeInteger)
+    )
+      throw new Error("Invalid save: missing player start. Start a new world.");
     this.worldSeed = data.simulationSeed;
     // The active conversation view is per-player transient presentation state.
     this.lastConversationView = data.conversation;

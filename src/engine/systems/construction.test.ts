@@ -1,5 +1,7 @@
 /** End-to-end surface edits through the same commands used by both hosts. */
 import { describe, expect, it } from "vitest";
+import { spawnLooseItem } from "../utils/drop-item";
+import { ItemEntity } from "../entities/item-entity";
 import { Game } from "../core/game";
 import { buildingCells, BLUEPRINTS, MASK_VERSION } from "../content/buildings";
 import {
@@ -244,4 +246,20 @@ it("queues a non-edit action behind a drag without replacing either", () => {
   expect(
     [0, 1, 2].map((i) => s.commandsByTick.get(tick + i)?.[0].type),
   ).toEqual(["MINE", "MINE", "RELOAD"]);
+});
+
+it("keeps loose loot off the workbench and the reserved approach", () => {
+  const game = setup(),
+    s = game.getState();
+  act(game, build);
+  for (const y of [0, 1]) {
+    const item = new ItemEntity(0, y, ItemType.ROCK);
+    spawnLooseItem(s, item);
+    expect(
+      s.worldPlane.reservations.has(
+        s.worldPlane.indexFor(item.gridX, item.gridY),
+      ),
+    ).toBe(false);
+    expect(s.tiles.passable(item.gridX, item.gridY)).toBe(true);
+  }
 });

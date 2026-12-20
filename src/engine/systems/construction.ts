@@ -317,6 +317,7 @@ export function resolveConstruction(state: GameState, cmd: Command): boolean {
         editStateCell(state, cell.x, cell.y, { structure: StructureType.NONE });
     }
     plane.buildings.delete(placement.id);
+    plane.buildingSnapshot = undefined;
     plane.buildingRevision++;
     state.signs = state.signs.filter((s) => s.id !== placement.id);
     for (const [id, view] of state.activeSignViews)

@@ -1,3 +1,4 @@
+import { spawnLooseItem } from "../../utils/drop-item";
 import { resolveConstruction, withinManipulatorReach } from "../construction";
 import { seated, TAURUS_ID } from "../../entities/vehicle-entity";
 import { protectRepairSite } from "../vehicle-recovery";
@@ -2014,7 +2015,7 @@ function buyFromVending(state: GameState, player: Player): void {
   const item = new ItemEntity(player.gridX, player.gridY, type);
   item.worldX = player.worldX;
   item.worldY = player.worldY;
-  state.entityManager.spawn(item);
+  spawnLooseItem(state, item);
   alertMsg(state, `The machine dispenses a ${itemName(type)}.`, player.id);
 }
 

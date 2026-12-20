@@ -52,6 +52,22 @@ const at = (id: string, x: number, y: number): BuildingPlacementLike => ({
 });
 
 describe("BuildingRenderIndex", () => {
+  it("reuses bounds across new LAN planes until the building list changes", () => {
+    const snapshot = [at("seam", 127, 0)];
+    const index = new BuildingRenderIndex();
+    const sync = (buildingSnapshot: BuildingPlacementLike[]) =>
+      index.sync(
+        { ...plane(buildingSnapshot), buildingSnapshot },
+        128,
+        72,
+        () => TOWER,
+        footprint,
+      );
+    expect(sync(snapshot)).toBe(true);
+    expect(sync(snapshot)).toBe(false);
+    expect(sync([])).toBe(true);
+    expect(index.size).toBe(0);
+  });
   it("finds a tall building whose base is below the viewport", () => {
     // Base row at y=20 → depth 704, image top 512. View bottom is 600.
     const { index } = build([at("a", 10, 20)]);

@@ -1,4 +1,5 @@
 /** Authoritative inventory discard and placement of deliberately tossed items. */
+import { spawnLooseItem } from "../../utils/drop-item";
 import { ItemEntity } from "../../entities/item-entity";
 import {
   CELL_CONFIG,
@@ -60,7 +61,7 @@ export function discardInventoryItem(
   drop.amount = amount;
   drop.rarity = rarity;
   drop.manualPickup = true;
-  state.entityManager.spawn(drop);
+  spawnLooseItem(state, drop);
 }
 
 function tossTile(state: GameState, player: Player): [number, number] {

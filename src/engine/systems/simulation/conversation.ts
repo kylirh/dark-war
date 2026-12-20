@@ -9,6 +9,7 @@
  * duplicated commands cannot double-apply an effect.
  */
 
+import { spawnLooseItem } from "../../utils/drop-item";
 import {
   GameState,
   Entity,
@@ -264,7 +265,7 @@ function returnSpeakerLoot(
       );
       drop.worldX = player.worldX;
       drop.worldY = player.worldY;
-      state.entityManager.spawn(drop);
+      spawnLooseItem(state, drop);
     }
   }
   monster.carriedItems = [];

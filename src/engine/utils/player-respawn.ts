@@ -5,6 +5,7 @@
  * character and are never represented as dropped loot.
  */
 
+import { spawnLooseItem } from "./drop-item";
 import {
   GameState,
   ItemType,
@@ -55,7 +56,7 @@ function spawnDrop(
   item.prevWorldX = item.worldX;
   item.prevWorldY = item.worldY;
   item.deathDrop = true;
-  state.entityManager.spawn(item);
+  spawnLooseItem(state, item);
 }
 
 /**

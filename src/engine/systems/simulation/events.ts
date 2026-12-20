@@ -1,3 +1,4 @@
+import { spawnLooseItem } from "../../utils/drop-item";
 import { wrapValue } from "../../utils/wrap";
 import { reactToTriCorneDamage } from "./tri-corne";
 import {
@@ -618,7 +619,7 @@ function processDeathEvent(state: GameState, event: GameEvent): void {
       item.worldY = baseY + Math.sin(ang) * r;
       item.prevWorldX = item.worldX;
       item.prevWorldY = item.worldY;
-      state.entityManager.spawn(item);
+      spawnLooseItem(state, item);
     };
 
     if (monster.grenades > 0 || monster.landMines > 0) {

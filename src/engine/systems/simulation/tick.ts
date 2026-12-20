@@ -1,3 +1,4 @@
+import { spawnLooseItem } from "../../utils/drop-item";
 import { ensureMechanic } from "../vehicle-recovery";
 import { seated } from "../../entities/vehicle-entity";
 import { tickPortDemand } from "../../flight/port-services";
@@ -254,7 +255,7 @@ export function processMonsterItemPickups(state: GameState): void {
         droppedWeapon.worldY = monster.worldY;
         droppedWeapon.prevWorldX = monster.worldX;
         droppedWeapon.prevWorldY = monster.worldY;
-        state.entityManager.spawn(droppedWeapon);
+        spawnLooseItem(state, droppedWeapon);
 
         monster.equippedWeapon = item.type;
         if (item.type === ItemType.LASER_PISTOL) {

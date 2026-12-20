@@ -13,6 +13,7 @@
  * - Wall sliding allows smooth corridor navigation
  */
 
+import { spawnLooseItem } from "../utils/drop-item";
 import { taurus } from "../entities/vehicle-entity";
 import { moveTaurus } from "./vehicle-impact";
 import { overlapsCar } from "./vehicle-motion";
@@ -1201,7 +1202,7 @@ export class Physics {
       item.worldY = bullet.worldY;
       item.prevWorldX = bullet.worldX;
       item.prevWorldY = bullet.worldY;
-      state.entityManager.spawn(item);
+      spawnLooseItem(state, item);
     }
     this.removeStateEntity(state, bullet);
   }

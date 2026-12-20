@@ -3093,6 +3093,20 @@ export class Renderer {
       const screenLeft = view.offsetX + entry.left + shiftX;
       const screenTop = view.offsetY + imageTop;
       const zIndex = entry.depthY + shiftY + entry.tieBreak;
+      // Compact contact shadows stay at ground level even for very tall art.
+      const base = view.offsetY + entry.depthY + shiftY;
+      if (base >= 0 && base < view.height + 8) {
+        const shadow = this.acquireGraphics();
+        const radius =
+          entry.placement.blueprint === "cedar"
+            ? 22
+            : (entry.art.width - 10) / 2;
+        shadow
+          .ellipse(screenLeft + entry.art.width / 2 + 3, base - 2, radius, 6)
+          .fill({ color: 0x0f2332, alpha: 0.35 * alpha });
+        shadow.zIndex = zIndex - 0.5;
+        this.entityContainer.addChild(shadow);
+      }
       if (!this.constructionSheet) {
         const placeholder = this.acquireGraphics();
         placeholder

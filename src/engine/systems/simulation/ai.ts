@@ -1,3 +1,4 @@
+import { spawnLooseItem } from "../../utils/drop-item";
 import { triCorneRamTarget, updateTriCorneSteering } from "./tri-corne";
 import {
   GameState,
@@ -1093,7 +1094,7 @@ function steerFetcherPet(state: GameState, monster: Monster): void {
         if (typeof carried.heal === "number") drop.heal = carried.heal;
         drop.worldX = m.worldX;
         drop.worldY = m.worldY;
-        state.entityManager.spawn(drop);
+        spawnLooseItem(state, drop);
       }
       state.relationships.adjust(owner.id, monster.id, {
         affinity: 2,

@@ -76,6 +76,8 @@ export class WorldPlane implements TileSource {
   readonly buildings = new Map<string, BuildingPlacement>();
   readonly reservations = new Map<number, BuildingPlacement>();
   buildingRevision = 0;
+  /** Immutable snapshot identity is shared by network deltas until a placement changes. */
+  buildingSnapshot?: readonly BuildingPlacement[];
   readonly plots = new Map<number, FarmPlot>();
   farmSubsecondTicks = 0;
   private readonly resolvedTileCache: Uint16Array;

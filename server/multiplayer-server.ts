@@ -348,9 +348,7 @@ export class RoomSession {
         planeId: state.worldPlaneId,
       };
       const world = this.getOrCreateWorld(address, state.depth);
-      const start = world.game.getState().playerStart;
       world.game.deserialize(state);
-      world.game.getState().playerStart = start;
       for (const player of [...world.game.getState().players]) {
         world.game.detachPlayer(player.id);
       }

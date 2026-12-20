@@ -3561,7 +3561,14 @@ class DarkWar {
 
   /** Whether the tool is out and world clicks belong to it right now. */
   private isMatterManipulatorActive(): boolean {
-    return !this.isDialogueActive() && this.isMatterManipulatorEquipped();
+    const state = this.game.getState();
+    return (
+      !this.isDialogueActive() &&
+      this.isMatterManipulatorEquipped() &&
+      !state.player.resting &&
+      !this.isLocalPlayerDead() &&
+      !seated(state, state.player.id)
+    );
   }
 
   /** Reach check shared with the engine (wraps across the surface seam). */
