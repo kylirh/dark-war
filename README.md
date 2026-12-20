@@ -253,6 +253,30 @@ farmed rooms and resume them under the same room name. Headless hosts can set
 data directory. To regenerate only the cultivation sprites, run
 `node tools/gen-spritesheet.mjs --farming-only`.
 
+## Building with the Matter Manipulator
+
+After Marda gives you the tool, press **F** to equip it and **Q** to cycle
+Mine, Build and Dismantle. You can also click a mode in the palette.
+
+- **Mine** by holding left click and dragging. Shift-click to place the
+  selected material, or use **[** and **]** to lower and raise terrain.
+- **Build** on the surface. Choose a blueprint with **Z**, **X** or the
+  wheel. **R** cycles the shed through four rotations and their reflections.
+  Aim within six tiles. Green cells are available and red cells are blocked.
+  Check the reason in the preview. Left-click when the entire grid is green.
+- **Dismantle** by clicking a highlighted structure. On LAN, anyone can
+  dismantle a shared build. The player doing the work gets all the materials
+  back and needs room for them.
+
+Right-click or Escape returns from Build or Dismantle to Mine. Press **F**
+to stow the tool. Your preview stays private in multiplayer.
+
+| Blueprint     | Materials         | Use                                                        |
+| ------------- | ----------------- | ---------------------------------------------------------- |
+| Crafting shed | 2 trees           | Stow the tool and right-click the bench to craft.          |
+| Sunrise tower | 6 building blocks | A 1,440-pixel landmark on a 3×3 foundation.                |
+| Cloud cedar   | 1 tree            | A tall ornamental tree that occupies a single ground tile. |
+
 ## Project Structure
 
 ```
@@ -294,6 +318,9 @@ Tab focus navigation, native button activation, and OS shortcuts remain native.
 | T / Shift+T                 | Speak / think                                                     |
 | C / F                       | Toggle CTDM / Matter Manipulator                                  |
 | [ / ]                       | Lower / raise terrain with the Matter Manipulator                 |
+| Q                           | Cycle Matter Manipulator modes                                    |
+| Z / X or wheel              | Previous / next blueprint in Build mode                           |
+| R                           | Rotate or reflect the crafting shed in Build mode                 |
 | E / Escape                  | Inventory / game menu or back/cancel                              |
 | Alt+1 / Alt+2 / Alt+3       | Inventory / settings / game tabs while the panel is open          |
 | Ctrl/Cmd+S / O / N          | Save / load / new game                                            |

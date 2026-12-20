@@ -281,6 +281,28 @@ motion. The host validates seat changes, repairs and impacts, and brakes on
 input timeout. After a room restart, riders resume on foot and the car keeps
 its condition. See [surface vehicles](VEHICLES.md).
 
+Protocol 33 carries world-addressed mining, block placement, terrain shaping,
+building and dismantling requests. Clients preview locally. The host checks the
+sequence and plane, then validates each command against live terrain, access,
+occupancy and inventory before committing. Snapshots carry the spawn and
+versioned placement records. Deltas reuse the placement list until it changes.
+Start new worlds with matching clients and host.
+
+### Construction
+
+Edit the footprint groups in `assets-src/construction.tmj` and regenerate
+with `npm run gen:visual-assets`. The compiler resolves anchors, solid cells,
+bench cells and walkable approaches. The catalog precomputes allowed poses.
+`WorldPlane` reconstructs reservations from placement records on load.
+The shared rules in `src/engine/systems/construction.ts` measure reach to
+the anchor and check the complete wrapped footprint before spending materials.
+
+The renderer indexes visual bounds independently of ground occupancy. It
+queries wrapped images intersecting the viewport, selects visible panels and
+sorts by ground contact. This keeps a roof on screen after the base scrolls
+out of view. Tall art fades over visible actors. The index survives unchanged
+LAN placement lists.
+
 Simulated worlds are keyed by world-space and plane identity. Empty planes
 remain frozen; players may occupy different planes and migrate independently.
 Death does not reset a world: ordinary inventory becomes persistent item entities

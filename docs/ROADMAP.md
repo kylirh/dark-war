@@ -281,6 +281,21 @@ cover handling, offline play, crashes, shared LAN driving and polish.
 The [implementation review](reviews/2026-12-14-vehicle-implementation.md)
 records checks for each slice and the remaining player feedback goals.
 
+## Surface construction
+
+Implemented locally on `feature/construction` from `29168a66`. The Matter
+Manipulator supports shared terrain edits and construction, including a
+walk-up crafting shed, tower and cedar. See the [controls](../README.md#building-with-the-matter-manipulator)
+and [construction architecture](ARCHITECTURE.md#construction). Use fresh
+saves and rooms with protocol 33.
+
+Claude Code on Tethari contributed client and network work and reviewed the
+combined implementation. Review fixes included vehicle impacts, transaction
+preflight, approach access and reuse of the visual index. A usage limit
+prevented a second review. Verification included crash and reload coverage,
+room races and restore, Electron shed rotation, a browser camera pass above
+the tower base and a two-browser WebSocket build and dismantle session.
+
 ## Deferred work
 
 **Status: DEFERRED**
@@ -324,6 +339,7 @@ files without coordination. Before starting:
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
 | Spaceflight | `main`         | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                     |
 | Vehicles    | `main`         | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)     |
+| Building    | Local worktree | [Matter Manipulator and tall objects](#surface-construction)                       | implemented | Suite, builds, Electron, browser and two-client LAN smoke         |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21
