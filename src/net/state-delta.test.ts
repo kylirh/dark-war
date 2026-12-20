@@ -214,6 +214,33 @@ describe("computeStateDelta / applyStateDelta", () => {
     roundTrip(baseState(), next);
   });
 
+  it("round-trips building placement, edit, and clearing", () => {
+    const shed = {
+      id: "b-1",
+      blueprint: "shed",
+      rotation: 0,
+      x: 1,
+      y: 1,
+      version: 1,
+    };
+    const built = baseState();
+    built.plane.buildings = [shed];
+    roundTrip(baseState(), built);
+
+    const rotated = baseState();
+    rotated.plane.buildings = [{ ...shed, rotation: 2, version: 2 }];
+    roundTrip(built, rotated);
+    expect(
+      computeStateDelta(built, built, 2, 1).planeChanges?.buildings,
+    ).toBeUndefined();
+
+    const cleared = JSON.parse(
+      JSON.stringify(computeStateDelta(built, baseState(), 2, 1)),
+    );
+    expect(cleared.planeChanges.buildings).toEqual([]);
+    expect(applyStateDelta(built, cleared).plane.buildings).toBeUndefined();
+  });
+
   it("round-trips scalar changes", () => {
     const next = baseState();
     next.godMode = true;
@@ -663,6 +690,9 @@ function fullyChangedState(): SerializedState {
       ],
       elevation: [1, 0, 0, -1],
       damage: [2, 0, 0, 1],
+      buildings: [
+        { id: "b-1", blueprint: "shed", rotation: 0, x: 1, y: 1, version: 1 },
+      ],
     },
     floorVariant: 3,
     wallSet: "wood",

@@ -195,6 +195,49 @@ function toCardinalStep(value: unknown): number | null {
   return rounded;
 }
 
+type WorldEditAction = Extract<
+  NetworkAction,
+  { type: "MINE" | "PLACE_BLOCK" | "SHAPE_TERRAIN" | "BUILD" | "DISMANTLE" }
+>;
+
+/** Matter Manipulator edits: replay-gated and pinned to one world plane. */
+const WORLD_EDIT_ACTIONS: ReadonlySet<NetworkAction["type"]> = new Set([
+  "MINE",
+  "PLACE_BLOCK",
+  "SHAPE_TERRAIN",
+  "BUILD",
+  "DISMANTLE",
+]);
+
+/**
+ * Rebuild engine command data from a validated wire action, copying only the
+ * engine fields so the transport-only `worldKey` (and any stray keys) never
+ * reach the simulation.
+ */
+function worldEditCommandData(
+  action: WorldEditAction,
+): Extract<CommandData, { type: WorldEditAction["type"] }> {
+  const { tileX, tileY } = action;
+  switch (action.type) {
+    case "MINE":
+      return { type: "MINE", tileX, tileY };
+    case "PLACE_BLOCK":
+      return { type: "PLACE_BLOCK", tileX, tileY, itemType: action.itemType };
+    case "SHAPE_TERRAIN":
+      return { type: "SHAPE_TERRAIN", tileX, tileY, delta: action.delta };
+    case "BUILD":
+      return {
+        type: "BUILD",
+        tileX,
+        tileY,
+        blueprint: action.blueprint,
+        rotation: action.rotation,
+      };
+    case "DISMANTLE":
+      return { type: "DISMANTLE", tileX, tileY, buildingId: action.buildingId };
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -1153,7 +1196,8 @@ export class RoomSession {
           message.action.type === "BUY_HULL" ||
           message.action.type === "PORT_SERVICE" ||
           message.action.type === "EQUIPMENT" ||
-          message.action.type === "DISCARD_ITEM") &&
+          message.action.type === "DISCARD_ITEM" ||
+          WORLD_EDIT_ACTIONS.has(message.action.type)) &&
         (typeof message.seq !== "number" ||
           !Number.isSafeInteger(message.seq) ||
           message.seq <= client.lastProcessedSeq)
@@ -1490,24 +1534,22 @@ export class RoomSession {
       return;
     }
 
-    if (action.type === "SHAPE_TERRAIN") {
-      const tileX = toFiniteNumber(action.tileX);
-      const tileY = toFiniteNumber(action.tileY);
-      const delta = toFiniteNumber(action.delta);
-      if (
-        tileX === null ||
-        tileY === null ||
-        !Number.isInteger(tileX) ||
-        !Number.isInteger(tileY) ||
-        (delta !== -1 && delta !== 1)
-      ) {
-        return;
-      }
+    if (
+      action.type === "MINE" ||
+      action.type === "PLACE_BLOCK" ||
+      action.type === "SHAPE_TERRAIN" ||
+      action.type === "BUILD" ||
+      action.type === "DISMANTLE"
+    ) {
+      // Edits are authored against one plane; a player who migrated after
+      // sending must not land the edit on their new plane.
+      if (action.worldKey !== worldAddressKey(world.address)) return;
+      const data = worldEditCommandData(action);
       enqueueCommand(state, {
         tick,
         actorId: playerId,
-        type: CommandType.SHAPE_TERRAIN,
-        data: { type: "SHAPE_TERRAIN", tileX, tileY, delta },
+        type: CommandType[data.type],
+        data,
         priority: 0,
         source: "PLAYER",
       });

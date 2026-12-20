@@ -8,6 +8,8 @@ import {
   RARITIES,
   Rarity,
 } from "../engine/types";
+import { BLUEPRINTS } from "../engine/content/buildings";
+import { worldAddressKey } from "../engine/core/world-space";
 
 /**
  * Shared multiplayer protocol definitions.
@@ -23,7 +25,24 @@ import {
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
+
+/** Four quarter turns, then the same four after reflection. */
+export const BUILD_ROTATION_COUNT = 8;
+
+/**
+ * Plane key a client stamps on world-editing actions so the server can drop
+ * edits aimed at a plane the player has already left.
+ */
+export function networkWorldKey(state: {
+  worldSpaceId: string;
+  worldPlaneId: string;
+}): string {
+  return worldAddressKey({
+    spaceId: state.worldSpaceId,
+    planeId: state.worldPlaneId,
+  });
+}
 
 export type NetworkAction =
   | {
@@ -66,7 +85,36 @@ export type NetworkAction =
   | { type: "CRAFT"; recipeId: string }
   | Extract<CommandData, { type: "BUY_HULL" | "PORT_SERVICE" }>
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
-  | { type: "SHAPE_TERRAIN"; tileX: number; tileY: number; delta: -1 | 1 }
+  | { type: "MINE"; tileX: number; tileY: number; worldKey: string }
+  | {
+      type: "PLACE_BLOCK";
+      tileX: number;
+      tileY: number;
+      itemType: ItemType;
+      worldKey: string;
+    }
+  | {
+      type: "SHAPE_TERRAIN";
+      tileX: number;
+      tileY: number;
+      delta: -1 | 1;
+      worldKey: string;
+    }
+  | {
+      type: "BUILD";
+      tileX: number;
+      tileY: number;
+      blueprint: string;
+      rotation: number;
+      worldKey: string;
+    }
+  | {
+      type: "DISMANTLE";
+      tileX: number;
+      tileY: number;
+      buildingId: string;
+      worldKey: string;
+    }
   | { type: "SPEAK"; kind: "speech" | "thought"; text: string }
   | {
       type: "DIALOGUE_CHOICE";
@@ -94,6 +142,14 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
       (typeof id === "string" && id.length > 0 && id.length <= 256)
     );
   };
+  const requiredId = (key: string): boolean => {
+    const id = action[key];
+    return typeof id === "string" && id.length > 0 && id.length <= 256;
+  };
+  const worldTile = (): boolean =>
+    Number.isSafeInteger(action.tileX) &&
+    Number.isSafeInteger(action.tileY) &&
+    requiredId("worldKey");
   const revision = (): boolean =>
     finite("expectedRevision") &&
     Number.isSafeInteger(action.expectedRevision) &&
@@ -156,10 +212,19 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
     CRAFT: (): boolean =>
       typeof action.recipeId === "string" &&
       /^[a-z][a-z-]{0,39}$/.test(action.recipeId),
+    MINE: worldTile,
+    PLACE_BLOCK: (): boolean =>
+      worldTile() &&
+      Object.values(ItemType).includes(action.itemType as ItemType),
     SHAPE_TERRAIN: (): boolean =>
-      Number.isSafeInteger(action.tileX) &&
-      Number.isSafeInteger(action.tileY) &&
-      (action.delta === -1 || action.delta === 1),
+      worldTile() && (action.delta === -1 || action.delta === 1),
+    BUILD: (): boolean =>
+      worldTile() &&
+      BLUEPRINTS.some((blueprint) => blueprint.key === action.blueprint) &&
+      Number.isSafeInteger(action.rotation) &&
+      (action.rotation as number) >= 0 &&
+      (action.rotation as number) < BUILD_ROTATION_COUNT,
+    DISMANTLE: (): boolean => worldTile() && requiredId("buildingId"),
     SPEAK: (): boolean =>
       (action.kind === "speech" || action.kind === "thought") &&
       typeof action.text === "string",

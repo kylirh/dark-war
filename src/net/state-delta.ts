@@ -35,6 +35,8 @@ export interface WorldPlaneDelta {
   elevation?: Array<[number, number]>;
   damage?: Array<[number, number]>;
   plots?: NonNullable<SerializedWorldPlane["plots"]>;
+  /** Whole building list when it changed; `[]` clears every placement. */
+  buildings?: NonNullable<SerializedWorldPlane["buildings"]>;
   farmSubsecondTicks?: number;
 }
 
@@ -347,6 +349,10 @@ function diffWorldPlane(
     delta.plots = next.plots ?? [];
     changed = true;
   }
+  if (!shallowJsonEqual(base.buildings ?? [], next.buildings ?? [])) {
+    delta.buildings = next.buildings ?? [];
+    changed = true;
+  }
   return changed ? delta : undefined;
 }
 
@@ -358,6 +364,9 @@ function applyWorldPlaneDelta(
   if (delta.farmSubsecondTicks !== undefined)
     next.farmSubsecondTicks = delta.farmSubsecondTicks || undefined;
   if (delta.plots) next.plots = delta.plots.length ? delta.plots : undefined;
+  if (delta.buildings) {
+    next.buildings = delta.buildings.length ? delta.buildings : undefined;
+  }
   for (const key of WORLD_PLANE_LAYER_KEYS) {
     const changes = delta[key];
     if (!changes || changes.length === 0) continue;
