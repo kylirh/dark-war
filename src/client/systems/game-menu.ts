@@ -8,6 +8,7 @@ import {
   DEFAULT_KEY_BINDINGS,
   KEY_BINDING_DEFINITIONS,
   KeyBindingAction,
+  keyBindingContext,
   quantizeVolumePercent,
   UserPreferences,
   keyCodeToLabel,
@@ -1348,8 +1349,7 @@ export class GameMenu {
     for (const definition of KEY_BINDING_DEFINITIONS) {
       if (
         definition.action !== action &&
-        (definition.action.startsWith("flight") ===
-          action.startsWith("flight") ||
+        (keyBindingContext(definition.action) === keyBindingContext(action) ||
           definition.action === "interact" ||
           definition.action === "gameMenu" ||
           action === "interact" ||

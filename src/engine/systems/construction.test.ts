@@ -18,7 +18,7 @@ import {
   FixtureType,
   StructureType,
 } from "../core/world-semantics";
-import { resolveCommand } from "./simulation/commands";
+import { enqueueCommand, resolveCommand } from "./simulation/commands";
 import { useFarmItem } from "./simulation/farming";
 import { previewBuilding, withinManipulatorReach } from "./construction";
 import { findReadableSign } from "./simulation/signs";
@@ -140,7 +140,7 @@ describe("Matter Manipulator construction", () => {
     setPositionFromGrid(r.player, 0, 1);
     r.options.fov = false;
     const sign = findReadableSign(r, r.player, 0, 0);
-    expect(sign?.definitionId).toBe("settlement.crafting-bench");
+    expect(sign?.definitionId).toBe("settlement.crafting-shed");
     const remove = {
       type: "DISMANTLE",
       tileX: 127,
@@ -187,4 +187,61 @@ describe("Matter Manipulator construction", () => {
     act(game, build);
     expect(s.worldPlane.buildings.size).toBe(0);
   });
+});
+
+it("does not wall off a one-cell path to an existing approach", () => {
+  const game = setup(),
+    s = game.getState();
+  act(game, build);
+  for (const x of [127, 1])
+    for (const y of [1, 2]) {
+      editStateCell(s, x, y, { structure: StructureType.WALL });
+    }
+  const preview = previewBuilding(s, s.player, "cedar", 0, 0, 2);
+  expect(preview.reason).toContain("path");
+});
+
+it("allows recovery from a partially visible building, preserving spawn on load", () => {
+  const game = setup(),
+    s = game.getState();
+  act(game, build);
+  const id = s.worldPlane.buildings.keys().next().value!;
+  s.options.fov = true;
+  s.visibilityByPlayer.set(s.player.id, new Set([127]));
+  const remove = {
+    type: "DISMANTLE",
+    buildingId: id,
+    tileX: 0,
+    tileY: 0,
+  } as const;
+  act(game, remove);
+  expect(s.worldPlane.buildings.size).toBe(0);
+  game.deserialize(game.serialize());
+  expect(game.getState().playerStart).toEqual(s.playerStart);
+});
+
+it("queues a non-edit action behind a drag without replacing either", () => {
+  const s = setup().getState();
+  s.sim.mode = "REALTIME";
+  const tick = s.sim.nowTick;
+  const base = {
+    actorId: s.player.id,
+    tick,
+    priority: 0,
+    source: "PLAYER",
+  } as const;
+  for (const x of [1, 2])
+    enqueueCommand(s, {
+      ...base,
+      type: CommandType.MINE,
+      data: { type: "MINE", tileX: x, tileY: 0 },
+    });
+  enqueueCommand(s, {
+    ...base,
+    type: CommandType.RELOAD,
+    data: { type: "RELOAD" },
+  });
+  expect(
+    [0, 1, 2].map((i) => s.commandsByTick.get(tick + i)?.[0].type),
+  ).toEqual(["MINE", "MINE", "RELOAD"]);
 });

@@ -49,7 +49,9 @@ import { Music } from "./systems/music";
 import { Physics } from "../engine/systems/physics";
 import { TileSource } from "../engine/core/tile-source";
 import {
+  BuildKeyAction,
   UserPreferences,
+  keyCodeToLabel,
   loadPreferences,
   savePreferences,
 } from "./systems/preferences";
@@ -62,9 +64,27 @@ import {
 } from "../engine/systems/simulation/commands";
 import {
   SIM_DT_MS,
-  MATTER_MANIPULATOR_RANGE,
   REST_TIME_SCALE,
 } from "../engine/systems/simulation/constants";
+import {
+  BLUEPRINTS,
+  BuildingPlacement,
+  buildingCells,
+  buildingSize,
+} from "../engine/content/buildings";
+import {
+  BuildingPreview,
+  previewBuilding,
+  withinManipulatorReach,
+  dismantleProblem,
+} from "../engine/systems/construction";
+import { craftingIngredientCount } from "../engine/systems/simulation/crafting";
+import {
+  BuildPaletteInputs,
+  ConstructionTool,
+  buildPaletteView,
+} from "./systems/construction-tool";
+import { BuildPalette } from "./systems/build-palette";
 import { Sound, SoundEffect, volumeForSoundCue } from "./systems/sound";
 import { TitleScreen } from "./systems/title-screen";
 import { IntroStory } from "./systems/intro-story";
@@ -141,7 +161,7 @@ import {
 } from "../engine/utils/pathfinding";
 import { nearestWrappedImage, wrapValue } from "../engine/utils/wrap";
 import { MultiplayerClient } from "../net/multiplayer-client";
-import { NetworkAction } from "../net/protocol";
+import { NetworkAction, networkWorldKey } from "../net/protocol";
 import {
   emitWorldTextCallout,
   sanitizeWorldCalloutText,
@@ -167,6 +187,24 @@ import { SignReader, SignReaderHandlers } from "./systems/sign-reader";
  * - Event-driven simulation system
  * - Entity-Component pattern with continuous coordinates
  */
+
+/** Matter Manipulator edits shared by offline commands and online actions. */
+type WorldEditData = Extract<
+  CommandData,
+  { type: "MINE" | "PLACE_BLOCK" | "SHAPE_TERRAIN" | "BUILD" | "DISMANTLE" }
+>;
+
+/** What a construction-mode click would do at the cursor right now. */
+type ConstructionTarget =
+  | { kind: "none" }
+  | { kind: "build"; preview: BuildingPreview }
+  | {
+      kind: "dismantle";
+      preview: BuildingPreview;
+      placement: BuildingPlacement;
+      tileX: number;
+      tileY: number;
+    };
 
 type ClickInteraction = {
   kind: "sign" | "npc" | "fixture" | "pickup";
@@ -431,7 +469,18 @@ class DarkWar {
   // rebuild of wall colliders for prediction.
   private predictionTilesRef: TileSource | null = null;
   private gameCanvas: HTMLCanvasElement | null = null;
-  // Matter Manipulator interaction state (offline building/mining).
+  // Matter Manipulator interaction state (mining, building, dismantling).
+  private readonly constructionTool = new ConstructionTool(BLUEPRINTS);
+  private buildPalette: BuildPalette;
+  // Online the tool is a purely local toggle; snapshots never carry it.
+  private mmOnlineActive = false;
+  // World/plane the tool mode was chosen on; any change cancels building.
+  private mmWorldKey: string | null = null;
+  // Latest validated build preview or dismantle target under the cursor.
+  private mmTarget: ConstructionTarget = { kind: "none" };
+  // Cache key for mmTarget plus a counter bumped by every online snapshot.
+  private mmPreviewKey = "";
+  private mmSnapshotSerial = 0;
   private mmMouseDown = false;
   private mmLastMinedIdx: number | null = null;
   private mmCursorApplied = false;
@@ -484,6 +533,12 @@ class DarkWar {
     // Left button starts press-drag mining while the Matter Manipulator is on.
     if (event.button !== 0 || !this.isMatterManipulatorActive()) return;
     event.preventDefault();
+    if (this.constructionTool.isConstructing) {
+      // One deliberate click per building; never mines, places, or fires.
+      this.mmMouseDown = false;
+      this.commitConstructionAtCursor(event.clientX, event.clientY);
+      return;
+    }
     if (event.shiftKey) {
       const world = this.mouseTracker.worldFromClientPoint(
         event.clientX,
@@ -504,6 +559,8 @@ class DarkWar {
   private readonly onCanvasContextMenu = (event: MouseEvent): void => {
     event.preventDefault();
     if (this.isDialogueActive()) return;
+    // Right click backs out of build/dismantle mode before it moves anyone.
+    if (this.cancelConstructionMode()) return;
 
     const world = this.mouseTracker.worldFromClientPoint(
       event.clientX,
@@ -526,7 +583,15 @@ class DarkWar {
       Math.abs(this.wheelDeltaAccumulator) >= SCROLL_WHEEL_DELTA_THRESHOLD
     ) {
       const direction = this.wheelDeltaAccumulator > 0 ? 1 : -1;
-      this.handleCycleSlot(direction);
+      // In build mode the wheel browses blueprints instead of the hotbar.
+      if (
+        this.isMatterManipulatorActive() &&
+        this.constructionTool.mode === "build"
+      ) {
+        this.constructionTool.cycleBlueprint(direction);
+      } else {
+        this.handleCycleSlot(direction);
+      }
       this.lastWheelTime = now;
       this.wheelDeltaAccumulator = 0;
     }
@@ -605,6 +670,17 @@ class DarkWar {
     if (isDebug()) console.timeEnd("Create UI");
 
     this.inventoryBar = new InventoryBar();
+    this.buildPalette = new BuildPalette({
+      onSelectMode: (mode) => {
+        if (!this.isMatterManipulatorActive()) return;
+        this.constructionTool.setMode(mode);
+        this.mmMouseDown = false;
+      },
+      onSelectBlueprint: (key) => {
+        if (this.isMatterManipulatorActive())
+          this.constructionTool.selectBlueprint(key);
+      },
+    });
     this.hudLayout = new HudLayout();
     this.inventoryBar.onSlotClick = (idx) => {
       if (!this.isDialogueActive()) this.handleSelectInventorySlot(idx);
@@ -712,6 +788,8 @@ class DarkWar {
       onReload: () => this.handleReload(),
       onToggleCTDM: () => this.handleToggleCTDM(),
       onToggleMatterManipulator: () => this.handleToggleMatterManipulator(),
+      onBuildAction: (action) => this.handleBuildAction(action),
+      onCancelBuild: () => this.cancelConstructionMode(),
       onPrototypeLower: () => this.handlePrototypeElevationEdit("lower"),
       onPrototypeRaise: () => this.handlePrototypeElevationEdit("raise"),
       onOpenCommandPrompt: () => this.openCommandPrompt(),
@@ -1044,6 +1122,11 @@ class DarkWar {
     this.game.deserialize(serializedState);
     const state = this.game.getState();
     const player = state.player;
+    // The manipulator toggle is local in co-op; reapply it over each snapshot
+    // so the HUD and overlay agree with what this client will send.
+    if (!player.hasMatterManipulator) this.mmOnlineActive = false;
+    player.matterManipulatorActive = this.mmOnlineActive;
+    this.mmSnapshotSerial++;
 
     const car = taurus(state);
     const aboard = car?.seats.includes(player.id);
@@ -3201,30 +3284,42 @@ class DarkWar {
       );
       return true;
     }
-    if (!this.isMatterManipulatorActive()) return false;
+    // Terrain shaping is a mining-mode tool; build modes keep the ground still.
+    if (
+      !this.isMatterManipulatorActive() ||
+      this.constructionTool.isConstructing ||
+      this.isLocalPlayerDead()
+    )
+      return false;
     const world = this.mouseTracker.getWorldPosition();
     const tile = this.cursorTileFromWorld(world.x, world.y);
     if (!tile || !this.tileInManipulatorReach(tile.tileX, tile.tileY)) {
       return false;
     }
-    const delta = direction === "lower" ? -1 : 1;
     this.cancelAutoMove();
+    this.sendWorldEdit({
+      type: "SHAPE_TERRAIN",
+      tileX: tile.tileX,
+      tileY: tile.tileY,
+      delta: direction === "lower" ? -1 : 1,
+    });
+    return true;
+  }
+
+  /**
+   * Send a Matter Manipulator world edit. Offline it runs immediately as a
+   * player command; online the same payload is stamped with the plane key so
+   * the server drops edits aimed at a plane this player has since left.
+   */
+  private sendWorldEdit(data: WorldEditData): void {
     if (this.isOnlineMode()) {
       this.dispatchOnlineAction({
-        type: "SHAPE_TERRAIN",
-        tileX: tile.tileX,
-        tileY: tile.tileY,
-        delta,
+        ...data,
+        worldKey: networkWorldKey(this.game.getState()),
       });
-    } else {
-      this.runOfflinePlayerCommand(CommandType.SHAPE_TERRAIN, {
-        type: "SHAPE_TERRAIN",
-        tileX: tile.tileX,
-        tileY: tile.tileY,
-        delta,
-      });
+      return;
     }
-    return true;
+    this.runOfflinePlayerCommand(CommandType[data.type], data);
   }
 
   /** Toggle the shoreline resolver comparison without changing semantics. */
@@ -3260,25 +3355,182 @@ class DarkWar {
 
   /**
    * Toggle the Matter Manipulator tool on/off (F key). While active, left-click
-   * mines walls into placeable blocks. Shift-click places them.
+   * mines walls into placeable blocks, Shift-click places them, and the build
+   * palette switches to placing or dismantling whole buildings. Online the
+   * toggle is local to this client and survives every snapshot.
    */
   private handleToggleMatterManipulator(): void {
-    const state = this.game.getState();
-    if (this.isOnlineMode()) {
-      this.ui.showAlert("Building isn't wired for co-op yet.");
-      return;
-    }
-    const player = state.player;
+    const player = this.game.getState().player;
     if (!player.hasMatterManipulator) {
       this.ui.showAlert("You don't have a Matter Manipulator.");
       return;
     }
-    player.matterManipulatorActive = !player.matterManipulatorActive;
+    if (this.isOnlineMode()) this.mmOnlineActive = !this.mmOnlineActive;
+    player.matterManipulatorActive = this.isOnlineMode()
+      ? this.mmOnlineActive
+      : !player.matterManipulatorActive;
+    if (!player.matterManipulatorActive) this.resetConstruction();
+    const keys = this.preferences.keyBindings;
     this.ui.showAlert(
       player.matterManipulatorActive
-        ? "Matter Manipulator active — mine/place with the mouse; [ lowers and ] raises terrain."
+        ? `Matter Manipulator active — drag to mine, Shift-click to place, ${keyCodeToLabel(keys.lowerTerrain)} / ${keyCodeToLabel(keys.raiseTerrain)} shape terrain, ${keyCodeToLabel(keys.buildMode)} to build.`
         : "Matter Manipulator stowed.",
     );
+  }
+
+  /** Route a Matter Manipulator shortcut; false lets the key fall through. */
+  private handleBuildAction(action: BuildKeyAction): boolean {
+    if (!this.isMatterManipulatorActive() || this.isLocalPlayerDead())
+      return false;
+    const tool = this.constructionTool;
+    if (action === "buildMode") {
+      tool.cycleMode();
+      this.mmMouseDown = false;
+      this.mmLastMinedIdx = null;
+      return true;
+    }
+    if (tool.mode !== "build") return false;
+    if (action === "buildRotate") tool.rotate();
+    else tool.cycleBlueprint(action === "buildNext" ? 1 : -1);
+    return true;
+  }
+
+  /** Leave build/dismantle mode (Escape, right click). */
+  private cancelConstructionMode(): boolean {
+    if (!this.constructionTool.cancel()) return false;
+    this.mmTarget = { kind: "none" };
+    return true;
+  }
+
+  /** Forget construction state on stow, death, and world transitions. */
+  private resetConstruction(): void {
+    this.constructionTool.reset();
+    this.mmTarget = { kind: "none" };
+    this.mmPreviewKey = "";
+    this.mmMouseDown = false;
+    this.mmLastMinedIdx = null;
+  }
+
+  /** Validate what a build/dismantle click would do on `tile`. */
+  private computeConstructionTarget(tile: {
+    tileX: number;
+    tileY: number;
+  }): ConstructionTarget {
+    const state = this.game.getState();
+    const player = state.player;
+    const tool = this.constructionTool;
+    if (tool.mode === "build") {
+      const blueprint = tool.blueprint;
+      if (!blueprint) return { kind: "none" };
+      return {
+        kind: "build",
+        preview: previewBuilding(
+          state,
+          player,
+          blueprint.key,
+          tool.rotation,
+          tile.tileX,
+          tile.tileY,
+        ),
+      };
+    }
+    if (tool.mode !== "dismantle") return { kind: "none" };
+    const plane = state.worldPlane;
+    const index = plane.indexFor(tile.tileX, tile.tileY);
+    const placement = plane.reservations.get(index);
+    if (!placement) return { kind: "none" };
+    const reason = dismantleProblem(
+      state,
+      player,
+      tile.tileX,
+      tile.tileY,
+      placement.id,
+    );
+    if (state.options.fov && !state.explored.has(index))
+      return { kind: "none" };
+    const cells = buildingCells(placement, plane.width, plane.height).map(
+      (cell) => ({ x: cell.x, y: cell.y, reason }),
+    );
+    return {
+      kind: "dismantle",
+      placement,
+      tileX: tile.tileX,
+      tileY: tile.tileY,
+      preview: {
+        blueprint: placement.blueprint,
+        rotation: placement.rotation,
+        x: placement.x,
+        y: placement.y,
+        cells,
+        reason,
+      },
+    };
+  }
+
+  /** Single left click in build/dismantle mode: commit or explain why not. */
+  private commitConstructionAtCursor(clientX: number, clientY: number): void {
+    if (this.isLocalPlayerDead()) return;
+    const world = this.mouseTracker.worldFromClientPoint(clientX, clientY);
+    const tile = this.cursorTileFromWorld(world.x, world.y);
+    if (!tile) return;
+    const target = this.computeConstructionTarget(tile);
+    this.mmTarget = target;
+    this.mmPreviewKey = "";
+    if (target.kind === "none") {
+      this.ui.showAlert(
+        this.constructionTool.mode === "build"
+          ? "No blueprint selected."
+          : "Point at a building to dismantle it.",
+      );
+      return;
+    }
+    if (target.preview.reason) {
+      this.ui.showAlert(target.preview.reason);
+      return;
+    }
+    this.cancelAutoMove();
+    if (target.kind === "build") {
+      this.sendWorldEdit({
+        type: "BUILD",
+        tileX: target.preview.x,
+        tileY: target.preview.y,
+        blueprint: target.preview.blueprint,
+        rotation: target.preview.rotation,
+      });
+    } else {
+      this.sendWorldEdit({
+        type: "DISMANTLE",
+        tileX: target.tileX,
+        tileY: target.tileY,
+        buildingId: target.placement.id,
+      });
+    }
+    const untilMs = performance.now() + MM_ZAP_DURATION_MS;
+    for (const cell of target.preview.cells) {
+      this.mmZaps.push({ tileX: cell.x, tileY: cell.y, untilMs });
+    }
+  }
+
+  /** Palette status for the cursor's current build/dismantle target. */
+  private constructionPaletteTarget(): BuildPaletteInputs["target"] {
+    const target = this.mmTarget;
+    if (target.kind === "none") return { kind: "none" };
+    if (target.preview.reason) {
+      return { kind: "blocked", reason: target.preview.reason };
+    }
+    const spec = BLUEPRINTS.find(
+      (entry) => entry.key === target.preview.blueprint,
+    );
+    const name = spec?.name ?? "building";
+    if (target.kind === "build") {
+      return { kind: "ready", label: `Click to build the ${name}.` };
+    }
+    return {
+      kind: "ready",
+      label: spec
+        ? `Click to dismantle the ${name} — refunds ${spec.count} × ${itemName(spec.material)}.`
+        : `Click to dismantle the ${name}.`,
+    };
   }
 
   /** Translate a world position to a tile, wrapping on toroidal levels. */
@@ -3298,22 +3550,24 @@ class DarkWar {
     return { tileX, tileY };
   }
 
-  /** Whether the current authoritative player has the tool equipped. */
-  private isMatterManipulatorActive(): boolean {
-    if (this.isDialogueActive()) return false;
+  /** Whether the local player has the tool out (local toggle when online). */
+  private isMatterManipulatorEquipped(): boolean {
     const player = this.game.getState().player;
-    return player.hasMatterManipulator && player.matterManipulatorActive;
+    const enabled = this.isOnlineMode()
+      ? this.mmOnlineActive
+      : player.matterManipulatorActive;
+    return player.hasMatterManipulator && enabled;
   }
 
-  /** Chebyshev reach check mirroring the engine's MATTER_MANIPULATOR_RANGE. */
+  /** Whether the tool is out and world clicks belong to it right now. */
+  private isMatterManipulatorActive(): boolean {
+    return !this.isDialogueActive() && this.isMatterManipulatorEquipped();
+  }
+
+  /** Reach check shared with the engine (wraps across the surface seam). */
   private tileInManipulatorReach(tileX: number, tileY: number): boolean {
-    const player = this.game.getState().player;
-    return (
-      Math.max(
-        Math.abs(tileX - player.gridX),
-        Math.abs(tileY - player.gridY),
-      ) <= MATTER_MANIPULATOR_RANGE
-    );
+    const state = this.game.getState();
+    return withinManipulatorReach(state, state.player, tileX, tileY);
   }
 
   /**
@@ -3343,7 +3597,7 @@ class DarkWar {
     const tile = this.cursorTileFromWorld(worldX, worldY);
     if (!tile) return;
     this.cancelAutoMove();
-    this.runOfflinePlayerCommand(CommandType.PLACE_BLOCK, {
+    this.sendWorldEdit({
       type: "PLACE_BLOCK",
       tileX: tile.tileX,
       tileY: tile.tileY,
@@ -3373,7 +3627,7 @@ class DarkWar {
       return;
 
     this.cancelAutoMove();
-    this.runOfflinePlayerCommand(CommandType.MINE, {
+    this.sendWorldEdit({
       type: "MINE",
       tileX: tile.tileX,
       tileY: tile.tileY,
@@ -3390,6 +3644,20 @@ class DarkWar {
    * mining, and hand the renderer the highlight + lightning overlay.
    */
   private updateMatterManipulator(): void {
+    const state = this.game.getState();
+    // Any plane change (stairs, portals, holes, new game, load) or death backs
+    // out of build/dismantle so a stale preview never commits elsewhere.
+    const worldKey = networkWorldKey(state);
+    if (worldKey !== this.mmWorldKey) {
+      this.mmWorldKey = worldKey;
+      this.resetConstruction();
+    }
+    if (
+      !this.isMatterManipulatorEquipped() ||
+      (this.constructionTool.isConstructing && this.isLocalPlayerDead())
+    ) {
+      if (this.constructionTool.isConstructing) this.resetConstruction();
+    }
     const active = this.isMatterManipulatorActive();
 
     // Custom cursor over the canvas while active; normal cursor otherwise (and
@@ -3403,11 +3671,16 @@ class DarkWar {
       this.mmMouseDown = false;
       this.mmLastMinedIdx = null;
       this.mmZaps.length = 0;
+      this.mmTarget = { kind: "none" };
+      this.mmPreviewKey = "";
       this.renderer.setMatterManipulatorOverlay(null);
+      this.buildPalette.update(null);
       return;
     }
 
-    if (this.mmMouseDown) this.tryMineAtCursor();
+    if (this.mmMouseDown && !this.constructionTool.isConstructing) {
+      this.tryMineAtCursor();
+    }
 
     const now = performance.now();
     this.mmZaps = this.mmZaps.filter((z) => z.untilMs > now);
@@ -3416,6 +3689,7 @@ class DarkWar {
     const tile = this.cursorTileFromWorld(world.x, world.y);
     const inRange =
       tile !== null && this.tileInManipulatorReach(tile.tileX, tile.tileY);
+    this.refreshConstructionTarget(tile);
     this.renderer.setMatterManipulatorOverlay({
       active: true,
       cursorTileX: tile?.tileX ?? 0,
@@ -3423,7 +3697,59 @@ class DarkWar {
       hasCursorTile: tile !== null,
       inRange,
       zapTiles: this.mmZaps.map((z) => ({ tileX: z.tileX, tileY: z.tileY })),
+      dismantling: this.mmTarget.kind === "dismantle",
+      preview:
+        this.mmTarget.kind === "none" ? undefined : this.mmTarget.preview,
     });
+
+    const keys = this.preferences.keyBindings;
+    const player = state.player;
+    this.buildPalette.update(
+      buildPaletteView({
+        tool: this.constructionTool,
+        size: buildingSize,
+        materialCount: (item) => craftingIngredientCount(player, item),
+        materialName: itemName,
+        keys: {
+          mode: keyCodeToLabel(keys.buildMode),
+          rotate: keyCodeToLabel(keys.buildRotate),
+          previous: keyCodeToLabel(keys.buildPrevious),
+          next: keyCodeToLabel(keys.buildNext),
+          cancel: keyCodeToLabel(keys.gameMenu),
+        },
+        target: this.constructionPaletteTarget(),
+      }),
+    );
+  }
+
+  /**
+   * Re-validate the hovered build/dismantle target only when something it
+   * depends on changed: the tile, tool selection, sim tick, or a snapshot.
+   * Preview validation includes an entrance path search, so skipping
+   * unchanged frames keeps the overlay cheap.
+   */
+  private refreshConstructionTarget(
+    tile: { tileX: number; tileY: number } | null,
+  ): void {
+    const tool = this.constructionTool;
+    if (!tile || !tool.isConstructing) {
+      this.mmTarget = { kind: "none" };
+      this.mmPreviewKey = "";
+      return;
+    }
+    const state = this.game.getState();
+    const key = [
+      tile.tileX,
+      tile.tileY,
+      tool.mode,
+      tool.blueprint?.key,
+      tool.rotation,
+      state.sim.nowTick,
+      this.mmSnapshotSerial,
+    ].join("|");
+    if (key === this.mmPreviewKey) return;
+    this.mmPreviewKey = key;
+    this.mmTarget = this.computeConstructionTarget(tile);
   }
 
   /**
@@ -3762,6 +4088,7 @@ class DarkWar {
     this.characterModal.close();
     this.characterModal.dispose();
     this.inventoryBar.dispose();
+    this.buildPalette.dispose();
   }
 
   /** Show the opening line as a transient alert for a fresh game context. */

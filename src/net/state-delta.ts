@@ -55,6 +55,7 @@ export interface StateDelta {
   floorVariant?: number;
   wallSet?: WallSet;
   portals?: SerializedState["portals"];
+  playerStart?: [number, number];
   stairsDown?: [number, number];
   stairsUp?: [number, number] | null;
   enhancedVision?: boolean;
@@ -149,6 +150,8 @@ export function computeStateDelta(
   if (!shallowJsonEqual(base.portals, next.portals)) {
     delta.portals = next.portals;
   }
+  if (!pairEqual(base.playerStart, next.playerStart))
+    delta.playerStart = next.playerStart;
   if (!pairEqual(base.stairsDown, next.stairsDown))
     delta.stairsDown = next.stairsDown;
   if (!pairEqual(base.stairsUp ?? null, next.stairsUp ?? null)) {
@@ -239,6 +242,7 @@ export function applyStateDelta(
   if (delta.floorVariant !== undefined) next.floorVariant = delta.floorVariant;
   if (delta.wallSet !== undefined) next.wallSet = delta.wallSet;
   if (delta.portals !== undefined) next.portals = delta.portals;
+  if (delta.playerStart) next.playerStart = delta.playerStart;
   if (delta.stairsDown !== undefined) next.stairsDown = delta.stairsDown;
   if (delta.stairsUp !== undefined) next.stairsUp = delta.stairsUp;
   if (delta.enhancedVision !== undefined)

@@ -5,11 +5,15 @@ import { SoundEffect } from "../content/sound-effects";
 import {
   FixtureType,
   GroundType,
-  registerBuilding,
+  prepareBuilding,
   StructureType,
 } from "../core/world-semantics";
 import { Command, EntityKind, GameState, MonsterType, Player } from "../types";
-import { addToInventory, consumeItem } from "../utils/inventory";
+import {
+  addToInventory,
+  canAddToInventory,
+  consumeItem,
+} from "../utils/inventory";
 import { emitPlayerAlert } from "../utils/player-alerts";
 import { editStateCell } from "../utils/state-tiles";
 import { wrapDelta, wrapValue } from "../utils/wrap";
@@ -121,36 +125,54 @@ function cellProblem(
   return undefined;
 }
 
-/** Search from the new entrance with the proposed solid cells already blocked. */
-function canReachEntrance(
+/** All walkable exits from a connected footprint must remain connected.
+ * Stop as soon as the local perimeter and any approach have been reached.
+ */
+function preservesAccess(
   state: GameState,
   player: Player,
   cells: ReturnType<typeof buildingCells>,
 ): boolean {
-  const approach = cells.find((c) => !c.solid);
-  if (!approach) return true;
   const plane = state.worldPlane;
-  const visited = new Set(
+  const blocked = new Set(
     cells.filter((c) => c.solid).map((c) => plane.indexFor(c.x, c.y)),
   );
-  const queue = [plane.indexFor(approach.x, approach.y)];
-  visited.add(queue[0]);
-  for (let i = 0; i < queue.length; i++) {
-    const x = queue[i] % plane.width,
-      y = Math.floor(queue[i] / plane.width);
-    if (x === player.gridX && y === player.gridY) return true;
+  const exits = new Set<number>();
+  const neighbors = (
+    x: number,
+    y: number,
+    visit: (index: number) => void,
+  ): void => {
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++) {
+        if (!dx && !dy) continue;
         const nx = wrapValue(x + dx, plane.width),
           ny = wrapValue(y + dy, plane.height);
         const index = plane.indexFor(nx, ny);
-        if (visited.has(index) || !plane.canTraverse(x, y, nx, ny, true))
-          continue;
-        visited.add(index);
-        queue.push(index);
+        if (!blocked.has(index) && plane.canTraverse(x, y, nx, ny, true))
+          visit(index);
       }
+  };
+  for (const cell of cells) {
+    if (cell.solid) neighbors(cell.x, cell.y, (i) => exits.add(i));
+    else exits.add(plane.indexFor(cell.x, cell.y));
   }
-  return false;
+  if (!exits.size) return false;
+  const queue: number[] = [];
+  const visit = (index: number): void => {
+    blocked.add(index);
+    exits.delete(index);
+    queue.push(index);
+  };
+  visit(plane.indexFor(player.gridX, player.gridY));
+  for (let i = 0; i < queue.length && exits.size; i++) {
+    neighbors(
+      queue[i] % plane.width,
+      Math.floor(queue[i] / plane.width),
+      visit,
+    );
+  }
+  return !exits.size;
 }
 
 /** Validate without mutating inventory, terrain or the placement index. */
@@ -184,13 +206,39 @@ export function previewBuilding(
   }));
   if (
     !result.cells.some((c) => c.reason) &&
-    !canReachEntrance(state, player, cells)
+    !preservesAccess(state, player, cells)
   ) {
     for (const cell of result.cells)
-      cell.reason = "Leave a path to the entrance.";
+      cell.reason = "Leave a path around the building.";
   }
   result.reason = result.cells.find((c) => c.reason)?.reason;
   return result;
+}
+
+/** A player can target the whole object when any solid part is visible. */
+export function dismantleProblem(
+  state: GameState,
+  player: Player,
+  x: number,
+  y: number,
+  buildingId: string,
+): string | undefined {
+  const plane = state.worldPlane;
+  const placement = plane.reservations.get(plane.indexFor(x, y));
+  if (!placement || placement.id !== buildingId)
+    return "Target a nearby structure.";
+  if (!withinManipulatorReach(state, player, x, y))
+    return "That's out of reach.";
+  if (
+    !buildingCells(placement, plane.width, plane.height).some(
+      (c) => c.solid && visible(state, player, plane.indexFor(c.x, c.y)),
+    )
+  )
+    return "Move closer to see it.";
+  const spec = BLUEPRINTS.find((b) => b.key === placement.blueprint)!;
+  if (!canAddToInventory(player, spec.material))
+    return "Make room for the recovered materials.";
+  return undefined;
 }
 
 /** Resolve in command order. No mutation occurs until all requirements pass. */
@@ -231,6 +279,7 @@ export function resolveConstruction(state: GameState, cmd: Command): boolean {
       version: MASK_VERSION,
     };
     if (plane.buildings.has(placement.id)) return false;
+    const commit = prepareBuilding(plane, placement, "place");
     consumeItem(player, spec.material, spec.count);
     for (const cell of buildingCells(placement, plane.width, plane.height)) {
       if (cell.solid)
@@ -240,23 +289,19 @@ export function resolveConstruction(state: GameState, cmd: Command): boolean {
       if (cell.bench)
         state.signs.push({
           id: placement.id,
-          definitionId: "settlement.crafting-bench",
+          definitionId: "settlement.crafting-shed",
           x: cell.x,
           y: cell.y,
         });
     }
-    registerBuilding(plane, placement);
+    commit();
     notify(spec.name + " built.");
   } else {
     const index = plane.indexFor(x, y);
     const placement = plane.reservations.get(index);
-    if (
-      !placement ||
-      placement.id !== data.buildingId ||
-      !withinManipulatorReach(state, player, x, y) ||
-      !visible(state, player, index)
-    ) {
-      notify("Target a nearby visible structure.");
+    const problem = dismantleProblem(state, player, x, y, data.buildingId);
+    if (!placement || problem) {
+      notify(problem ?? "Target a nearby structure.");
       return false;
     }
     const spec = BLUEPRINTS.find((b) => b.key === placement.blueprint)!;

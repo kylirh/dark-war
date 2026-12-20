@@ -100,8 +100,55 @@ import {
   TRANSITION_SOUTH_WEST,
   TRANSITION_WEST,
 } from "../../engine/systems/terrain/terrain-transition-resolver";
+import { buildingCells } from "../../engine/content/buildings";
+import type { BuildingPreview } from "../../engine/systems/construction";
+import { buildingArt } from "./building-art";
+import {
+  BuildingArtLayout,
+  BuildingRenderIndex,
+  BuildingRenderInstance,
+  OcclusionActor,
+  buildingOccludesActor,
+  legacyTileWindowPadding,
+  visibleBuildingPanels,
+} from "./building-render-index";
 
 type RenderFrame = SpriteFrame & { key: string };
+
+/** Camera window shared by the building and construction-preview passes. */
+interface BuildingViewWindow {
+  /** Window top-left in (unwrapped) world px. */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** World → screen translation (screen = world + offset). */
+  offsetX: number;
+  offsetY: number;
+  worldW: number;
+  worldH: number;
+  wraps: boolean;
+  centerX: number;
+  centerY: number;
+}
+
+/**
+ * Extra tiles walked beyond the camera window so legacy billboards (96px
+ * trees, the workshop) anchored just outside the view are never clipped.
+ * Derived from the frame table; placed buildings use their own visual index.
+ */
+const LEGACY_TILE_PADDING = legacyTileWindowPadding(
+  Object.values(SPRITE_FRAMES),
+  CELL_CONFIG.w,
+  CELL_CONFIG.h,
+);
+
+/** Alpha a placed building fades to while it hides the player or a visible actor. */
+const BUILDING_OCCLUSION_ALPHA = 0.38;
+/** Time constant (ms) for easing building occlusion fades in and out. */
+const BUILDING_FADE_MS = 90;
+/** Remembered-but-not-currently-visible world art alpha. */
+const REMEMBERED_ALPHA = 0.45;
 
 /** Client-only Matter Manipulator overlay: cursor highlight + mining lightning. */
 export interface MatterManipulatorOverlay {
@@ -111,6 +158,9 @@ export interface MatterManipulatorOverlay {
   hasCursorTile: boolean;
   inRange: boolean;
   zapTiles: { tileX: number; tileY: number }[];
+  /** Construction placement preview; replaces the cyan cursor while set. */
+  preview?: BuildingPreview;
+  dismantling?: boolean;
 }
 
 /**
@@ -119,6 +169,17 @@ export interface MatterManipulatorOverlay {
 export class Renderer {
   private salvageSheet?: Texture;
   private readonly salvageFrames = new Map<number, Texture>();
+  private constructionSheet?: Texture;
+  private constructionImage?: HTMLImageElement;
+  private readonly constructionFrames = new Map<number, Texture>();
+  private readonly buildingIndex = new BuildingRenderIndex(
+    CELL_CONFIG.w,
+    CELL_CONFIG.h,
+  );
+  private readonly buildingInstances: BuildingRenderInstance[] = [];
+  /** Eased per-placement occlusion alpha; absent means fully opaque. */
+  private readonly buildingFade = new Map<string, number>();
+  private lastBuildingFadeMs?: number;
   private previousCondition?: number;
   private readonly reduceMotion =
     typeof matchMedia === "function" &&
@@ -136,6 +197,57 @@ export class Renderer {
       this.salvageFrames.set(key, frame);
     }
     return frame;
+  }
+
+  /** Cached nearest-filtered crop of the construction atlas (pixel rect). */
+  private constructionFrame(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): Texture | null {
+    if (!this.constructionSheet) return null;
+    // Four 13-bit pixel fields, exact below 2^53 (atlas edges < 8192px).
+    const key = x + y * 8192 + w * 67108864 + h * 549755813888;
+    let frame = this.constructionFrames.get(key);
+    if (!frame) {
+      frame = new Texture({
+        source: this.constructionSheet.source,
+        frame: new Rectangle(x, y, w, h),
+      });
+      this.constructionFrames.set(key, frame);
+    }
+    return frame;
+  }
+
+  /**
+   * True when a BUILDING structure cell belongs to a player placement, whose
+   * art is drawn by the building pass instead of the legacy autotile.
+   */
+  private isPlacedBuildingCell(state: GameState, tileIndex: number): boolean {
+    return state.worldPlane.reservations.has(tileIndex);
+  }
+
+  /** Ground sprite key beneath a placed building (layer-driven, not tile type). */
+  private underlyingGroundKey(ground: GroundType): string | TileType | null {
+    switch (ground) {
+      case GroundType.GRASS:
+        return TileType.GRASS;
+      case GroundType.WEEDS:
+        return TileType.WEEDS;
+      case GroundType.PARK_PATH:
+        return TileType.PARK_PATH;
+      case GroundType.ASPHALT:
+        return TileType.ASPHALT;
+      case GroundType.SIDEWALK:
+        return TileType.SIDEWALK;
+      case GroundType.DIRT:
+        return "prototype_dirt";
+      case GroundType.STONE:
+        return "prototype_stone";
+      default:
+        return null;
+    }
   }
   private pixi: WebGLRenderer;
   private stage: Container;
@@ -243,6 +355,17 @@ export class Renderer {
       this.salvageSheet.source.scaleMode = "nearest";
     } catch (error) {
       console.error("Failed to load sprite sheet:", error);
+    }
+    try {
+      this.constructionSheet = await Assets.load<Texture>(
+        "./assets/img/construction.png",
+      );
+      this.constructionSheet.source.scaleMode = "nearest";
+      this.constructionImage = await this.loadSpriteSheetImage(
+        "./assets/img/construction.png",
+      );
+    } catch (error) {
+      console.error("Failed to load construction art:", error);
     } finally {
       this.ready = true;
       this.observeViewportResize();
@@ -576,6 +699,59 @@ export class Renderer {
       }
     }
 
+    if (this.constructionImage && state.worldPlane.buildings.size) {
+      const left = minGridX * CELL_CONFIG.w,
+        top = minGridY * CELL_CONFIG.h;
+      this.buildingIndex.sync(
+        state.worldPlane,
+        state.mapWidth,
+        state.mapHeight,
+        buildingArt,
+        buildingCells,
+      );
+      const copies = this.buildingIndex.query(
+        left,
+        top,
+        sourceSize,
+        sourceSize,
+        state.mapWidth * CELL_CONFIG.w,
+        state.mapHeight * CELL_CONFIG.h,
+        state.levelKind === "outside",
+      );
+      for (const { entry, shiftX, shiftY } of copies) {
+        if (
+          usingShadowFov &&
+          !entry.cellIndices.some((i) => state.explored.has(i))
+        )
+          continue;
+        context.globalAlpha =
+          usingShadowFov &&
+          !state.enhancedVision &&
+          !entry.cellIndices.some((i) => state.visible.has(i))
+            ? 0.45
+            : 1;
+        const y = entry.top + shiftY;
+        for (const panel of visibleBuildingPanels(
+          entry.art,
+          y,
+          top,
+          top + sourceSize,
+        )) {
+          context.drawImage(
+            this.constructionImage,
+            panel.x,
+            panel.y,
+            panel.w,
+            panel.h,
+            entry.left + shiftX - left,
+            y + panel.top - top,
+            panel.w,
+            panel.h,
+          );
+        }
+      }
+      context.globalAlpha = 1;
+    }
     const sortedEntities = state.entities
       .filter(
         (entity) =>
@@ -756,6 +932,15 @@ export class Renderer {
       const wall = this.partitionFrame(state, tileType, tileIndex, damage);
       tileCoord = wall.coord;
       frameKey = wall.key;
+    } else if (
+      tileType === TileType.BUILDING &&
+      this.isPlacedBuildingCell(state, tileIndex)
+    ) {
+      const groundKey = this.underlyingGroundKey(
+        state.worldPlane.layers.ground[tileIndex] as GroundType,
+      );
+      baseCoord =
+        groundKey === null ? floorCoord : (SPRITE_COORDS[groundKey] ?? null);
     } else if (tileType === TileType.BUILDING) {
       const mask =
         state.worldPlane.visuals?.layers.buildingMask[tileIndex] ?? 0;
@@ -1376,10 +1561,16 @@ export class Renderer {
     const camCenterY = this.cameraWorldY;
 
     // ----- Tiles: only the cells inside the camera window -----
-    const startCol = Math.floor(camLeft / CELL_CONFIG.w) - 1;
-    const endCol = Math.floor((camLeft + viewW) / CELL_CONFIG.w) + 1;
-    const startRow = Math.floor(camTop / CELL_CONFIG.h) - 1;
-    const endRow = Math.floor((camTop + viewH) / CELL_CONFIG.h) + 1;
+    // Padded by the measured overhang of legacy billboards so a tall tree or
+    // the workshop anchored just past an edge still paints into view.
+    const startCol =
+      Math.floor(camLeft / CELL_CONFIG.w) - LEGACY_TILE_PADDING.left;
+    const endCol =
+      Math.floor((camLeft + viewW) / CELL_CONFIG.w) + LEGACY_TILE_PADDING.right;
+    const startRow =
+      Math.floor(camTop / CELL_CONFIG.h) - LEGACY_TILE_PADDING.top;
+    const endRow =
+      Math.floor((camTop + viewH) / CELL_CONFIG.h) + LEGACY_TILE_PADDING.bottom;
 
     const floorCoord = this.floorCoordinate(state);
     const worldVisualLayers = state.worldPlane.visuals?.layers;
@@ -1620,6 +1811,26 @@ export class Renderer {
               });
             highlight.zIndex = tileSortY + 0.5;
             this.entityContainer.addChild(highlight);
+          }
+          continue;
+        }
+
+        if (
+          tileType === TileType.BUILDING &&
+          this.isPlacedBuildingCell(state, tileIndex)
+        ) {
+          // Placed construction: keep the authored ground and let the
+          // building pass draw the multi-panel art over it.
+          const groundKey = this.underlyingGroundKey(productionGround);
+          if (groundKey === TileType.PARK_PATH) {
+            renderGround(
+              TileType.PARK_PATH,
+              pathCoordinate(worldVisualLayers?.groundMask[tileIndex] ?? 255),
+            );
+          } else if (groundKey === null) {
+            renderGround(TileType.FLOOR, floorCoord);
+          } else {
+            renderGround(groundKey);
           }
           continue;
         }
@@ -2019,6 +2230,21 @@ export class Renderer {
       }
     }
 
+    const buildingView: BuildingViewWindow = {
+      left: camLeft,
+      top: camTop,
+      width: viewW,
+      height: viewH,
+      offsetX,
+      offsetY,
+      worldW,
+      worldH,
+      wraps,
+      centerX: camCenterX,
+      centerY: camCenterY,
+    };
+    this.renderPlacedBuildings(state, buildingView, nowMs, car?.seats);
+
     const getEntityScreenPosition = (entity: GameState["entities"][number]) => {
       if ("worldX" in entity) {
         const worldX = this.wrapImage(entity.worldX, camCenterX, worldW, wraps);
@@ -2043,6 +2269,7 @@ export class Renderer {
     // simulation. One generic board/post treatment keeps their content fully
     // data-driven while making them discoverable in authored scenes.
     for (const sign of state.signs) {
+      if (state.worldPlane.buildings.has(sign.id)) continue;
       const tileIndex = sign.x + sign.y * state.mapWidth;
       const isRevealed = usingShadowFov ? explored.has(tileIndex) : true;
       const isVisible = usingShadowFov
@@ -2578,7 +2805,11 @@ export class Renderer {
         };
       };
 
-      if (this.mmOverlay.hasCursorTile && this.mmOverlay.inRange) {
+      if (
+        this.mmOverlay.hasCursorTile &&
+        this.mmOverlay.inRange &&
+        !this.mmOverlay.preview
+      ) {
         const { sx, sy } = tileTopLeftScreen(
           this.mmOverlay.cursorTileX,
           this.mmOverlay.cursorTileY,
@@ -2598,6 +2829,9 @@ export class Renderer {
         bolt.zIndex = 1_000_001;
         this.entityContainer.addChild(bolt);
       }
+    }
+    if (this.mmOverlay?.preview) {
+      this.renderBuildingPreview(this.mmOverlay.preview, buildingView);
     }
 
     const playerMoving = this.isEntityMoving(player);
@@ -2702,6 +2936,285 @@ export class Renderer {
     if (!this.ready) return;
     session.render(this.pixi.screen.width, this.pixi.screen.height, alpha);
     this.pixi.render(session.view.stage);
+  }
+
+  /**
+   * Draw player-placed buildings. Candidates come from the visual-bounds index
+   * (so a tall roof whose base is off-screen still draws), wrapped copies are
+   * shifted onto the camera's side of the seam, and only atlas panels whose
+   * rows reach the viewport are emitted as pooled sprites. Each building sorts
+   * at its base line, and fades while it hides the local player or an actor
+   * the player can currently see (never for hidden actors, so fading cannot
+   * leak positions through FOV).
+   */
+  private renderPlacedBuildings(
+    state: GameState,
+    view: BuildingViewWindow,
+    nowMs: number,
+    seated: readonly string[] | undefined,
+  ): void {
+    this.buildingIndex.sync(
+      state.worldPlane,
+      state.mapWidth,
+      state.mapHeight,
+      buildingArt,
+      buildingCells,
+    );
+    const instances = this.buildingIndex.query(
+      view.left,
+      view.top,
+      view.width,
+      view.height,
+      view.worldW,
+      view.worldH,
+      view.wraps,
+      this.buildingInstances,
+    );
+    if (instances.length === 0) {
+      this.buildingFade.clear();
+      this.lastBuildingFadeMs = nowMs;
+      return;
+    }
+
+    const usingShadowFov = state.options.fov;
+    const { explored, visible, enhancedVision } = state;
+    const canSee = (index: number): boolean =>
+      !usingShadowFov ||
+      (enhancedVision ? explored.has(index) : visible.has(index));
+
+    // Actors whose silhouettes a building may hide. Only those the player can
+    // see right now qualify; the local player always does.
+    const actors: OcclusionActor[] = [];
+    for (const entity of state.entities) {
+      const local = entity.id === state.player.id;
+      if (
+        entity.kind !== EntityKind.PLAYER &&
+        entity.kind !== EntityKind.MONSTER &&
+        entity.kind !== EntityKind.VEHICLE
+      ) {
+        continue;
+      }
+      if (seated?.includes(entity.id)) continue;
+      if (!local && !canSee(entity.gridX + entity.gridY * state.mapWidth)) {
+        continue;
+      }
+      const vehicle = entity.kind === EntityKind.VEHICLE;
+      actors.push({
+        x: this.wrapImage(entity.worldX, view.centerX, view.worldW, view.wraps),
+        feetY:
+          this.wrapImage(entity.worldY, view.centerY, view.worldH, view.wraps) +
+          CELL_CONFIG.h / 2,
+        halfWidth: vehicle ? 32 : 12,
+        height: vehicle ? 56 : 40,
+      });
+    }
+    if (
+      !state.entities.includes(state.player) &&
+      !seated?.includes(state.player.id)
+    ) {
+      actors.push({
+        x: this.wrapImage(
+          state.player.worldX,
+          view.centerX,
+          view.worldW,
+          view.wraps,
+        ),
+        feetY:
+          this.wrapImage(
+            state.player.worldY,
+            view.centerY,
+            view.worldH,
+            view.wraps,
+          ) +
+          CELL_CONFIG.h / 2,
+        halfWidth: 12,
+        height: 40,
+      });
+    }
+
+    // Resolve occlusion per placement id (any wrapped copy counts), then ease.
+    const occluded = new Set<string>();
+    const drawn = new Set<string>();
+    for (const { entry, shiftX, shiftY } of instances) {
+      drawn.add(entry.placement.id);
+      const left = entry.left + shiftX;
+      const right = entry.right + shiftX;
+      const top = entry.top + shiftY;
+      const depth = entry.depthY + shiftY;
+      if (
+        actors.some((actor) =>
+          buildingOccludesActor(left, top, right, depth, actor),
+        )
+      ) {
+        occluded.add(entry.placement.id);
+      }
+    }
+    const dt =
+      this.lastBuildingFadeMs === undefined
+        ? 0
+        : Math.max(0, nowMs - this.lastBuildingFadeMs);
+    this.lastBuildingFadeMs = nowMs;
+    const ease = this.reduceMotion ? 1 : 1 - Math.exp(-dt / BUILDING_FADE_MS);
+    for (const id of drawn) {
+      const target = occluded.has(id) ? BUILDING_OCCLUSION_ALPHA : 1;
+      const current = this.buildingFade.get(id) ?? 1;
+      const next = current + (target - current) * ease;
+      if (Math.abs(next - 1) < 0.01 && target === 1) {
+        this.buildingFade.delete(id);
+      } else {
+        this.buildingFade.set(id, next);
+      }
+    }
+    for (const id of this.buildingFade.keys()) {
+      if (!drawn.has(id)) this.buildingFade.delete(id);
+    }
+
+    const viewBottom = view.top + view.height;
+    for (const { entry, shiftX, shiftY } of instances) {
+      let revealed = !usingShadowFov;
+      let lit = !usingShadowFov;
+      if (usingShadowFov) {
+        const cells =
+          entry.cellIndices.length > 0
+            ? entry.cellIndices
+            : [entry.placement.x + entry.placement.y * state.mapWidth];
+        for (const index of cells) {
+          if (explored.has(index)) revealed = true;
+          if (canSee(index)) lit = true;
+          if (revealed && lit) break;
+        }
+      }
+      if (!revealed) continue;
+
+      const alpha =
+        (lit ? 1 : REMEMBERED_ALPHA) *
+        (this.buildingFade.get(entry.placement.id) ?? 1);
+      const imageTop = entry.top + shiftY;
+      const screenLeft = view.offsetX + entry.left + shiftX;
+      const screenTop = view.offsetY + imageTop;
+      const zIndex = entry.depthY + shiftY + entry.tieBreak;
+      if (!this.constructionSheet) {
+        const placeholder = this.acquireGraphics();
+        placeholder
+          .rect(screenLeft, screenTop, entry.art.width, entry.art.height)
+          .fill({ color: 0xd9895b, alpha: 0.85 });
+        placeholder.alpha = alpha;
+        placeholder.zIndex = zIndex;
+        this.entityContainer.addChild(placeholder);
+        continue;
+      }
+      for (const panel of visibleBuildingPanels(
+        entry.art,
+        imageTop,
+        view.top,
+        viewBottom,
+      )) {
+        const texture = this.constructionFrame(
+          panel.x,
+          panel.y,
+          panel.w,
+          panel.h,
+        );
+        if (!texture) continue;
+        const sprite = this.acquireSprite(texture);
+        sprite.position.set(screenLeft, screenTop + panel.top);
+        if (alpha !== 1) sprite.alpha = alpha;
+        sprite.zIndex = zIndex;
+        this.entityContainer.addChild(sprite);
+      }
+    }
+  }
+
+  /**
+   * Construction placement preview: a translucent footprint grid above the
+   * terrain (40% green for usable cells, 40% red plus hatching for blocked
+   * ones) and a faint ghost of the building art. Wrap-aware at the seam.
+   */
+  private renderBuildingPreview(
+    preview: BuildingPreview,
+    view: BuildingViewWindow,
+  ): void {
+    const tileTopLeft = (tx: number, ty: number) => ({
+      sx:
+        view.offsetX +
+        this.wrapImage(
+          tx * CELL_CONFIG.w + CELL_CONFIG.w / 2,
+          view.centerX,
+          view.worldW,
+          view.wraps,
+        ) -
+        CELL_CONFIG.w / 2,
+      sy:
+        view.offsetY +
+        this.wrapImage(
+          ty * CELL_CONFIG.h + CELL_CONFIG.h / 2,
+          view.centerY,
+          view.worldH,
+          view.wraps,
+        ) -
+        CELL_CONFIG.h / 2,
+    });
+    const valid = preview.reason === undefined;
+    const removing = this.mmOverlay?.dismantling;
+    // A placement-wide failure (reach, materials) with no per-cell culprit
+    // marks the whole footprint blocked so the reason is never invisible.
+    const wholeBlocked =
+      !valid && !preview.cells.some((cell) => cell.reason !== undefined);
+
+    const grid = this.acquireGraphics();
+    const hatch = this.acquireGraphics();
+    let hatched = false;
+    const w = CELL_CONFIG.w;
+    const h = CELL_CONFIG.h;
+    for (const cell of preview.cells) {
+      const blocked = wholeBlocked || cell.reason !== undefined;
+      const { sx, sy } = tileTopLeft(cell.x, cell.y);
+      grid.rect(sx, sy, w, h).fill({
+        color: blocked ? 0xff372e : removing ? 0xffba40 : 0x18eb62,
+        alpha: 0.44,
+      });
+      grid
+        .rect(sx + 0.5, sy + 0.5, w - 1, h - 1)
+        .stroke({ color: blocked ? 0xffc2b8 : 0xc6f7d4, width: 1, alpha: 0.6 });
+      if (!blocked) continue;
+      hatched = true;
+      for (let t = 8; t < w + h; t += 8) {
+        hatch
+          .moveTo(sx + Math.max(0, t - h), sy + Math.min(t, h))
+          .lineTo(sx + Math.min(t, w), sy + Math.max(0, t - w));
+      }
+    }
+    if (hatched) hatch.stroke({ color: 0xfff0ea, width: 1, alpha: 0.7 });
+    // Keep every conflict legible even on an opaque obstacle or tall roof.
+    grid.zIndex = 1_000_000;
+    hatch.zIndex = 1_000_001;
+    this.entityContainer.addChild(grid);
+    this.entityContainer.addChild(hatch);
+    if (removing) return;
+
+    if (!this.constructionSheet) return;
+    const art: BuildingArtLayout = buildingArt(
+      preview.blueprint,
+      preview.rotation,
+    );
+    const anchor = tileTopLeft(preview.x, preview.y);
+    const screenLeft = anchor.sx + art.left;
+    const screenTop = anchor.sy + art.bottom - art.height;
+    for (const panel of visibleBuildingPanels(art, screenTop, 0, view.height)) {
+      const texture = this.constructionFrame(
+        panel.x,
+        panel.y,
+        panel.w,
+        panel.h,
+      );
+      if (!texture) continue;
+      const ghost = this.acquireSprite(texture);
+      ghost.position.set(screenLeft, screenTop + panel.top);
+      ghost.alpha = 0.35;
+      ghost.tint = valid ? 0xd4ffe0 : 0xffb0a4;
+      ghost.zIndex = 999_999;
+      this.entityContainer.addChild(ghost);
+    }
   }
 
   /**

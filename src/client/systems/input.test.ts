@@ -6,6 +6,7 @@ import {
   DEFAULT_KEY_BINDINGS,
   DEFAULT_PREFERENCES,
   KEY_BINDING_DEFINITIONS,
+  keyBindingContext,
   matchesBinding,
   UserPreferences,
 } from "./preferences";
@@ -66,6 +67,8 @@ describe("keyboard routing", () => {
       onReload: vi.fn(),
       onToggleCTDM: vi.fn(),
       onToggleMatterManipulator: vi.fn(),
+      onBuildAction: vi.fn(() => false),
+      onCancelBuild: vi.fn(() => false),
       onPrototypeLower: vi.fn(),
       onPrototypeRaise: vi.fn(),
       onOpenCommandPrompt: vi.fn(),
@@ -93,17 +96,46 @@ describe("keyboard routing", () => {
     expect(KEY_BINDING_DEFINITIONS.map((entry) => entry.action).sort()).toEqual(
       Object.keys(DEFAULT_KEY_BINDINGS).sort(),
     );
-    const flight = KEY_BINDING_DEFINITIONS.filter(({ action }) =>
-      action.startsWith("flight"),
-    );
-    const ground = KEY_BINDING_DEFINITIONS.filter(
-      ({ action }) => !action.startsWith("flight"),
-    );
-    for (const context of [flight, ground]) {
+    for (const name of ["flight", "build", "ground"] as const) {
+      const context = KEY_BINDING_DEFINITIONS.filter(
+        ({ action }) => keyBindingContext(action) === name,
+      );
+      expect(context.length).toBeGreaterThan(0);
       expect(
         new Set(context.map(({ action }) => DEFAULT_KEY_BINDINGS[action])).size,
       ).toBe(context.length);
     }
+  });
+
+  it("lets consumed build shortcuts win and otherwise falls back to ground keys", () => {
+    surface.dispatchEvent(key("KeyR"));
+    expect(callbacks.onBuildAction).toHaveBeenCalledWith("buildRotate");
+    expect(callbacks.onReload).toHaveBeenCalledOnce();
+
+    vi.mocked(callbacks.onBuildAction).mockReturnValue(true);
+    surface.dispatchEvent(key("KeyR"));
+    surface.dispatchEvent(key("KeyQ"));
+    expect(callbacks.onReload).toHaveBeenCalledOnce();
+    expect(callbacks.onBuildAction).toHaveBeenLastCalledWith("buildMode");
+
+    surface.dispatchEvent(key("KeyR", { repeat: true }));
+    expect(callbacks.onBuildAction).toHaveBeenCalledTimes(3);
+
+    preferences.keyBindings.buildRotate = "KeyV";
+    surface.dispatchEvent(key("KeyV"));
+    expect(callbacks.onBuildAction).toHaveBeenLastCalledWith("buildRotate");
+    modal = true;
+    surface.dispatchEvent(key("KeyX"));
+    expect(callbacks.onBuildAction).toHaveBeenCalledTimes(4);
+  });
+
+  it("cancels build mode on Escape before opening the game menu", () => {
+    vi.mocked(callbacks.onCancelBuild).mockReturnValueOnce(true);
+    surface.dispatchEvent(key("Escape"));
+    expect(callbacks.onOpenInventory).not.toHaveBeenCalled();
+    surface.dispatchEvent(key("Escape"));
+    expect(callbacks.onOpenInventory).toHaveBeenCalledWith("game");
+    expect(callbacks.onCancelBuild).toHaveBeenCalledTimes(2);
   });
 
   it("routes modifiers separately and never moves on a save shortcut", () => {

@@ -34,6 +34,7 @@ function hitStructure(
   if (state.portals.some(({ source }) => source.x === x && source.y === y))
     return;
   const index = state.worldPlane.indexFor(x, y);
+  if (state.worldPlane.reservations.has(index)) return;
   const tile = state.tiles.getTile(x, y);
   const layers = state.worldPlane.layers;
   if (

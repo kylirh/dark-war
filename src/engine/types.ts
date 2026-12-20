@@ -1002,6 +1002,7 @@ export interface GameState {
 // ========================================
 
 export interface SerializedState {
+  playerStart: [number, number];
   /** Offline host flight layer and controlled actor, if the pilot is airborne. */
   offlineFlight?: { world: FlightState; actorId?: string };
   depth: number;

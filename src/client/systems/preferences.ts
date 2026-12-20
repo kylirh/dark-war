@@ -19,6 +19,10 @@ const BINDINGS = [
   ["flightChart", "Flight · System chart", "KeyM"],
   ["flightCruise", "Flight · Cruise assist", "KeyC"],
   ["vehicleBrake", "Driving · Brake / drift", "Space"],
+  ["buildMode", "Build · Mine / Build / Dismantle", "KeyQ"],
+  ["buildRotate", "Build · Rotate / Reflect", "KeyR"],
+  ["buildPrevious", "Build · Previous Blueprint", "KeyZ"],
+  ["buildNext", "Build · Next Blueprint", "KeyX"],
   ["moveUp", "Move Up", "KeyW"],
   ["moveLeft", "Move Left", "KeyA"],
   ["moveDown", "Move Down", "KeyS"],
@@ -65,6 +69,26 @@ const BINDINGS = [
 ] as const;
 
 export type KeyBindingAction = (typeof BINDINGS)[number][0];
+
+/** Matter Manipulator shortcuts; checked first, only while the tool is out. */
+export type BuildKeyAction = Extract<KeyBindingAction, `build${string}`>;
+
+/** Separate key contexts may reuse a physical key (e.g. R reloads or rotates). */
+export type KeyBindingContext = "flight" | "build" | "ground";
+
+/** The input context that owns `action`. */
+export function keyBindingContext(action: KeyBindingAction): KeyBindingContext {
+  if (action.startsWith("flight")) return "flight";
+  if (action.startsWith("build")) return "build";
+  return "ground";
+}
+
+/** Narrow a binding action to the build context. */
+export function isBuildKeyAction(
+  action: KeyBindingAction,
+): action is BuildKeyAction {
+  return keyBindingContext(action) === "build";
+}
 
 type ThemeMode = "dark" | "light";
 

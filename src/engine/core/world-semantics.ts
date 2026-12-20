@@ -300,7 +300,7 @@ export function deserializeWorldPlane(
     resolveSemanticTraversal,
   );
   for (const placement of data.buildings ?? [])
-    registerBuilding(plane, { ...placement });
+    prepareBuilding(plane, { ...placement }, "restore")();
   plane.farmSubsecondTicks = data.farmSubsecondTicks ?? 0;
   for (const [index, plot] of data.plots ?? [])
     plane.plots.set(
@@ -463,11 +463,12 @@ function tileForFixture(fixture: FixtureType): TileType {
   }
 }
 
-/** Reconstruct the reservation index only from a matching, stamped footprint. */
-export function registerBuilding(
+/** Check the complete mask first, then return a non-throwing reservation commit. */
+export function prepareBuilding(
   plane: WorldPlane,
   placement: BuildingPlacement,
-): void {
+  mode: "restore" | "place",
+): () => void {
   const { id, x, y, version, blueprint, rotation } = placement;
   if (
     typeof id !== "string" ||
@@ -489,7 +490,9 @@ export function registerBuilding(
       indices.has(index) ||
       plane.reservations.has(index) ||
       plane.layers.structure[index] !==
-        (cell.solid ? StructureType.BUILDING : StructureType.NONE) ||
+        (mode === "restore" && cell.solid
+          ? StructureType.BUILDING
+          : StructureType.NONE) ||
       plane.layers.fixture[index] !== FixtureType.NONE ||
       plane.layers.elevation[index] !==
         plane.layers.elevation[plane.indexFor(x, y)] ||
@@ -498,7 +501,9 @@ export function registerBuilding(
       throw new Error("Invalid building footprint: " + id);
     indices.add(index);
   }
-  plane.buildings.set(id, placement);
-  for (const index of indices) plane.reservations.set(index, placement);
-  plane.buildingRevision++;
+  return () => {
+    plane.buildings.set(id, placement);
+    for (const index of indices) plane.reservations.set(index, placement);
+    plane.buildingRevision++;
+  };
 }

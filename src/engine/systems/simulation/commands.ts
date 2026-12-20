@@ -189,44 +189,32 @@ export function enqueueCommand(
 ): void {
   const fullCmd: Command = { ...cmd, id: crypto.randomUUID() };
 
-  // Drag mining can cross several tiles between network ticks. Keep discrete
-  // edits in order at one per tick, with bounded lookahead for bursty input.
-  if (
-    state.sim.mode === "REALTIME" &&
-    fullCmd.source === "PLAYER" &&
-    WORLD_EDITS.has(cmd.type)
-  ) {
-    while (
-      state.commandsByTick
-        .get(fullCmd.tick)
-        ?.some((c) => c.actorId === cmd.actorId)
-    ) {
+  // Keep discrete edits in order at one action per tick. Reserve a short
+  // queue for bursty drag input and actions that arrive during the drag.
+  if (state.sim.mode === "REALTIME" && fullCmd.source === "PLAYER") {
+    const editing = WORLD_EDITS.has(cmd.type);
+    while (true) {
+      const pending = state.commandsByTick.get(fullCmd.tick);
+      const index = pending?.findIndex((c) => c.actorId === cmd.actorId) ?? -1;
+      if (!pending || index < 0) break;
+      if (!editing && !WORLD_EDITS.has(pending[index].type)) {
+        pending[index] = fullCmd;
+        return;
+      }
       if (fullCmd.tick - cmd.tick >= 7) {
-        alertMsg(state, "Too many edits. Try again in a moment.", cmd.actorId);
+        alertMsg(
+          state,
+          "Action queue full. Try again in a moment.",
+          cmd.actorId,
+        );
         return;
       }
       fullCmd.tick++;
     }
   }
-  if (!state.commandsByTick.has(fullCmd.tick)) {
-    state.commandsByTick.set(fullCmd.tick, []);
-  }
-
-  const tickCommands = state.commandsByTick.get(fullCmd.tick)!;
-
-  // In real-time, replace existing player command for this tick
-  if (state.sim.mode === "REALTIME" && fullCmd.source === "PLAYER") {
-    const existingIdx = tickCommands.findIndex(
-      (c) => c.actorId === fullCmd.actorId,
-    );
-    if (existingIdx >= 0) {
-      if (WORLD_EDITS.has(tickCommands[existingIdx].type)) return;
-      tickCommands[existingIdx] = fullCmd;
-      return;
-    }
-  }
-
-  tickCommands.push(fullCmd);
+  const pending = state.commandsByTick.get(fullCmd.tick);
+  if (pending) pending.push(fullCmd);
+  else state.commandsByTick.set(fullCmd.tick, [fullCmd]);
 }
 
 export function getCommandsForTick(state: GameState, tick: number): Command[] {

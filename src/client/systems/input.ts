@@ -3,8 +3,10 @@
  * Tracks key states for continuous remappable movement with normalized diagonals.
  */
 import {
-  KeyBindingAction,
+  BuildKeyAction,
   UserPreferences,
+  isBuildKeyAction,
+  keyBindingContext,
   matchesBinding,
   KEY_BINDING_DEFINITIONS,
 } from "./preferences";
@@ -23,6 +25,10 @@ export interface InputCallbacks {
   onReload: () => void;
   onToggleCTDM: () => void;
   onToggleMatterManipulator: () => void;
+  /** Handle a Matter Manipulator shortcut; false lets the key fall through. */
+  onBuildAction: (action: BuildKeyAction) => boolean;
+  /** Leave build/dismantle mode; false when there was nothing to cancel. */
+  onCancelBuild: () => boolean;
   onPrototypeLower: () => boolean;
   onPrototypeRaise: () => boolean;
   onOpenCommandPrompt: () => void;
@@ -86,12 +92,12 @@ export class InputHandler {
     if (this.isWorldInputBlocked()) return;
 
     const preferences = this.getPreferences();
-    const action = KEY_BINDING_DEFINITIONS.find(
+    const matches = KEY_BINDING_DEFINITIONS.filter(
       (definition) =>
-        !definition.action.startsWith("flight") &&
+        keyBindingContext(definition.action) !== "flight" &&
         matchesBinding(e, definition.action, preferences),
-    )?.action;
-    if (!action) return;
+    ).map((definition) => definition.action);
+    if (matches.length === 0) return;
     const modal = document.body.classList.contains("imb-modal-open");
     if (
       e.target instanceof HTMLElement &&
@@ -99,6 +105,23 @@ export class InputHandler {
         e.target.isContentEditable)
     )
       return;
+    // Matter Manipulator shortcuts win only when the tool consumes them, so a
+    // shared key (R) still reloads whenever no blueprint is being placed.
+    const buildAction = modal ? undefined : matches.find(isBuildKeyAction);
+    const action = matches.find((candidate) => !isBuildKeyAction(candidate));
+    if (buildAction && !e.repeat && this.callbacks.onBuildAction(buildAction)) {
+      e.preventDefault();
+      return;
+    }
+    if (!action) {
+      if (buildAction) e.preventDefault();
+      return;
+    }
+    if (action === "gameMenu" && !modal && this.callbacks.onCancelBuild()) {
+      // Escape backs out of build/dismantle mode before opening the menu.
+      e.preventDefault();
+      return;
+    }
     if (action === "gameMenu" || action === "inventory") {
       e.preventDefault();
       this.resetKeys();

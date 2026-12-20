@@ -1,4 +1,6 @@
 /** Repeated collisions, recovery and access to Marda's supplies. */
+import { prepareBuilding } from "../core/world-semantics";
+import { MASK_VERSION } from "../content/buildings";
 import { expect, it } from "vitest";
 import { Game } from "../core/game";
 import { WORKSHOP_BUILDER_ID } from "../core/actor-factory";
@@ -208,4 +210,29 @@ it("returns Marda to the entrance if her route is cut off", () => {
   state.sim.nowTick = 40;
   ensureMechanic(state);
   expect([marda.gridX, marda.gridY]).toEqual([15, 56]);
+});
+
+it("keeps placed structures intact and reloadable after a crash", () => {
+  const { game, state, car } = setup();
+  const plane = state.worldPlane;
+  setStateTile(state, 42, 57, TileType.BUILDING);
+  prepareBuilding(
+    plane,
+    {
+      blueprint: "cedar",
+      x: 42,
+      y: 57,
+      rotation: 0,
+      version: MASK_VERSION,
+      id: "cedar-test",
+    },
+    "restore",
+  )();
+  for (let i = 0; i < 4; i++) moveTaurus(state, car, 0.05);
+  expect(car.condition).toBe(75);
+  expect(plane.layers.damage[plane.indexFor(42, 57)]).toBe(0);
+  game.deserialize(game.serialize());
+  expect(game.getState().worldPlane.reservations.get(42 + 57 * 128)?.id).toBe(
+    "cedar-test",
+  );
 });
