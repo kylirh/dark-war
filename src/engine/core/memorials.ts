@@ -18,7 +18,12 @@ export function validateMemorials(
       typeof memorial.playerId !== "string" ||
       typeof memorial.name !== "string" ||
       typeof memorial.cause !== "string" ||
-      ![memorial.tick, memorial.depth, memorial.score].every(Number.isFinite)
+      ![
+        memorial.tick,
+        memorial.clockTicks,
+        memorial.depth,
+        memorial.score,
+      ].every(Number.isFinite)
     ) {
       throw new Error(`Memorial ${memorial.id} is incomplete`);
     }

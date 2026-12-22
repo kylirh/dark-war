@@ -92,6 +92,7 @@ function baseState(): SerializedState {
     godMode: false,
     story: ["hello"],
     levels: [],
+    clock: { ticks: 8_000 },
     sim: { nowTick: 100, mode: "REALTIME", timeScale: 1, targetTimeScale: 1 },
     multiplayer: { mode: "online", localPlayerId: "p1" },
     sounds: [],
@@ -679,6 +680,7 @@ function fullyChangedState(): SerializedState {
         x: 1,
         y: 1,
         tick: 9,
+        clockTicks: 8009,
         depth: 2,
         score: 30,
       },
@@ -761,6 +763,7 @@ function fullyChangedState(): SerializedState {
         enhancedVision: false,
       },
     ],
+    clock: { ticks: 12_345 },
     sim: {
       nowTick: 200,
       mode: "PLANNING",

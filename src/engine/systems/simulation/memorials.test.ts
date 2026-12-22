@@ -118,6 +118,7 @@ describe("gravestones", () => {
         x,
         y,
         tick: 77,
+        clockTicks: state.clock.ticks,
         depth: 1,
         score: 40,
       },
@@ -183,6 +184,7 @@ describe("gravestones", () => {
 
     const view = game.getSignView();
     expect(view?.title).toBe("2 Gravestones");
+    expect(view?.memorial?.entries[0].text).toContain("Spring 1, year 1");
     expect(view?.memorial?.entries.map((entry) => entry.owned)).toEqual([
       true,
       true,

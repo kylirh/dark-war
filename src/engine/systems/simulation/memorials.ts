@@ -18,7 +18,7 @@ import {
 } from "../../types";
 import { emitPlayerAlert } from "../../utils/player-alerts";
 import { wrapDelta, wrapValue } from "../../utils/wrap";
-import { SIM_DT_MS } from "./constants";
+import { getWorldTime } from "../../core/world-clock";
 
 const UNNAMED_PLAYER = "An unnamed wanderer";
 
@@ -73,6 +73,7 @@ export function recordMemorial(
     x: wrapValue(player.gridX, state.mapWidth),
     y: wrapValue(player.gridY, state.mapHeight),
     tick,
+    clockTicks: state.clock.ticks,
     depth: state.depth,
     score: player.score,
   };
@@ -192,10 +193,12 @@ function memorialView(stones: readonly Memorial[], readerId: string): SignView {
 }
 
 function memorialText(stone: Memorial): string {
-  const minutes = Math.floor((stone.tick * SIM_DT_MS) / 60_000);
-  const clock = `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const { season, dayOfSeason, year } = getWorldTime({
+    clock: { ticks: stone.clockTicks },
+  });
+  const date = `${season[0].toUpperCase()}${season.slice(1)} ${dayOfSeason}, year ${year}`;
   const place = stone.depth > 0 ? `Sublevel ${stone.depth}` : "The surface";
-  return `${stone.cause}.\n${place} · World time ${clock} · Score ${stone.score}`;
+  return `${stone.cause}.\n${place} · ${date} · Score ${stone.score}`;
 }
 
 function withArticle(type: string): string {

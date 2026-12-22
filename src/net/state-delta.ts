@@ -76,9 +76,10 @@ export interface StateDelta {
   consumedSpawnMarkers?: string[];
   multiplayer?: SerializedState["multiplayer"];
   levels?: SerializedState["levels"];
-  // `sim`, `effects`, `sounds`, `alerts`, and `callouts` are tiny / ephemeral
+  // `sim`, `clock`, `effects`, `sounds`, `alerts`, and `callouts` are tiny / ephemeral
   // and always sent.
   sim: SerializedState["sim"];
+  clock: SerializedState["clock"];
   effects: Effect[];
   sounds: NonNullable<SerializedState["sounds"]>;
   alerts: NonNullable<SerializedState["alerts"]>;
@@ -132,6 +133,7 @@ export function computeStateDelta(
     seq,
     baseSeq,
     sim: next.sim,
+    clock: next.clock,
     effects: next.effects ?? [],
     sounds: next.sounds ?? [],
     alerts: next.alerts ?? [],
@@ -232,6 +234,7 @@ export function applyStateDelta(
   const next: SerializedState = {
     ...base,
     sim: delta.sim,
+    clock: delta.clock,
     effects: delta.effects,
     sounds: delta.sounds,
     alerts: delta.alerts,

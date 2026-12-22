@@ -63,6 +63,7 @@ import {
 import { Renderer } from "./systems/renderer";
 import { WorldMap } from "./systems/world-map";
 import { stepSimulationTick } from "../engine/systems/simulation/tick";
+import { advanceWorldClock } from "../engine/core/world-clock";
 import {
   enqueueCommand,
   resolveCommand,
@@ -1985,6 +1986,12 @@ class DarkWar {
   private update(dt: number): void {
     if (this.flight) {
       this.flight.step();
+      if (!this.isOnlineMode() && !this.flight.practice) {
+        advanceWorldClock(
+          this.game.getState().clock,
+          dt * REAL_TIME_SCALE * 1000,
+        );
+      }
       if (
         !this.isOnlineMode() &&
         (this.flight.destroyed || this.flight.towReady) &&
@@ -2126,6 +2133,9 @@ class DarkWar {
       state.mapDirty = false;
       this.physics.initializeMap(state.tiles);
     }
+
+    // Rest and CTDM scale the calendar with the rest of the offline world.
+    advanceWorldClock(state.clock, scaledDt * 1000);
 
     // Advance simulation ticks with time scaling
     state.sim.accumulatorMs += scaledDt * 1000;

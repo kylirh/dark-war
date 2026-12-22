@@ -280,7 +280,7 @@ Start new worlds with matching clients and host.
 Protocol 34 removes the workshop minigame from sign activities. The crafting
 bench remains a private interaction in the shared workshop.
 
-Protocol 35 adds plane-owned `memorials`, the public player `displayName`, and
+Protocol 36 adds plane-owned `memorials`, the public player `displayName`, and
 the owner-only `REMOVE_MEMORIAL` action.
 
 ### Sharing a desktop solo world
@@ -321,7 +321,7 @@ current plane's beginning spawn and preserves that player's explored state.
 Each player death also leaves one gravestone, recorded in `state.memorials` by
 `src/engine/systems/simulation/memorials.ts`. It is separate from the loot, so it
 remains after collection, on sleeping planes, and through saves and room
-restarts. A stone holds only the name, cause, place, tick, and score. It never
+restarts. A stone holds only the name, cause, place, plane tick, world date, and score. It never
 blocks movement, and doors, stairs, holes, crops, and loot on its cell keep
 their own interaction. Stones on one cell are read together. Only the remembered
 player can remove one, after confirming. Building on a marked cell is refused.
