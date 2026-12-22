@@ -61,15 +61,6 @@ blocks, or turn metal scraps into streetlights and power cells. The bench
 supports single-player and multiplayer. Crafted items use the regular inventory,
 save, and equipment rules.
 
-## Everett’s Arcade
-
-Follow the workshop notice in Civic Park, enter the Park Workshop, and look for
-the gold cabinet in the southeast corner. Right-click it from an adjacent tile
-or face it and press Interact (default `O`) to play **Beacon Relay**. Rotate the
-copper relays to power every garden beacon before the battery runs out. Each sector tracks a best score in the current browser or desktop
-profile, with bonus points for unused charge. You can restart or leave at any
-point. Cabinet scores stay local to the device.
-
 ## Setup & Installation
 
 ### Prerequisites

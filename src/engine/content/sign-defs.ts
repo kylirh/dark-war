@@ -113,7 +113,7 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
   },
   "settlement.workshop-notice": {
     title: "Workshop Notice",
-    text: "Community repair shop: tools, seeds, and sensible advice inside. Visit Everett’s Arcade in the southeast corner inside. Look for the gold marquee.",
+    text: "Community repair shop: tools, seeds, and sensible advice inside. Bring your harvest or salvage to the crafting bench.",
     artKey: "workshop-notice",
   },
   "settlement.crafting-shed": {
@@ -127,12 +127,6 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
     text: "Cook the garden harvest on the stove or turn loose salvage into useful supplies.",
     artKey: "crafting_bench",
     activity: "crafting",
-  },
-  "settlement.beacon-relay": {
-    title: "Everett’s Arcade",
-    text: "A salvaged cabinet hums. Its little garden is waiting for daylight.",
-    artKey: "arcade_cabinet",
-    activity: "beacon-relay",
   },
 };
 

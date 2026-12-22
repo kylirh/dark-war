@@ -216,7 +216,7 @@ describe("authoritative world transitions", () => {
   );
 });
 
-it("opens the arcade privately without freezing the shared workshop", async () => {
+it("opens the crafting bench privately without freezing the shared workshop", async () => {
   const host = await start();
   const guest = await join("Guest");
   const surface = worlds.get("outside/surface")!;
@@ -225,12 +225,12 @@ it("opens the arcade privately without freezing the shared workshop", async () =
 
   const workshop = worlds.get("settlement/park-workshop")!;
   const state = workshop.getState();
-  const cabinet = state.signs.find(
-    (sign) => sign.definitionId === "settlement.beacon-relay",
+  const bench = state.signs.find(
+    (sign) => sign.definitionId === "settlement.crafting-bench",
   )!;
   const hostPlayer = workshop.getPlayerById((await snapshot(host)).player.id)!;
-  setPositionFromGrid(hostPlayer, cabinet.x, cabinet.y + 1);
-  const index = cabinet.x + cabinet.y * state.mapWidth;
+  setPositionFromGrid(hostPlayer, bench.x, bench.y + 1);
+  const index = bench.x + bench.y * state.mapWidth;
   await vi.waitFor(() =>
     expect(state.visibilityByPlayer.get(hostPlayer.id)?.has(index)).toBe(true),
   );
@@ -242,10 +242,10 @@ it("opens the arcade privately without freezing the shared workshop", async () =
 
   await vi.waitFor(async () => {
     const hostView = await snapshot(host);
-    expect(hostView.activeSign?.activity).toBe("beacon-relay");
+    expect(hostView.activeSign?.activity).toBe("crafting");
   });
   const guestView = await snapshot(guest);
-  expect(guestView.signs).toContainEqual(cabinet);
+  expect(guestView.signs).toContainEqual(bench);
   expect(guestView.activeSign).toBeUndefined();
   const tick = state.sim.nowTick;
   await vi.waitFor(() => expect(state.sim.nowTick).toBeGreaterThan(tick));

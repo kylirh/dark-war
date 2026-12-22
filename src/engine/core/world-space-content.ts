@@ -174,12 +174,6 @@ export function createWorkshopInterior(): AuthoredWorldPlaneData {
         x: 11,
         y: 8,
       },
-      {
-        id: "settlement/park-workshop:beacon-relay",
-        definitionId: "settlement.beacon-relay",
-        x: 16,
-        y: 12,
-      },
     ],
     portals: [
       {

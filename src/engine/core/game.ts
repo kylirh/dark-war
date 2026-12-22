@@ -57,7 +57,6 @@ import {
 import { generateDungeon } from "./dungeon-generator";
 import { PlayerEntity } from "../entities/player-entity";
 import { MonsterEntity } from "../entities/monster-entity";
-import { createArcadeKeeper } from "./actor-factory";
 import { MONSTER_DEFS } from "../content/monster-defs";
 import { DUNGEON_WEAPON_DENSITIES } from "../content/weapon-upgrades";
 import {
@@ -1132,7 +1131,7 @@ export class Game {
         exploredByPlayer: new Map(
           this.state.players.map((player) => [player.id, new Set<number>()]),
         ),
-        entities: isWorkshop ? [createArcadeKeeper()] : [],
+        entities: [],
         stairsDown: plane.stairsDown,
         stairsUp: plane.stairsUp,
         enhancedVision: false,

@@ -49,11 +49,7 @@ import {
   terraceCoordinate,
   wallAutotileCoordinate,
 } from "../../engine/config/sprites";
-import {
-  wrapValue,
-  wrapDelta,
-  nearestWrappedImage,
-} from "../../engine/utils/wrap";
+import { wrapValue, nearestWrappedImage } from "../../engine/utils/wrap";
 import {
   AUTOTILE_SOUTH,
   cardinalAutotileMask,
@@ -2304,60 +2300,6 @@ export class Renderer {
 
       const alpha = !isVisible && usingShadowFov ? 0.45 : 1;
       const signArt = SIGN_DEFS[sign.definitionId]?.artKey;
-      if (signArt === "arcade_cabinet") {
-        const mat = SPRITE_COORDS.arcade_mat;
-        for (let dy = 0; dy < 2; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const x = sign.x + dx;
-            const y = sign.y + dy;
-            const index = x + y * state.mapWidth;
-            if (
-              state.tiles.getTile(x, y) !== TileType.FLOOR ||
-              (usingShadowFov && !explored.has(index))
-            )
-              continue;
-            const frame = this.resolveFrame(
-              { x: mat.x + dy * 3 + dx + 1, y: mat.y },
-              "arcade_mat",
-            );
-            const rug = this.createSpriteFromFrame(
-              frame,
-              screenX + (dx - 0.5) * CELL_CONFIG.w,
-              screenY + (dy - 0.5) * CELL_CONFIG.h,
-            );
-            if (rug) {
-              rug.alpha =
-                usingShadowFov && !visible.has(index) && !enhancedVision
-                  ? 0.45
-                  : 1;
-              this.mapContainer.addChild(rug);
-            }
-          }
-        }
-        const frame = this.resolveFrameForKey(signArt);
-        const cabinet =
-          frame &&
-          this.createSpriteFromFrame(
-            frame,
-            screenX,
-            screenY + CELL_CONFIG.h / 2,
-          );
-        if (cabinet) {
-          cabinet.alpha = alpha;
-          if (isVisible)
-            this.addGlow(
-              this.entityContainer,
-              "rgba(120, 219, 177, 0.22)",
-              screenX,
-              screenY - 4,
-              worldY + CELL_CONFIG.h / 2,
-              0.58,
-            );
-          cabinet.zIndex = worldY + CELL_CONFIG.h / 2;
-          this.entityContainer.addChild(cabinet);
-        }
-        continue;
-      }
       if (signArt === "crafting_bench") {
         const frame = this.resolveFrameForKey(signArt);
         const bench =
@@ -2535,12 +2477,7 @@ export class Renderer {
         isTriCorne = monsterType === MonsterType.TRI_CORNE;
         const moving = this.isEntityMoving(entity);
         const frames = MONSTER_WALK_FRAMES[monsterType];
-        if (
-          "social" in entity &&
-          entity.social?.defId === "settler.arcade-keeper"
-        ) {
-          frame = this.resolveFrameForKey("arcade_keeper");
-        } else if (moving && frames && frames.length > 1) {
+        if (moving && frames && frames.length > 1) {
           const frameIndex = this.getWalkFrameIndex(nowMs, frames.length, 180);
           frame = this.resolveFrame(frames[frameIndex], monsterType);
         } else {

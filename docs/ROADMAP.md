@@ -154,7 +154,7 @@ shadow presentation. The Matter Manipulator raises and
 lowers eligible clear terrain at the cursor with `[` and `]`; offline and online
 commands mutate the same semantic layer, invalidate at most a 3×3 neighborhood,
 and replicate through per-layer elevation deltas. Protocol version 7 introduced
-the authoritative action; the current version 10 also carries stable world and
+the authoritative action; version 10 also introduced stable world and
 portal identities plus the current player/item state. Holes now transition
 through the same world-plane system.
 
@@ -287,7 +287,7 @@ Integrated on `main` from `feature/construction`. The Matter
 Manipulator supports shared terrain edits and construction, including a
 walk-up crafting shed, tower and cedar. See the [controls](../README.md#building-with-the-matter-manipulator)
 and [construction architecture](ARCHITECTURE.md#construction). Use fresh
-saves and rooms with protocol 33.
+saves and rooms with matching client and server versions.
 
 Claude Code on Tethari contributed client and network work and reviewed the
 combined implementation. Review fixes included vehicle impacts, transaction
@@ -321,26 +321,26 @@ files without coordination. Before starting:
 
 ### Handoff ledger
 
-| Milestones  | Branch/owner   | Scope                                                                              | Status      | Notes                                                             |
-| ----------- | -------------- | ---------------------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------- |
-| M0–M8       | `main`         | Complete terrain/world foundation program                                          | done        | Tests, docs, and authoring sources                                |
-| Product     | `main`         | Speech, living-world, browser, and gameplay work                                   | done        | Integrated and reviewed through 2026-09-30                        |
-| Maintenance | `main`         | November repository audit and branch cleanup                                       | done        | See dated repository audit                                        |
-| Reliability | `main`         | Issues #22/#21: shared safe landings and transition regressions                    | done        | Offline saves and authoritative WebSocket coverage                |
-| Controls    | `main`         | Complete keyboard bindings and extensible slash development commands               | done        | Client/server type checks, full suite, build, browser smoke       |
-| Farming     | `main`         | Issues #67/#68. Engine, client, sprite atlas, and multiplayer room persistence     | implemented | Engine, asset and room checkpoint tests passed                    |
-| Visuals     | Local worktree | Connected facility walls and doors, terrain and sprite atlas, HUD and icons        | implemented | Native-grid seam tests and played-scene review                    |
-| Arcade      | Local worktree | #94: Everett’s Arcade and the Beacon Relay minigame                                | implemented | Three sectors, cabinet records, browser and Electron verification |
-| Crafting    | Local worktree | #66: garden meals and salvage recipes at the Park Workshop bench                   | implemented | Atomic transactions, save round-trip and multiplayer coverage     |
-| Tri-corne   | Local worktree | Permanent surface tri-cornes with distance-based flight and a retaliation cooldown | implemented | Sprite atlas, shared physics, and deterministic simulation tests  |
-| Controls    | Local worktree | Inventory and hotbar drag actions, plus right-click world interaction              | implemented | Shared inventory commands and authoritative room replication      |
-| Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer       |
-| Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests              |
-| Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
-| Spaceflight | `main`         | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                     |
-| Vehicles    | `main`         | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)     |
-| Building    | `main`         | [Matter Manipulator and tall objects](#surface-construction)                       | implemented | Suite, builds, Electron, browser and two-client LAN smoke         |
-| Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
+| Milestones  | Branch/owner   | Scope                                                                              | Status      | Notes                                                            |
+| ----------- | -------------- | ---------------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------- |
+| M0–M8       | `main`         | Complete terrain/world foundation program                                          | done        | Tests, docs, and authoring sources                               |
+| Product     | `main`         | Speech, living-world, browser, and gameplay work                                   | done        | Integrated and reviewed through 2026-09-30                       |
+| Maintenance | `main`         | November repository audit and branch cleanup                                       | done        | See dated repository audit                                       |
+| Reliability | `main`         | Issues #22/#21: shared safe landings and transition regressions                    | done        | Offline saves and authoritative WebSocket coverage               |
+| Controls    | `main`         | Complete keyboard bindings and extensible slash development commands               | done        | Client/server type checks, full suite, build, browser smoke      |
+| Farming     | `main`         | Issues #67/#68. Engine, client, sprite atlas, and multiplayer room persistence     | implemented | Engine, asset and room checkpoint tests passed                   |
+| Visuals     | Local worktree | Connected facility walls and doors, terrain and sprite atlas, HUD and icons        | implemented | Native-grid seam tests and played-scene review                   |
+| Workshop    | `main`         | Retire the #94 minigame and keeper, retain the crafting bench                      | implemented | Protocol 34. Workshop save and multiplayer tests.                |
+| Crafting    | Local worktree | #66: garden meals and salvage recipes at the Park Workshop bench                   | implemented | Atomic transactions, save round-trip and multiplayer coverage    |
+| Tri-corne   | Local worktree | Permanent surface tri-cornes with distance-based flight and a retaliation cooldown | implemented | Sprite atlas, shared physics, and deterministic simulation tests |
+| Controls    | Local worktree | Inventory and hotbar drag actions, plus right-click world interaction              | implemented | Shared inventory commands and authoritative room replication     |
+| Equipment   | Local worktree | Wearable gear, character preview, and three-tier bench progression                 | implemented | Shared simulation, inventory, sprite atlas, and multiplayer      |
+| Surface     | Local worktree | Surface wildlife and weapon rarity recipes                                         | implemented | Shared simulation, sprite variants, and combat tests             |
+| Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow |
+| Spaceflight | `main`         | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                    |
+| Vehicles    | `main`         | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)    |
+| Building    | `main`         | [Matter Manipulator and tall objects](#surface-construction)                       | implemented | Suite, builds, Electron, browser and two-client LAN smoke        |
+| Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                               |
 
 ## Repository maintenance — 2026-11-21
 

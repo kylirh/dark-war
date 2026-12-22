@@ -291,7 +291,7 @@ export interface SignView {
   text: string;
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
-  activity?: "beacon-relay" | "crafting" | "shipyard" | "flight-services";
+  activity?: "crafting" | "shipyard" | "flight-services";
 }
 
 export interface BaseEntity {

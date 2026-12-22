@@ -110,7 +110,7 @@ semantic revision invalidates it.
 
 This was a deliberate breaking rewrite. There is no requirement to load old saves
 or communicate with old clients. The layered serialization and delta conversion
-bumped `PROTOCOL_VERSION`; version 10 carries the current player/item shape,
+bumped `PROTOCOL_VERSION`; version 10 introduced the revised player/item shape,
 stable world identities, portals, and authoritative terrain-shaping actions.
 The superseded scalar runtime fields have been deleted. Protocol version 11 adds
 the current actor components, private conversation/social state, relationship
@@ -225,17 +225,6 @@ Protocol 19 carries crafting actions. The host rejects replayed crafting
 action sequence numbers. Bench placement and crafted items use
 existing world and inventory persistence. Bench views are transient.
 
-## Workshop arcade
-
-Everett’s Arcade occupies the southeast corner of the Park Workshop interior.
-The cabinet shares the environmental interaction path: an adjacent, visible
-interaction opens a private view, and closing it returns input to the world.
-Protocol 18 carries the cabinet activity on that view. The offline simulation
-pauses while playing, and online the cabinet remains a local activity while
-the shared world runs. Cabinet puzzles never award world items or change player
-progression. Browser and Electron retain each sector’s best score in their
-local profile storage across saves and reloads. Active runs reset on exit.
-
 ## Player-facing alerts
 
 Short transient player messages belong to the client presentation layer. The
@@ -287,6 +276,9 @@ sequence and plane, then validates each command against live terrain, access,
 occupancy and inventory before committing. Snapshots carry the spawn and
 versioned placement records. Deltas reuse the placement list until it changes.
 Start new worlds with matching clients and host.
+
+Protocol 34 removes the workshop minigame from sign activities. The crafting
+bench remains a private interaction in the shared workshop.
 
 ### Construction
 

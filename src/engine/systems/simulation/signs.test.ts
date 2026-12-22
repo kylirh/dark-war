@@ -123,48 +123,27 @@ describe("environmental signs", () => {
     );
   });
 
-  it("opens the authored arcade only from the workshop and saves the cabinet, not the run", () => {
+  it("keeps the workshop bench available across a save without reopening it", () => {
     const game = new Game({ mode: "offline" });
     game.reset(0);
     const surface = game.getState();
-    expect(
-      surface.signs.some(
-        (sign) => signViewFor(sign)?.activity === "beacon-relay",
-      ),
-    ).toBe(false);
     surface.pendingPortalId = "outside/surface:park-workshop";
     game.descend();
 
     const workshop = game.getState();
-    const cabinet = workshop.signs.find(
-      (sign) => signViewFor(sign)?.activity === "beacon-relay",
-    );
-    if (!cabinet) throw new Error("Expected Everett’s cabinet");
-    expect(
-      workshop.entities.some(
-        (entity) => entity.id === "npc:settlement/park-workshop:arcade-keeper",
-      ),
-    ).toBe(true);
-    readAt(game, cabinet.x, cabinet.y);
-    expect(game.getSignView()).toBeUndefined();
-
-    setPositionFromGrid(workshop.player, cabinet.x + 1, cabinet.y);
-    workshop.visible.add(cabinet.x + cabinet.y * workshop.mapWidth);
-    readAt(game, cabinet.x, cabinet.y);
-    expect(game.getSignView()?.activity).toBe("beacon-relay");
+    expect(workshop.signs.map((sign) => sign.definitionId)).toEqual([
+      "settlement.crafting-bench",
+    ]);
+    const [bench] = workshop.signs;
+    setPositionFromGrid(workshop.player, bench.x + 1, bench.y);
+    workshop.visible.add(bench.x + bench.y * workshop.mapWidth);
+    readAt(game, bench.x, bench.y);
+    expect(game.getSignView()?.activity).toBe("crafting");
 
     const restored = new Game({ mode: "offline" });
     restored.deserialize(game.serialize());
     expect(restored.getSignView()).toBeUndefined();
-    expect(restored.getState().signs).toContainEqual(cabinet);
-    expect(
-      restored
-        .getState()
-        .entities.filter(
-          (entity) =>
-            entity.id === "npc:settlement/park-workshop:arcade-keeper",
-        ),
-    ).toHaveLength(1);
+    expect(restored.getState().signs).toContainEqual(bench);
   });
 
   it("rejects duplicate or unknown placements before they enter state", () => {
