@@ -3404,6 +3404,53 @@ body {
   overflow: visible;
 }
 
+.sign-reader[data-mode="memorial"] {
+  box-sizing: border-box;
+  border-color: #a99cc4;
+  overflow: auto;
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-art {
+  background: #a99cc4;
+  border-color: #d8cde6;
+  border-radius: 34px 34px 6px 6px;
+  box-shadow: 4px 5px 0 #4d4a78;
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-art::before {
+  border: 0;
+  color: #4d4a78;
+  content: "✿";
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-hint {
+  display: none;
+}
+
+.memorial-entries {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memorial-entries[hidden] {
+  display: none;
+}
+
+.memorial-entries p {
+  margin: 2px 0 6px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.memorial-removal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .crafting-recipes {
   display: grid;
   gap: 6px;

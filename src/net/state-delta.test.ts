@@ -53,6 +53,7 @@ function baseState(): SerializedState {
     consumedSpawnMarkers: [],
     portals: [],
     signs: [],
+    memorials: [],
     plane: {
       width: 2,
       height: 2,
@@ -261,6 +262,7 @@ describe("computeStateDelta / applyStateDelta", () => {
         plane: next.plane,
         portals: [],
         signs: [],
+        memorials: [],
         floorVariant: 0,
         wallSet: "concrete",
         stairsDown: [1, 1],
@@ -668,6 +670,19 @@ function fullyChangedState(): SerializedState {
       },
     ],
     signs: [{ id: "sign-1", definitionId: "trailhead", x: 0, y: 1 }],
+    memorials: [
+      {
+        id: "memorial:p1:9",
+        playerId: "p1",
+        name: "Ada",
+        cause: "Fell 2 floors",
+        x: 1,
+        y: 1,
+        tick: 9,
+        depth: 2,
+        score: 30,
+      },
+    ],
     plane: {
       width: 2,
       height: 2,
@@ -734,6 +749,7 @@ function fullyChangedState(): SerializedState {
         plane: baseState().plane,
         portals: [],
         signs: [],
+        memorials: [],
         floorVariant: 0,
         wallSet: "concrete",
         stairsDown: [1, 1],

@@ -524,7 +524,22 @@ export class RoomSession {
     return location ? this.worlds.get(location) : undefined;
   }
 
+  /** Stamp the public name onto the actor so gravestones can carry it. */
+  private syncDisplayName(client: RoomClient): void {
+    const { playerId, name } = client;
+    const player =
+      this.worldOfPlayer(playerId)?.game.getPlayerById(playerId) ??
+      this.flyingPilots.get(playerId)?.player;
+    if (player) player.displayName = name;
+  }
+
   private addPlayerToWorld(playerId: string, depth: number): void {
+    this.placePlayerInWorld(playerId, depth);
+    const client = this.clientByPlayerId(playerId);
+    if (client) this.syncDisplayName(client);
+  }
+
+  private placePlayerInWorld(playerId: string, depth: number): void {
     if (this.disconnectedFlight.delete(playerId)) {
       const client = this.clientByPlayerId(playerId);
       if (client) this.resetFlightConnection(client);
@@ -1148,6 +1163,7 @@ export class RoomSession {
     if (message.type === "set_name") {
       const cleaned = sanitizePlayerName(message.name);
       if (cleaned) client.name = cleaned;
+      this.syncDisplayName(client);
       this.broadcastLobbyUpdate();
       return;
     }
@@ -1558,6 +1574,18 @@ export class RoomSession {
         tick,
         actorId: playerId,
         type: CommandType.CRAFT,
+        data: action,
+        priority: 0,
+        source: "PLAYER",
+      });
+      return;
+    }
+
+    if (action.type === "REMOVE_MEMORIAL") {
+      enqueueCommand(state, {
+        tick,
+        actorId: playerId,
+        type: CommandType.REMOVE_MEMORIAL,
         data: action,
         priority: 0,
         source: "PLAYER",

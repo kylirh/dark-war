@@ -292,6 +292,32 @@ export interface SignView {
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
   activity?: "crafting" | "shipyard" | "flight-services";
+  /** Present when the reader is showing the gravestones on one cell. */
+  memorial?: { x: number; y: number; entries: MemorialEntryView[] };
+}
+
+/** One lasting, non-blocking gravestone. Holds public facts only. */
+export interface Memorial {
+  id: string;
+  /** The remembered player, who alone may remove the stone. */
+  playerId: string;
+  name: string;
+  cause: string;
+  /** Grid position of the final death location on the owning plane. */
+  x: number;
+  y: number;
+  /** Simulation tick of the death on the owning plane. */
+  tick: number;
+  depth: number;
+  score: number;
+}
+
+export interface MemorialEntryView {
+  id: string;
+  name: string;
+  text: string;
+  /** Whether the reading player may remove this stone. */
+  owned: boolean;
 }
 
 export interface BaseEntity {
@@ -411,6 +437,8 @@ export interface Player extends BaseEntity {
   repairKit?: boolean;
   pilot?: PilotProgress;
   kind: EntityKind.PLAYER;
+  /** Public multiplayer name, stamped by the authoritative server. */
+  displayName?: string;
   hpMax: number;
   hp: number;
   /** Whether the player is currently resting and recovering health. */
@@ -686,6 +714,7 @@ export enum CommandType {
   /** Matter Manipulator: raise or lower one semantic terrain cell. */
   HARVEST = "HARVEST",
   CRAFT = "CRAFT",
+  REMOVE_MEMORIAL = "REMOVE_MEMORIAL",
   BUY_HULL = "BUY_HULL",
   PORT_SERVICE = "PORT_SERVICE",
   EQUIPMENT = "EQUIPMENT",
@@ -751,6 +780,7 @@ export type CommandData =
   | { type: "PLACE_BLOCK"; tileX: number; tileY: number; itemType: ItemType }
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
+  | { type: "REMOVE_MEMORIAL"; memorialId: string }
   | { type: "BUY_HULL"; hull: HullId }
   | PortAction
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
@@ -813,7 +843,7 @@ export type EventData =
   | { type: "MESSAGE"; message: string }
   | { type: "DOOR_OPEN"; x: number; y: number }
   | { type: "PICKUP_ITEM"; actorId: string; itemId: string }
-  | { type: "PLAYER_DEATH"; playerId: string }
+  | { type: "PLAYER_DEATH"; playerId: string; deathCause?: string }
   | { type: "NPC_TALK"; npcId: string; message: string }
   | { type: "SIGN_READ"; playerId: string; signId: string };
 
@@ -877,6 +907,8 @@ export interface GameState {
   portals: import("./core/world-space").WorldPortal[];
   /** Sparse authored/generated signs; signs never alter tile collision. */
   signs: SignPlacement[];
+  /** Lasting gravestones on this plane, independent of dropped loot. */
+  memorials: Memorial[];
   /** Runtime-only sign reader views keyed by player id. */
   activeSignViews: Map<string, SignView>;
   visible: Set<number>;
@@ -1015,6 +1047,7 @@ export interface SerializedState {
   portals: import("./core/world-space").WorldPortal[];
   /** Shared sign placements on the active world plane. */
   signs: SignPlacement[];
+  memorials: Memorial[];
   floorVariant: number;
   wallSet: WallSet;
   stairsDown: [number, number];
@@ -1065,6 +1098,7 @@ export interface SerializedLevelState {
   plane: SerializedWorldPlane;
   portals: import("./core/world-space").WorldPortal[];
   signs: SignPlacement[];
+  memorials: Memorial[];
   floorVariant: number;
   wallSet: WallSet;
   stairsDown: [number, number];

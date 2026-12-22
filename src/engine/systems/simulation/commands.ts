@@ -70,6 +70,11 @@ import {
 import { emitPlayerAlert } from "../../utils/player-alerts";
 import { craftAtBench } from "./crafting";
 import { findReadableSign } from "./signs";
+import {
+  memorialYieldsToTile,
+  readMemorials,
+  removeMemorial,
+} from "./memorials";
 import { BulletEntity } from "../../entities/bullet-entity";
 import { ExplosiveEntity } from "../../entities/explosive-entity";
 import {
@@ -389,6 +394,14 @@ export function resolveCommand(state: GameState, cmd: Command): void {
         actor?.kind === EntityKind.PLAYER &&
         cmd.data.type === "CRAFT" &&
         craftAtBench(state, actor as Player, cmd.data.recipeId);
+      break;
+    }
+    case CommandType.REMOVE_MEMORIAL: {
+      const actor = state.entityManager.getById(cmd.actorId);
+      commandExecuted =
+        actor?.kind === EntityKind.PLAYER &&
+        cmd.data.type === "REMOVE_MEMORIAL" &&
+        removeMemorial(state, actor as Player, cmd.data.memorialId);
       break;
     }
     case CommandType.HARVEST: {
@@ -1334,6 +1347,7 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
     !state.worldPlane.plots.has(cellIndex) &&
     state.worldPlane.layers.fixture[cellIndex] === FixtureType.NONE &&
     !state.signs.some((sign) => sign.x === tileX && sign.y === tileY) &&
+    !state.memorials.some((stone) => stone.x === tileX && stone.y === tileY) &&
     tileIsPassable(existing) &&
     existing !== TileType.HOLE &&
     existing !== TileType.STAIRS_UP &&
@@ -1542,7 +1556,11 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       );
       pushEvent(state, {
         type: EventType.PLAYER_DEATH,
-        data: { type: "PLAYER_DEATH", playerId: player.id },
+        data: {
+          type: "PLAYER_DEATH",
+          playerId: player.id,
+          deathCause: "Swallowed a black pill",
+        },
         cause: cmd.id,
       });
       return;
@@ -1935,6 +1953,24 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
     return;
   }
 
+  const player = actor.kind === EntityKind.PLAYER ? (actor as Player) : null;
+  // `entityManager.items` holds exactly the ITEM-kind entities, so scanning it
+  // skips every monster, bullet and player on the level.
+  const machine =
+    player &&
+    state.entityManager.items.find(
+      (e) =>
+        e.type === ItemType.VENDING_MACHINE && e.gridX === x && e.gridY === y,
+    );
+  if (
+    player &&
+    !targetId &&
+    !machine &&
+    !memorialYieldsToTile(tile) &&
+    readMemorials(state, player, x, y)
+  )
+    return;
+
   if (targetId || (exact && Math.abs(dx) + Math.abs(dy) !== 1)) return;
   if (tile === TileType.DOOR_CLOSED || tile === TileType.DOOR_OPEN) {
     // Toggle door open/closed
@@ -1971,19 +2007,14 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
       });
       alertMsg(state, "The door is locked.", actor.id);
     }
+  } else if (player && !machine && !exact) {
+    // Nothing that way: read a stone underfoot, which is how one that shares a
+    // cell with a door or stairs stays readable.
+    readMemorials(state, player, player.gridX, player.gridY);
   }
 
   // Interacting toward a vending machine buys a random item for coins.
-  if (actor.kind === EntityKind.PLAYER) {
-    // `entityManager.items` holds exactly the ITEM-kind entities, so scanning
-    // it is equivalent to the kind check over the full array and skips every
-    // monster, bullet and player on the level.
-    const machine = state.entityManager.items.find(
-      (e) =>
-        e.type === ItemType.VENDING_MACHINE && e.gridX === x && e.gridY === y,
-    );
-    if (machine) buyFromVending(state, actor as Player);
-  }
+  if (player && machine) buyFromVending(state, player);
 }
 
 const VENDING_COST = 5;
