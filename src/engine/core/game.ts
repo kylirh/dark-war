@@ -86,6 +86,7 @@ import {
   worldAddressForDepth,
   worldAddressKey,
 } from "./world-space";
+import { createWorldClock, WorldClock } from "./world-clock";
 import {
   CAVE_ENTRY_ADDRESS,
   createParkGrotto,
@@ -178,6 +179,9 @@ export class Game {
   private multiplayerMode: MultiplayerMode;
   private localPlayerId?: string;
   private worldSeed: number;
+  /** Owned here offline. A multiplayer room passes one clock to every plane. */
+  private readonly clock: WorldClock;
+  private readonly ownsClock: boolean;
   /** The last sign view received by an online client. */
   private lastSignView?: SignView;
   /** Items that fell through holes, awaiting deposit onto a deeper level. */
@@ -188,7 +192,10 @@ export class Game {
     mode?: MultiplayerMode;
     localPlayerId?: string;
     worldSeed?: number;
+    clock?: WorldClock;
   }) {
+    this.ownsClock = options?.clock === undefined;
+    this.clock = options?.clock ?? createWorldClock();
     this.worldSeed = options?.worldSeed ?? RNG.int(0x40000000);
     this.multiplayerMode = options?.mode ?? "offline";
     this.localPlayerId = options?.localPlayerId;
@@ -225,6 +232,7 @@ export class Game {
     | "effects"
     | "multiplayer"
     | "sim"
+    | "clock"
     | "commandsByTick"
     | "eventQueue"
     | "shouldDescend"
@@ -245,6 +253,7 @@ export class Game {
         localPlayerId,
       },
       sim: this.createBaseSim(),
+      clock: this.clock,
       commandsByTick: new Map(),
       eventQueue: [],
       shouldDescend: false,
@@ -330,6 +339,7 @@ export class Game {
     this.lastSignView = undefined;
     this.isDead = false;
     this.levels = new Map();
+    if (this.ownsClock) Object.assign(this.clock, createWorldClock());
     const outside = depth === 0 ? createOutsideLevel() : null;
     const dungeonLevel = outside ? null : this.createDungeonLevel(depth);
     const dungeon = outside ?? dungeonLevel!;
@@ -1673,6 +1683,7 @@ export class Game {
       consumedSpawnMarkers: Array.from(this.state.consumedSpawnMarkers).sort(),
       levels,
       multiplayer: this.state.multiplayer,
+      clock: { ticks: this.clock.ticks },
       sim: {
         nowTick: this.state.sim.nowTick,
         mode: this.state.sim.mode,
@@ -1709,6 +1720,9 @@ export class Game {
     )
       throw new Error("Invalid save: missing player start. Start a new world.");
     this.worldSeed = data.simulationSeed;
+    if (this.ownsClock) {
+      Object.assign(this.clock, createWorldClock(data.clock?.ticks));
+    }
     // The active conversation view is per-player transient presentation state.
     this.lastConversationView = data.conversation;
     this.lastSignView =

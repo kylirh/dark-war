@@ -341,6 +341,7 @@ files without coordination. Before starting:
 | Vehicles    | `main`         | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                               | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)    |
 | Building    | `main`         | [Matter Manipulator and tall objects](#surface-construction)                                     | implemented | Suite, builds, Electron, browser and two-client LAN smoke        |
 | LAN         | Local changes  | Open an active solo world to LAN, resume named checkpoints and hide unavailable hosting controls | implemented | Desktop host and browser guest, rollback and restore checks      |
+| World clock | `main`         | #72: [shared date and time](WORLD-CLOCK.md) for every plane, saves and LAN rooms                 | implemented | Protocol 35. Lighting and the visible clock follow separately    |
 | Next        | unassigned     | Ordinary game content and product expansion                                                      | open        | Build on the completed foundations                               |
 | World       | `main`         | Issue #60, first slice: hydroponics deck theme for MegaCorp floors 4 and deeper                  | done        | Cave, mine and wasteland themes remain                           |
 
