@@ -12,7 +12,6 @@ import { Game } from "../../core/game";
 import {
   ItemType,
   EventType,
-  EntityKind,
   GameState,
   MonsterType,
   Effect,

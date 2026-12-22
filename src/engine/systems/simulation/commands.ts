@@ -110,7 +110,6 @@ import {
   findMeleeTarget,
   getClosestPlayer,
   hasRestThreat,
-  hasClearLineOfSight,
   areAllLivingPlayersResting,
   stopPlayerResting,
   isTileOccupiedByActor,

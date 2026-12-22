@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { Game } from "../../core/game";
 import {
   CommandType,
-  EntityKind,
   FLOOR_MAX_DAMAGE,
   GameState,
   ItemType,

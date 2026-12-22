@@ -304,7 +304,7 @@ the tower base and a two-browser WebSocket build and dismantle session.
 - General voxels or volumetric rendering.
 - WFC.
 - LDtk integration.
-- Runtime AI-generated assets.
+- Runtime AI-generated art. Opt-in NPC dialogue and goals are tracked in #501.
 - Public-server operations and the arcade variant remain separate product work.
 
 ## Cross-branch coordination

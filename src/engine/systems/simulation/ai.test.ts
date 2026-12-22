@@ -80,10 +80,8 @@ describe("generateAICommands", () => {
     mockState.conversations.set("conv3", { speakerId: "m3" } as any);
 
     // Only m1 and m3 can act
-    (simHelpers.canActorAct as any).mockImplementation(
-      (state: any, id: string) => {
-        return id === "m1" || id === "m3";
-      },
+    vi.mocked(simHelpers.canActorAct).mockImplementation(
+      (_state: GameState, id: string): boolean => id === "m1" || id === "m3",
     );
 
     const commands = generateAICommands(mockState, 10);

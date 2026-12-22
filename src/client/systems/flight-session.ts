@@ -12,7 +12,6 @@ import {
   loadPreferences,
   UserPreferences,
 } from "./preferences";
-import type { FlightProjectile } from "../../engine/flight/flight-combat";
 import {
   FLIGHT_INPUT_HOLD,
   FLIGHT_INPUT_LEAD,
