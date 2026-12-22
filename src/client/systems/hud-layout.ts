@@ -7,6 +7,7 @@ export interface ScreenRect {
 }
 
 const TOP_HUD_CLEARANCE = 12;
+const RETURN_CLEARANCE = TOP_HUD_CLEARANCE + 8;
 
 /** Return true when two screen-space rectangles overlap. */
 export function screenRectsOverlap(
@@ -26,6 +27,8 @@ export function screenRectsOverlap(
 export class HudLayout {
   private readonly widgets: HTMLElement[];
 
+  private atBottom = false;
+
   public constructor() {
     this.widgets = ["hp-overlay", "inventory-bar"].map((id) => {
       const element = document.getElementById(id);
@@ -36,17 +39,29 @@ export class HudLayout {
 
   /** Move the top widgets to the lower edge while they would cover the player. */
   public update(playerRect: ScreenRect | null): void {
-    for (const widget of this.widgets) widget.classList.remove("hud-bottom");
-    if (!playerRect) return;
+    // Measure the current top layout even when the pair was moved last frame.
+    if (this.atBottom) {
+      for (const widget of this.widgets) widget.classList.remove("hud-bottom");
+    }
+    const clearance = this.atBottom ? RETURN_CLEARANCE : TOP_HUD_CLEARANCE;
+    this.atBottom =
+      playerRect !== null &&
+      this.widgets.some((widget) => {
+        if (
+          widget.hidden ||
+          widget.checkVisibility?.({ checkVisibilityCSS: true }) === false
+        ) {
+          return false;
+        }
+        const bounds = widget.getBoundingClientRect();
+        return (
+          bounds.right > bounds.left &&
+          bounds.bottom > bounds.top &&
+          screenRectsOverlap(playerRect, bounds, clearance)
+        );
+      });
 
-    const overlaps = this.widgets.some((widget) =>
-      screenRectsOverlap(
-        playerRect,
-        widget.getBoundingClientRect(),
-        TOP_HUD_CLEARANCE,
-      ),
-    );
-    if (overlaps) {
+    if (this.atBottom) {
       for (const widget of this.widgets) widget.classList.add("hud-bottom");
     }
   }
