@@ -47,30 +47,19 @@ import {
 } from "./preferences";
 import { Music } from "./music";
 import { Sound } from "./sound";
-import { DiscoveredServer } from "./game-menu";
-import { escapeHtml } from "./html-escape";
 import { renderInventoryTooltipHtml } from "./inventory-bar";
-import {
-  SERVER_LIST_ERROR,
-  SERVER_LIST_UNRENDERED,
-  setStatusText,
-} from "./live-region";
+import { setStatusText } from "./live-region";
 
 export type ModalTab = "inventory" | "settings" | "game";
 
 type SettingsView = "main" | "keybindings";
-type GameView = "main" | "multiplayer" | "host" | "browse" | "join" | "lobby";
+type GameView = "main" | "host";
 
 export interface CharacterModalOptions {
   preferences: UserPreferences;
   onPreferencesChange: (prefs: UserPreferences) => void;
-  onMultiplayerHost?: (gameName: string, playerName: string) => void;
-  onMultiplayerJoin?: (ip: string, port: number, playerName: string) => void;
-  onMultiplayerStartGame?: () => void;
-  onMultiplayerLeaveLobby?: () => void;
-  onMultiplayerGetServers?: () => Promise<DiscoveredServer[]>;
-  onMultiplayerStartDiscovery?: () => void;
-  onMultiplayerStopDiscovery?: () => void;
+  canShare?: () => boolean;
+  onShare?: (name: string, playerName: string) => Promise<void>;
 }
 
 export class CharacterModal {
@@ -112,9 +101,8 @@ export class CharacterModal {
   // Game sub-view
   private gameView: GameView = "main";
   private gameViewEls: Map<GameView, HTMLElement> = new Map();
-  private mpRefreshTimer: number | null = null;
-  private mpLastServerKey: string = SERVER_LIST_UNRENDERED;
-  private mpGameName = "Dark War";
+  private shareButton?: HTMLButtonElement;
+  private sharing = false;
 
   // Preferences / settings
   private preferences: UserPreferences;
@@ -657,48 +645,23 @@ export class CharacterModal {
         this.onNewGame?.();
       }),
     );
-    btnGroup.appendChild(
-      makeBtn("Multiplayer", () => this.setGameView("multiplayer")),
-    );
+    if (this._opts.onShare) {
+      this.shareButton = makeBtn("Open to LAN", () => this.setGameView("host"));
+      btnGroup.appendChild(this.shareButton);
+    }
     btnGroup.appendChild(makeBtn("Quit", () => this.onQuit?.()));
 
     mainView.appendChild(btnGroup);
     this.gameViewEls.set("main", mainView);
     wrap.appendChild(mainView);
 
-    // ── Multiplayer view ───────────────────────────────────────────────────────
-    const mpView = document.createElement("div");
-    mpView.className = "char-game-view";
-    mpView.style.display = "none";
-    mpView.appendChild(
-      this.buildGameSubHeader("Multiplayer", () => this.setGameView("main")),
-    );
-    const mpBtns = document.createElement("div");
-    mpBtns.className = "char-game-buttons";
-    mpBtns.appendChild(makeBtn("Host a Game", () => this.setGameView("host")));
-    mpBtns.appendChild(
-      makeBtn("Find Games on LAN", () => this.openBrowseGames()),
-    );
-    mpBtns.appendChild(
-      makeBtn("Join by IP Address", () => this.setGameView("join")),
-    );
-    mpView.appendChild(mpBtns);
-    const mpHint = document.createElement("p");
-    mpHint.className = "char-mp-hint";
-    mpHint.textContent =
-      "Play with others on your local network — no internet required.";
-    mpView.appendChild(mpHint);
-    this.gameViewEls.set("multiplayer", mpView);
-    wrap.appendChild(mpView);
-
+    if (!this._opts.onShare) return wrap;
     // ── Host view ──────────────────────────────────────────────────────────────
     const hostView = document.createElement("div");
     hostView.className = "char-game-view";
     hostView.style.display = "none";
     hostView.appendChild(
-      this.buildGameSubHeader("Host a Game", () =>
-        this.setGameView("multiplayer"),
-      ),
+      this.buildGameSubHeader("Open to LAN", () => this.setGameView("main")),
     );
     const hostForm = this.buildInputStack([
       {
@@ -714,6 +677,11 @@ export class CharacterModal {
         maxlength: 24,
       },
     ]);
+    const hint = document.createElement("p");
+    hint.className = "char-mp-hint";
+    hint.textContent =
+      "Anyone on your LAN can join this world. Progress saves separately under the game name. Choose Resume Shared World by Name from the main menu to return.";
+    hostForm.prepend(hint);
     const hostStatus = document.createElement("div");
     hostStatus.id = "char-mp-host-status";
     hostStatus.className = "char-mp-status hidden";
@@ -723,141 +691,39 @@ export class CharacterModal {
     hostBtn.type = "button";
     hostBtn.className = "char-modal-game-btn";
     hostBtn.textContent = "Start Hosting";
-    hostBtn.addEventListener("click", () => this.doHost());
+    hostBtn.addEventListener("click", async () => {
+      if (this.sharing || !this._opts.canShare?.()) return;
+      const field = (id: string): string =>
+        hostForm.querySelector<HTMLInputElement>("#" + id)!.value.trim();
+      const name = field("char-mp-game-name");
+      if (!name) {
+        setStatusText(hostStatus, "Choose a name for the shared world.");
+        return;
+      }
+      this.sharing = true;
+      hostForm.inert = true;
+      setStatusText(hostStatus, "Opening world…");
+      try {
+        await this._opts.onShare!(name, field("char-mp-host-name") || "Player");
+        this.sharing = false;
+        this.setGameView("main");
+        this.close();
+      } catch (error) {
+        setStatusText(
+          hostStatus,
+          error instanceof Error ? error.message : "Could not start hosting.",
+        );
+      } finally {
+        hostForm.inert = false;
+        this.sharing = false;
+        if (this._isOpen) hostBtn.focus();
+      }
+    });
     hostForm.appendChild(hostStatus);
     hostForm.appendChild(hostBtn);
     hostView.appendChild(hostForm);
     this.gameViewEls.set("host", hostView);
     wrap.appendChild(hostView);
-
-    // ── Browse view ────────────────────────────────────────────────────────────
-    const browseView = document.createElement("div");
-    browseView.className = "char-game-view";
-    browseView.style.display = "none";
-    browseView.appendChild(
-      this.buildGameSubHeader("Find Games on LAN", () =>
-        this.closeBrowseGames(),
-      ),
-    );
-    const browseForm = this.buildInputStack([
-      {
-        id: "char-mp-browse-name",
-        label: "Your Name",
-        placeholder: "Player",
-        maxlength: 24,
-      },
-    ]);
-    const serverList = document.createElement("div");
-    serverList.id = "char-mp-server-list";
-    serverList.className = "char-mp-server-list";
-    serverList.setAttribute("aria-live", "polite");
-    serverList.innerHTML =
-      '<div class="char-mp-searching">Searching for games…</div>';
-    const browseStatus = document.createElement("div");
-    browseStatus.id = "char-mp-browse-status";
-    browseStatus.className = "char-mp-status hidden";
-    browseStatus.setAttribute("role", "status");
-    browseStatus.setAttribute("aria-live", "polite");
-    const refreshBtn = document.createElement("button");
-    refreshBtn.type = "button";
-    refreshBtn.className = "imb-btn";
-    refreshBtn.textContent = "Refresh";
-    refreshBtn.addEventListener("click", () => this.refreshServerList());
-    browseForm.appendChild(serverList);
-    browseForm.appendChild(browseStatus);
-    browseForm.appendChild(refreshBtn);
-    browseView.appendChild(browseForm);
-    this.gameViewEls.set("browse", browseView);
-    wrap.appendChild(browseView);
-
-    // ── Join by IP view ────────────────────────────────────────────────────────
-    const joinView = document.createElement("div");
-    joinView.className = "char-game-view";
-    joinView.style.display = "none";
-    joinView.appendChild(
-      this.buildGameSubHeader("Join by IP Address", () =>
-        this.setGameView("multiplayer"),
-      ),
-    );
-    const joinForm = this.buildInputStack([
-      {
-        id: "char-mp-join-name",
-        label: "Your Name",
-        placeholder: "Player",
-        maxlength: 24,
-      },
-      {
-        id: "char-mp-join-ip",
-        label: "Host IP",
-        placeholder: "192.168.1.x",
-        maxlength: 64,
-      },
-      {
-        id: "char-mp-join-port",
-        label: "Port",
-        placeholder: "7777",
-        maxlength: 6,
-      },
-    ]);
-    const joinStatus = document.createElement("div");
-    joinStatus.id = "char-mp-join-status";
-    joinStatus.className = "char-mp-status hidden";
-    joinStatus.setAttribute("role", "status");
-    joinStatus.setAttribute("aria-live", "polite");
-    const joinBtn = document.createElement("button");
-    joinBtn.type = "button";
-    joinBtn.className = "char-modal-game-btn";
-    joinBtn.textContent = "Join Game";
-    joinBtn.addEventListener("click", () => this.doJoin());
-    joinForm.appendChild(joinStatus);
-    joinForm.appendChild(joinBtn);
-    joinView.appendChild(joinForm);
-    this.gameViewEls.set("join", joinView);
-    wrap.appendChild(joinView);
-
-    // ── Lobby view ─────────────────────────────────────────────────────────────
-    const lobbyView = document.createElement("div");
-    lobbyView.className = "char-game-view";
-    lobbyView.style.display = "none";
-    const lobbyHeader = this.buildGameSubHeader("Lobby", () =>
-      this.doLeaveLobby(),
-    );
-    const lobbyTitle = lobbyHeader.querySelector(
-      ".char-sub-title",
-    ) as HTMLElement;
-    if (lobbyTitle) lobbyTitle.id = "char-mp-lobby-title";
-    const leaveBtn = lobbyHeader.querySelector("button") as HTMLButtonElement;
-    if (leaveBtn) leaveBtn.textContent = "Leave";
-    lobbyView.appendChild(lobbyHeader);
-    const lobbyStatus = document.createElement("div");
-    lobbyStatus.id = "char-mp-lobby-status";
-    lobbyStatus.className = "char-mp-lobby-status";
-    lobbyStatus.setAttribute("role", "status");
-    lobbyStatus.setAttribute("aria-live", "polite");
-    lobbyStatus.textContent = "Waiting for players…";
-    const lobbyPlayers = document.createElement("div");
-    lobbyPlayers.id = "char-mp-lobby-players";
-    lobbyPlayers.className = "char-mp-lobby-players";
-    const lobbyActions = document.createElement("div");
-    const startBtn = document.createElement("button");
-    startBtn.type = "button";
-    startBtn.id = "char-mp-start-btn";
-    startBtn.className = "char-modal-game-btn";
-    startBtn.textContent = "Start Game";
-    startBtn.style.display = "none";
-    startBtn.addEventListener("click", () =>
-      this._opts.onMultiplayerStartGame?.(),
-    );
-    lobbyActions.appendChild(startBtn);
-    const lobbyHint = document.createElement("p");
-    lobbyHint.id = "char-mp-lobby-hint";
-    lobbyHint.className = "char-mp-hint";
-    lobbyView.appendChild(lobbyStatus);
-    lobbyView.appendChild(lobbyPlayers);
-    lobbyView.appendChild(lobbyActions);
-    lobbyView.appendChild(lobbyHint);
-    this.gameViewEls.set("lobby", lobbyView);
-    wrap.appendChild(lobbyView);
 
     return wrap;
   }
@@ -950,7 +816,7 @@ export class CharacterModal {
     this.window.style.top = "";
   }
 
-  // ── Multiplayer actions ───────────────────────────────────────────────────────
+  // ── Settings ───────────────────────────────────────────────────────
 
   private setSettingsView(view: SettingsView): void {
     this.settingsView = view;
@@ -962,242 +828,15 @@ export class CharacterModal {
   }
 
   private setGameView(view: GameView): void {
-    if (this.gameView === "browse" && view !== "browse") {
-      this.stopBrowse();
-    }
+    if (this.sharing) return;
     this.gameView = view;
     for (const [id, el] of this.gameViewEls) {
       el.style.display = id === view ? "" : "none";
     }
-    if (view === "lobby") this.syncLobbyView();
-  }
-
-  private openBrowseGames(): void {
-    this.mpLastServerKey = SERVER_LIST_UNRENDERED;
-    this._opts.onMultiplayerStartDiscovery?.();
-    this.setGameView("browse");
-    this.refreshServerList();
-    if (this.mpRefreshTimer !== null) clearInterval(this.mpRefreshTimer);
-    this.mpRefreshTimer = window.setInterval(
-      () => this.refreshServerList(),
-      3000,
-    );
-  }
-
-  private closeBrowseGames(): void {
-    this.stopBrowse();
-    this.setGameView("multiplayer");
-  }
-
-  private stopBrowse(): void {
-    if (this.mpRefreshTimer !== null) {
-      clearInterval(this.mpRefreshTimer);
-      this.mpRefreshTimer = null;
-    }
-    this._opts.onMultiplayerStopDiscovery?.();
-  }
-
-  private async refreshServerList(): Promise<void> {
-    const list = this.window.querySelector("#char-mp-server-list");
-    if (!list) return;
-    try {
-      const servers = await (this._opts.onMultiplayerGetServers?.() ??
-        Promise.resolve([]));
-      const key = servers
-        .map((s) => `${s.ip}:${s.port}:${s.players}:${s.phase}`)
-        .join("|");
-      if (key === this.mpLastServerKey) return;
-      this.mpLastServerKey = key;
-      if (!servers.length) {
-        list.innerHTML =
-          '<div class="char-mp-searching">No games found — make sure your host is running.</div>';
-        return;
-      }
-      // LAN discovery data is untrusted (see electron/discovery-packet.js).
-      // Escape every string and coerce every number again here — the main process
-      // sanitizes at ingest, but this template is what actually reaches the DOM.
-      list.innerHTML = servers
-        .map(
-          (s, i) => `
-        <div class="char-mp-server-entry">
-          <div class="char-mp-server-info">
-            <span class="char-mp-server-name">${escapeHtml(String(s.name))}</span>
-            <span class="char-mp-server-meta">${escapeHtml(String(s.host))} · ${Number(s.players) || 0}/${Number(s.maxPlayers) || 0} · ${escapeHtml(String(s.phase))}</span>
-          </div>
-          <button class="imb-btn" data-char-server-index="${i}" type="button">Join</button>
-        </div>`,
-        )
-        .join("");
-      list
-        .querySelectorAll<HTMLElement>("[data-char-server-index]")
-        .forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const idx = Number.parseInt(btn.dataset.charServerIndex ?? "0", 10);
-            const server = servers[idx];
-            if (!server) return;
-            const nameInput = this.window.querySelector<HTMLInputElement>(
-              "#char-mp-browse-name",
-            );
-            const name = (nameInput?.value.trim() || "Player").slice(0, 24);
-            this.setMpStatus("browse", "Connecting…");
-            this._opts.onMultiplayerJoin?.(server.ip, server.port, name);
-          });
-        });
-    } catch {
-      // Guarded like the success path: this runs on a timer and the list is an
-      // aria-live region, so an unconditional rewrite would re-announce the
-      // same error every tick for as long as scanning keeps failing.
-      if (this.mpLastServerKey === SERVER_LIST_ERROR) return;
-      this.mpLastServerKey = SERVER_LIST_ERROR;
-      list.innerHTML =
-        '<div class="char-mp-searching">Error scanning network.</div>';
-    }
-  }
-
-  private doHost(): void {
-    const gameName = (
+    if (view === "host")
       this.window
         .querySelector<HTMLInputElement>("#char-mp-game-name")
-        ?.value.trim() || "Dark War"
-    ).slice(0, 32);
-    const playerName = (
-      this.window
-        .querySelector<HTMLInputElement>("#char-mp-host-name")
-        ?.value.trim() || "Player"
-    ).slice(0, 24);
-    this.mpGameName = gameName;
-    this.setMpStatus("host", "Starting server…");
-    this._opts.onMultiplayerHost?.(gameName, playerName);
-  }
-
-  private doJoin(): void {
-    const playerName = (
-      this.window
-        .querySelector<HTMLInputElement>("#char-mp-join-name")
-        ?.value.trim() || "Player"
-    ).slice(0, 24);
-    const ip =
-      this.window
-        .querySelector<HTMLInputElement>("#char-mp-join-ip")
-        ?.value.trim() ?? "";
-    const portStr =
-      this.window
-        .querySelector<HTMLInputElement>("#char-mp-join-port")
-        ?.value.trim() ?? "7777";
-    const port = Number.parseInt(portStr, 10);
-    if (!ip) {
-      this.setMpStatus("join", "Please enter a host IP address.");
-      return;
-    }
-    if (!Number.isFinite(port) || port < 1 || port > 65535) {
-      this.setMpStatus("join", "Invalid port.");
-      return;
-    }
-    this.setMpStatus("join", "Connecting…");
-    this._opts.onMultiplayerJoin?.(ip, port, playerName);
-  }
-
-  private doLeaveLobby(): void {
-    this.stopBrowse();
-    this._opts.onMultiplayerLeaveLobby?.();
-    this.setGameView("multiplayer");
-  }
-
-  private setMpStatus(which: "host" | "browse" | "join", msg: string): void {
-    const id =
-      which === "host"
-        ? "char-mp-host-status"
-        : which === "browse"
-          ? "char-mp-browse-status"
-          : "char-mp-join-status";
-    const el = this.window.querySelector<HTMLElement>(`#${id}`);
-    if (!el) return;
-    setStatusText(el, msg);
-  }
-
-  private syncLobbyView(
-    players?: { name: string; isHost: boolean }[],
-    isHost?: boolean,
-  ): void {
-    const title = this.window.querySelector<HTMLElement>(
-      "#char-mp-lobby-title",
-    );
-    const status = this.window.querySelector<HTMLElement>(
-      "#char-mp-lobby-status",
-    );
-    const playersEl = this.window.querySelector<HTMLElement>(
-      "#char-mp-lobby-players",
-    );
-    const startBtn =
-      this.window.querySelector<HTMLButtonElement>("#char-mp-start-btn");
-    const hint = this.window.querySelector<HTMLElement>("#char-mp-lobby-hint");
-
-    if (players !== undefined && isHost !== undefined) {
-      if (title)
-        title.textContent = isHost ? `${this.mpGameName} — Lobby` : "Lobby";
-      if (status)
-        setStatusText(
-          status,
-          isHost
-            ? players.length === 1
-              ? "Waiting for others…"
-              : `${players.length} players connected`
-            : "Waiting for host to start…",
-        );
-      if (playersEl) {
-        playersEl.innerHTML = players
-          .map(
-            (p) =>
-              `<div class="char-mp-lobby-player${p.isHost ? " is-host" : ""}">
-            <span>${escapeHtml(p.name)}</span>
-            ${p.isHost ? '<span class="char-mp-host-badge">HOST</span>' : ""}
-          </div>`,
-          )
-          .join("");
-      }
-      if (startBtn) {
-        startBtn.style.display = isHost ? "" : "none";
-      }
-    }
-    void hint; // populated by DarkWarApp
-  }
-
-  // ── Multiplayer public API (called by DarkWarApp) ─────────────────────────────
-
-  public setMultiplayerConnectionState(
-    state: "disconnected" | "connecting" | "lobby" | "playing",
-  ): void {
-    if (state === "lobby") {
-      if (this.mpRefreshTimer !== null) {
-        clearInterval(this.mpRefreshTimer);
-        this.mpRefreshTimer = null;
-      }
-      if (this._currentTab === "game") this.setGameView("lobby");
-    } else if (state === "playing") {
-      this.close();
-    } else if (state === "disconnected") {
-      this.setMpStatus("host", "");
-      this.setMpStatus("browse", "");
-      this.setMpStatus("join", "");
-    }
-  }
-
-  public updateLobbyState(
-    players: { name: string; isHost: boolean }[],
-    isHost: boolean,
-    phase: "lobby" | "playing",
-  ): void {
-    if (phase === "playing") {
-      this.close();
-      return;
-    }
-    if (this.gameView === "lobby") this.syncLobbyView(players, isHost);
-  }
-
-  public setMultiplayerStatusMessage(message: string): void {
-    if (this.gameView === "host") this.setMpStatus("host", message);
-    else if (this.gameView === "browse") this.setMpStatus("browse", message);
-    else if (this.gameView === "join") this.setMpStatus("join", message);
+        ?.focus();
   }
 
   // ── Sprite sheet ─────────────────────────────────────────────────────────────
@@ -1215,6 +854,11 @@ export class CharacterModal {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this._isOpen) return;
+    if (this.sharing) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
 
     // Keybinding capture
     if (this.listeningForKey) {
@@ -1243,10 +887,7 @@ export class CharacterModal {
         return;
       }
       if (this._currentTab === "game" && this.gameView !== "main") {
-        if (this.gameView === "multiplayer") this.setGameView("main");
-        else if (this.gameView === "browse") this.closeBrowseGames();
-        else if (this.gameView === "lobby") this.doLeaveLobby();
-        else this.setGameView("multiplayer");
+        this.setGameView("main");
         return;
       }
       this.close();
@@ -1459,6 +1100,7 @@ export class CharacterModal {
   }
 
   public switchTab(tab: ModalTab): void {
+    if (this.sharing) return;
     this._currentTab = tab;
     this.listeningForKey = null;
 
@@ -1475,7 +1117,8 @@ export class CharacterModal {
       this.syncSettingsControls();
     }
     if (tab === "game") {
-      this.setGameView(this.gameView);
+      if (this.shareButton) this.shareButton.hidden = !this._opts.canShare?.();
+      this.setGameView("main");
     }
   }
 
@@ -1499,7 +1142,7 @@ export class CharacterModal {
   }
 
   public close(): void {
-    if (!this._isOpen) return;
+    if (this.sharing || !this._isOpen) return;
     this.inventoryDrag.cancel();
     this.hideSlotTooltip();
     this.listeningForKey = null;
@@ -1662,7 +1305,6 @@ export class CharacterModal {
   }
 
   public dispose(): void {
-    this.stopBrowse();
     this.stopDrag();
     document.removeEventListener("keydown", this.onKeyDown);
     this.window.remove();

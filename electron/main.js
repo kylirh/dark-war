@@ -508,20 +508,41 @@ ipcMain.handle("save:delete-slot", async (_evt, slot) => {
 
 // ─── Multiplayer: server lifecycle IPC ───────────────────────────────────────────
 
-ipcMain.handle("server:start", async (_event, port = 7777) => {
-  try {
-    const actualPort = await serverManager.start(port);
+ipcMain.handle(
+  "server:start",
+  async (event, port = 7777, name = "", transfer, resume) => {
+    if (
+      event.sender !== mainWindow?.webContents ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      return { ok: false, error: "Invalid host window" };
+    try {
+      const actualPort = await serverManager.start(
+        port,
+        name,
+        transfer,
+        resume,
+      );
 
-    // Notify renderer when server exits unexpectedly
-    serverManager.onExit((code) => {
-      mainWindow?.webContents.send("server:exited", { code });
-    });
+      // Notify renderer when server exits unexpectedly
+      serverManager.onExit((code) => {
+        mainWindow?.webContents.send("server:exited", { code });
+      });
 
-    return { ok: true, port: actualPort };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
+      return { ok: true, port: actualPort };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  },
+);
+
+ipcMain.handle(
+  "server:confirm-import",
+  (event) =>
+    event.sender === mainWindow?.webContents &&
+    event.senderFrame === event.sender.mainFrame &&
+    serverManager.confirmImport(),
+);
 
 ipcMain.handle("server:stop", async () => {
   try {

@@ -225,6 +225,14 @@ export class MultiplayerClient {
     });
   }
 
+  /** Reserve this desktop's pilot before the embedded server accepts connections. */
+  public localHostCredential(): string | undefined {
+    const url = new URL(this.serverUrl);
+    return url.hostname === "127.0.0.1"
+      ? this.resumeCredential(url)
+      : undefined;
+  }
+
   private resumeCredential(url: URL): string | undefined {
     if (typeof window === "undefined") return undefined;
     try {

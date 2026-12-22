@@ -60,8 +60,35 @@ class ServerManager {
    * @param {number} port
    * @returns {Promise<number>} the actual port the server is listening on
    */
-  start(port = 7777) {
-    if (this._child) return Promise.resolve(this._port);
+  start(port = 7777, name = "", transfer, resume = false) {
+    if (
+      (transfer || resume) &&
+      (typeof name !== "string" || !name.trim() || name.length > 32)
+    )
+      return Promise.reject(
+        new Error("Choose a game name of 1 to 32 characters."),
+      );
+
+    // Imported worlds are separate from the original default room and solo slots.
+    const shared = path.join(
+      this._saveDirectory,
+      "shared-" + Buffer.from(name.trim().toLowerCase()).toString("hex"),
+    );
+    const exists = fs.existsSync(path.join(shared, "default.json"));
+    const directory = transfer || resume ? shared : this._saveDirectory;
+    if (this._child) {
+      if (!transfer && this._activeDirectory === directory && this._ready)
+        return Promise.resolve(this._port);
+      return Promise.reject(new Error("A LAN server is already running."));
+    }
+    if (resume && !exists)
+      return Promise.reject(new Error("No shared world found with this name."));
+    if (transfer && exists)
+      return Promise.reject(
+        new Error(
+          "Shared world already exists. Choose another name or resume from the main menu.",
+        ),
+      );
 
     return new Promise((resolve, reject) => {
       const bundlePath = this._findBundle();
@@ -71,16 +98,20 @@ class ServerManager {
         );
       }
 
-      const child = fork(bundlePath, [`--port=${port}`], {
+      const args = [`--port=${port}`];
+      if (transfer) args.push("--from-offline");
+      const child = fork(bundlePath, args, {
         silent: true,
         env: {
           ...process.env,
           PORT: String(port),
-          DARK_WAR_ROOM_SAVES: this._saveDirectory,
+          DARK_WAR_ROOM_SAVES: directory,
         },
       });
 
       this._child = child;
+      this._activeDirectory = directory;
+      this._ready = false;
       this._port = port;
 
       let started = false;
@@ -92,6 +123,7 @@ class ServerManager {
         process.stdout.write(`[server] ${text}`);
         if (!started && text.includes("Listening on")) {
           started = true;
+          this._ready = true;
           resolve(port);
         }
       });
@@ -102,8 +134,10 @@ class ServerManager {
       });
 
       child.on("exit", (code) => {
-        this._child = null;
-        this._port = null;
+        if (this._child === child) {
+          this._child = null;
+          this._port = null;
+        }
         if (!started) {
           let msg = `Server exited with code ${code} before starting`;
           if (stderrOutput.includes("EADDRINUSE")) {
@@ -115,14 +149,17 @@ class ServerManager {
       });
 
       child.on("error", (err) => {
-        this._child = null;
-        this._port = null;
+        if (this._child === child) {
+          this._child = null;
+          this._port = null;
+        }
         if (!started) reject(err);
       });
 
+      if (transfer) child.send(transfer);
       // Give it 5 seconds to start
       setTimeout(() => {
-        if (!started) {
+        if (!started && this._child === child) {
           this._child = null;
           this._port = null;
           try {
@@ -131,6 +168,27 @@ class ServerManager {
           reject(new Error("Server start timeout"));
         }
       }, 5000);
+    });
+  }
+
+  /** Publish the first checkpoint before the renderer leaves solo mode. */
+  confirmImport() {
+    const child = this._child;
+    if (!child?.connected) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const finish = (ok) => {
+        clearTimeout(timer);
+        child.off("message", receive);
+        resolve(ok);
+      };
+      const receive = (msg) => {
+        if (msg?.type === "imported") finish(msg.ok === true);
+      };
+      const timer = setTimeout(() => finish(false), 10000);
+      child.on("message", receive);
+      child.send("confirm-import", (err) => {
+        if (err) finish(false);
+      });
     });
   }
 
@@ -221,7 +279,7 @@ class DiscoveryManager {
       }
       this._sendBroadcast(socket, info);
       this._broadcastTimer = setInterval(
-        () => this._sendBroadcast(socket, info),
+        () => this._sendBroadcast(socket, this._broadcastInfo),
         DISCOVERY_INTERVAL_MS,
       );
     });

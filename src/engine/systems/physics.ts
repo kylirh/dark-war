@@ -29,18 +29,15 @@ import {
   Player,
   EventType,
   CELL_CONFIG,
-  MAP_WIDTH,
-  MAP_HEIGHT,
   TILE_DEFINITIONS,
 } from "../types";
-import { bresenhamLine } from "../utils/bresenham";
 import { RNG } from "../utils/rng";
 import { GameEntity } from "../entities/game-entity";
 import { BulletEntity } from "../entities/bullet-entity";
 import { ItemEntity } from "../entities/item-entity";
 import { ExplosiveEntity } from "../entities/explosive-entity";
 import { TileSource } from "../core/tile-source";
-import { idxFor, tileAtFor } from "../utils/helpers";
+import { idxFor } from "../utils/helpers";
 import { wrapValue } from "../utils/wrap";
 import { applyWallDamageAtIndex } from "../utils/walls";
 import { SoundEffect } from "../content/sound-effects";
@@ -1391,37 +1388,6 @@ export class Physics {
     if (explosive.physicsBody) {
       explosive.physicsBody.setPosition(explosive.worldX, explosive.worldY);
     }
-  }
-
-  /**
-   * Check line of sight between two points using raycast against walls
-   */
-  public hasLineOfSight(
-    map: TileType[],
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    width: number = MAP_WIDTH,
-    height: number = MAP_HEIGHT,
-  ): boolean {
-    // Use grid-based Bresenham for performance (as suggested in plan)
-    const gridX1 = Math.floor(x1 / CELL_CONFIG.w);
-    const gridY1 = Math.floor(y1 / CELL_CONFIG.h);
-    const gridX2 = Math.floor(x2 / CELL_CONFIG.w);
-    const gridY2 = Math.floor(y2 / CELL_CONFIG.h);
-
-    return bresenhamLine(gridX1, gridY1, gridX2, gridY2, (x, y) => {
-      // Check if current tile blocks sight
-      const tile = tileAtFor(map, x, y, width, height);
-      if (TILE_DEFINITIONS[tile]?.opaque) {
-        // Don't count start/end tiles as blocking
-        if ((x !== gridX1 || y !== gridY1) && (x !== gridX2 || y !== gridY2)) {
-          return false;
-        }
-      }
-      return true;
-    });
   }
 
   /**

@@ -75,7 +75,11 @@ interface GameMenuOptions {
   onLoad?: () => void;
   onQuit?: () => void;
   // Multiplayer
-  onMultiplayerHost?: (gameName: string, playerName: string) => void;
+  onMultiplayerHost?: (
+    gameName: string,
+    playerName: string,
+    resume: boolean,
+  ) => void;
   onMultiplayerJoin?: (ip: string, port: number, playerName: string) => void;
   onMultiplayerStartGame?: () => void;
   onMultiplayerLeaveLobby?: () => void;
@@ -140,7 +144,6 @@ export class GameMenu {
         { action: "save", label: "Save Game" },
         { action: "load", label: "Load Game" },
         { action: "new-game", label: "New Game" },
-        { action: "multiplayer", label: "Multiplayer" },
         { action: "settings", label: "Settings" },
         { action: "quit", label: "Quit" },
       ];
@@ -149,7 +152,9 @@ export class GameMenu {
     return [
       { action: "new-game", label: "New Game" },
       { action: "continue", label: "Load Game" },
-      { action: "multiplayer", label: "Multiplayer" },
+      ...(this.options.mainMenuPresentation
+        ? [{ action: "multiplayer" as const, label: "Multiplayer" }]
+        : []),
       { action: "settings", label: "Settings" },
       { action: "quit", label: "Quit" },
     ];
@@ -306,8 +311,12 @@ export class GameMenu {
             <h3>Multiplayer</h3>
           </div>
           <div class="imb-mp-options">
-            <button class="imb-pause-option" data-mp-action="host" type="button">Host a Game</button>
-            <button class="imb-pause-option" data-mp-action="browse" type="button">Find Games on LAN</button>
+            ${
+              window.native?.canHostLan
+                ? '<button class="imb-pause-option" data-mp-action="host" type="button">Host a Game</button>' +
+                  '<button class="imb-pause-option" data-mp-action="browse" type="button">Find Games on LAN</button>'
+                : ""
+            }
             <button class="imb-pause-option" data-mp-action="join-ip" type="button">Join by IP Address</button>
           </div>
           <p class="imb-mp-hint">Play with others on your local network — no internet required.</p>
@@ -330,6 +339,7 @@ export class GameMenu {
             </div>
             <div id="mp-host-status" class="imb-mp-status hidden" role="status" aria-live="polite"></div>
             <button class="imb-pause-option" id="mp-host-btn" type="button">Start Hosting</button>
+            <button class="imb-pause-option" id="mp-resume" type="button">Resume Shared World by Name</button>
           </div>
         </div>
 
@@ -575,7 +585,10 @@ export class GameMenu {
 
     // Host game
     document.getElementById("mp-host-btn")?.addEventListener("click", () => {
-      this.handleHostGame();
+      this.handleHostGame(false);
+    });
+    document.getElementById("mp-resume")?.addEventListener("click", () => {
+      this.handleHostGame(true);
     });
 
     // Browse
@@ -684,7 +697,7 @@ export class GameMenu {
     });
   }
 
-  private handleHostGame(): void {
+  private handleHostGame(resume: boolean): void {
     const gameNameInput = document.getElementById(
       "mp-game-name",
     ) as HTMLInputElement | null;
@@ -692,14 +705,14 @@ export class GameMenu {
       "mp-host-name",
     ) as HTMLInputElement | null;
 
-    const gameName = sanitizeName(gameNameInput?.value ?? "") || "Dark War";
+    const gameName = gameNameInput?.value.trim().slice(0, 32) || "Dark War";
     const playerName = sanitizeName(playerNameInput?.value ?? "") || "Player";
 
     this.mpGameName = gameName;
     this.mpPlayerName = playerName;
 
     this.setMpStatus("host", "Starting server...");
-    this.options.onMultiplayerHost?.(gameName, playerName);
+    this.options.onMultiplayerHost?.(gameName, playerName, resume);
   }
 
   private handleJoinByIp(): void {
@@ -810,14 +823,6 @@ export class GameMenu {
     if (view === "host-game") this.setMpStatus("host", message);
     else if (view === "browse-games") this.setMpStatus("browse", message);
     else if (view === "join-ip") this.setMpStatus("join", message);
-  }
-
-  public openMultiplayerMenu(): void {
-    if (this.mpConnectionState === "lobby") {
-      this.openPauseMenu("lobby");
-    } else {
-      this.openPauseMenu("multiplayer");
-    }
   }
 
   // ── Lobby sync ──────────────────────────────────────────────────────────────────

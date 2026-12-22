@@ -48,7 +48,10 @@ contextBridge.exposeInMainWorld("native", {
   },
 
   // ── Multiplayer: server lifecycle ──────────────────────────────────────────
-  serverStart: (port) => ipcRenderer.invoke("server:start", port),
+  canHostLan: true,
+  serverConfirmImport: () => ipcRenderer.invoke("server:confirm-import"),
+  serverStart: (port, name, transfer, resume) =>
+    ipcRenderer.invoke("server:start", port, name, transfer, resume),
   serverStop: () => ipcRenderer.invoke("server:stop"),
   serverStatus: () => ipcRenderer.invoke("server:status"),
   serverGetLocalIps: () => ipcRenderer.invoke("server:get-local-ips"),

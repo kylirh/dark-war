@@ -280,6 +280,19 @@ Start new worlds with matching clients and host.
 Protocol 34 removes the workshop minigame from sign activities. The crafting
 bench remains a private interaction in the shared workshop.
 
+### Sharing a desktop solo world
+
+The Game tab exposes Open to LAN only with the desktop hosting capability and
+an eligible offline ground actor. An embedded server receives a private IPC
+copy of the current save and the local pilot credential. It converts visited
+planes into separate room worlds, preferring live edits over cached copies.
+The host slot remains reserved and simulation stays frozen until the renderer
+validates its first snapshot and confirms the initial checkpoint. The host
+then switches to authoritative play and advertises the room. Failed startup
+keeps the solo session available. The shared name selects a separate save
+directory on the host. Guests continue to use the default wire room.
+No save upload message or new network protocol is involved.
+
 ### Construction
 
 Edit the footprint groups in `assets-src/construction.tmj` and regenerate

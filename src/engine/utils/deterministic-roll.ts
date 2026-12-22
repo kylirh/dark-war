@@ -100,23 +100,3 @@ export function deterministicChoice<T>(key: RollKey, arr: readonly T[]): T {
   }
   return arr[deterministicInt(key, arr.length)];
 }
-
-let seedSequence = 0;
-
-/**
- * Mint a fresh durable simulation seed for a new game. Varied per call and per
- * process (time + a monotonic counter, avalanched) without consuming
- * `Math.random`. Persisted on `GameState.simulationSeed` and restored on load;
- * this is the root of determinism, not a per-tick consumer.
- */
-export function createSimulationSeed(): number {
-  seedSequence = (seedSequence + 1) | 0;
-  let h = (Date.now() & 0xffffffff) >>> 0;
-  h ^= Math.imul(seedSequence, 0x9e3779b1);
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return h >>> 0;
-}

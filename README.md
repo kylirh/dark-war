@@ -102,11 +102,20 @@ This will compile TypeScript, bundle assets, and launch the Electron application
 
 ### LAN Multiplayer (built-in)
 
-The easiest way to play multiplayer — no separate terminal needed:
+**Share the game you are playing.** In the desktop app, press **Esc → Open to LAN**
+while alive and on foot in a solo game. Enter a unique game name and your name,
+then select **Start Hosting**. People on your local network can join immediately.
+The world runs in real time, even with a menu open. Guests start on the surface.
 
-1. One player clicks **Multiplayer → Host Game** in the main menu
-2. Other players on the same network click **Multiplayer → Browse Games** and see the hosted game appear automatically
-3. Join and play
+Shared progress saves separately. Your existing solo slots stay unchanged.
+To return, choose **Multiplayer → Host a Game** on the same desktop profile,
+enter the same game name, select **Resume Shared World by Name**, then **Start Game**.
+The regular **Start Hosting** button in the main menu opens the ordinary LAN room.
+
+**Join a friend.** Choose **Multiplayer → Find Games on LAN** or **Join by IP Address**
+(port 7777). Browsers support joining a reachable address only. Hosting and
+automatic discovery require the desktop app. Use a trusted network. Closing
+the host window ends the session.
 
 ### Online Multiplayer (manual server)
 

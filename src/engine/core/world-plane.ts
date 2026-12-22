@@ -125,26 +125,6 @@ export class WorldPlane implements TileSource {
     this.visualState = visualState;
   }
 
-  semanticsAt(x: number, y: number): WorldCellSemantics {
-    if (!this.inBounds(x, y)) {
-      return {
-        tile: TileType.WALL,
-        passable: false,
-        opaque: true,
-        destructible: false,
-      };
-    }
-    const index = this.indexFor(x, y);
-    const flags = this.resolvedFlagCache[index];
-    return {
-      tile: this.resolvedTileCache[index] as TileType,
-      passable: (flags & CELL_PASSABLE) !== 0,
-      opaque: (flags & CELL_OPAQUE) !== 0,
-      destructible:
-        (flags & CELL_DESTRUCTIBLE) !== 0 && !this.reservations.has(index),
-    };
-  }
-
   getTile(x: number, y: number): TileType {
     if (!this.inBounds(x, y)) return TileType.WALL;
     return this.resolvedTileCache[this.indexFor(x, y)] as TileType;

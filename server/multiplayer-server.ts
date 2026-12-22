@@ -62,6 +62,7 @@ import { prepareFallLanding } from "../src/engine/core/vertical-layout";
 import { TRI_CORNE_GRAZING_TILES } from "../src/engine/content/tri-cornes";
 import { RNG } from "../src/engine/utils/rng";
 import { join } from "node:path";
+import { importOfflineRoom, OfflineRoom } from "./offline-room";
 import { loadRoomCheckpoint, SavedRoomPilot } from "./room-checkpoint";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { RawData, WebSocket, WebSocketServer } from "ws";
@@ -319,6 +320,8 @@ export class RoomSession {
   private readonly suspendedPilots = new Map<string, SavedRoomPilot>();
   private readonly checkpointWriter?: RoomCheckpointWriter;
   private checkpointed = false;
+  private reservedHost?: string;
+  private pendingImport = false;
   private nextCheckpointAt = 0;
   private hostPlayerId: string | null = null;
 
@@ -327,12 +330,20 @@ export class RoomSession {
     closeRoom: (roomId: string) => void,
     private readonly saveDirectory?: string,
     private readonly onTiming?: (sample: RoomTiming) => void,
+    transfer?: OfflineRoom,
   ) {
     this.id = id;
     this.closeRoom = closeRoom;
-    const saved = saveDirectory
+    const existing = saveDirectory
       ? loadRoomCheckpoint(saveDirectory, id)
       : undefined;
+    if (existing && transfer)
+      throw new Error("A shared world with this name already exists");
+    const saved = transfer ? importOfflineRoom(transfer) : existing;
+    if (transfer) {
+      this.pendingImport = true;
+      this.reservedHost = transfer.state.player.id;
+    }
     this.worldSeed = saved?.seed ?? RNG.int(0x40000000);
     this.checkpointed = saved !== undefined;
     this.flightWorld = saved?.flight;
@@ -348,6 +359,9 @@ export class RoomSession {
         planeId: state.worldPlaneId,
       };
       const world = this.getOrCreateWorld(address, state.depth);
+      // Offline cached planes lack a spawn. Reuse the seeded entry for each.
+      if (transfer && state !== saved?.worlds[0])
+        state.playerStart = world.game.getState().playerStart;
       world.game.deserialize(state);
       for (const player of [...world.game.getState().players]) {
         world.game.detachPlayer(player.id);
@@ -371,9 +385,29 @@ export class RoomSession {
     this.getOrCreateDepthWorld(0);
   }
 
+  /** Commit only after the desktop validated its first authoritative frame. */
+  public async confirmImport(): Promise<boolean> {
+    if (
+      !this.pendingImport ||
+      this.phase !== "playing" ||
+      this.hostPlayerId !== this.reservedHost
+    )
+      return false;
+    this.pendingImport = false;
+    this.checkpointed = false;
+    await this.checkpoint();
+    if (!this.checkpointed) {
+      this.pendingImport = true;
+      return false;
+    }
+    this.reservedHost = undefined;
+    return true;
+  }
+
   /** Flush rooms with farm plots or changes to the permanent surface population. */
   public async checkpoint(): Promise<void> {
     if (
+      this.pendingImport ||
       !this.checkpointWriter ||
       (!this.checkpointed &&
         this.suspendedPilots.size === 0 &&
@@ -516,6 +550,13 @@ export class RoomSession {
       : this.getOrCreateDepthWorld(depth);
     if (saved) {
       world.game.resumeNetworkPlayer(saved.player);
+      if (this.reservedHost === playerId) {
+        // This is a live handoff, not a respawn. Keep the precise walking position.
+        const actor = world.game.getPlayerById(playerId)!;
+        actor.worldX = actor.prevWorldX = saved.player.worldX;
+        actor.worldY = actor.prevWorldY = saved.player.worldY;
+        world.game.updateFOVForPlayer(playerId);
+      }
       this.suspendedPilots.delete(playerId);
     } else {
       world.game.addNetworkPlayer(playerId);
@@ -937,6 +978,10 @@ export class RoomSession {
         ? createHash("sha256").update(credential).digest("hex")
         : undefined;
     const savedId = verifier ? this.pilotVerifiers.get(verifier) : undefined;
+    if (this.reservedHost && savedId !== this.reservedHost) {
+      socket.close(1008, "Waiting for the local host.");
+      return;
+    }
     if (savedId && this.clientByPlayerId(savedId)) {
       socket.close(1008, "This pilot is already connected.");
       return;
@@ -1722,6 +1767,7 @@ export class RoomSession {
   // ── Private: game loop ──────────────────────────────────────────────────────
 
   private step(): void {
+    if (this.reservedHost) return;
     if (this.clients.size === 0 && this.disconnectedFlight.size === 0) return;
 
     const started = this.onTiming ? performance.now() : 0;
@@ -1980,6 +2026,7 @@ function jsonHeaders(): Record<string, string> {
 }
 
 interface StartedServer {
+  confirmImport(): Promise<boolean>;
   close(): Promise<void>;
   port: number;
 }
@@ -1988,11 +2035,24 @@ export function startMultiplayerServer(
   port: number,
   saveDirectory?: string,
   onTiming?: (sample: RoomTiming) => void,
+  transfer?: OfflineRoom,
 ): Promise<StartedServer> {
   Sound.setEnabled(false);
 
   const rooms = new Map<string, RoomSession>();
 
+  if (transfer) {
+    rooms.set(
+      "default",
+      new RoomSession(
+        "default",
+        (id) => rooms.delete(id),
+        saveDirectory,
+        onTiming,
+        transfer,
+      ),
+    );
+  }
   const httpServer = createServer(
     (req: IncomingMessage, res: ServerResponse) => {
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
@@ -2092,6 +2152,9 @@ export function startMultiplayerServer(
       );
       resolve({
         port: actualPort,
+        async confirmImport(): Promise<boolean> {
+          return (await rooms.get("default")?.confirmImport()) ?? false;
+        },
         async close(): Promise<void> {
           await Promise.all([...rooms.values()].map((room) => room.shutdown()));
           return new Promise((res) => {
@@ -2111,7 +2174,13 @@ if (require.main === module) {
   const saveDirectory =
     process.env.DARK_WAR_ROOM_SAVES ??
     join(process.cwd(), ".dark-war-room-saves");
-  const started = startMultiplayerServer(port, saveDirectory);
+  const started = process.argv.includes("--from-offline")
+    ? new Promise<OfflineRoom>((resolve) =>
+        process.once("message", resolve),
+      ).then((transfer) =>
+        startMultiplayerServer(port, saveDirectory, undefined, transfer),
+      )
+    : startMultiplayerServer(port, saveDirectory);
   const shutdown = (): void => {
     void started.then((server) => server.close()).then(() => process.exit(0));
   };
@@ -2128,6 +2197,11 @@ if (require.main === module) {
 
   // IPC from parent process (when forked by Electron main)
   process.on("message", (msg: unknown) => {
+    if (msg === "confirm-import") {
+      void started
+        .then((server) => server.confirmImport())
+        .then((ok) => process.send?.({ type: "imported", ok }));
+    }
     if (
       typeof msg === "object" &&
       msg !== null &&

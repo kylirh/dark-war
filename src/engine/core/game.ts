@@ -616,18 +616,6 @@ export class Game {
     }
   }
 
-  public setLocalPlayerId(playerId: string): boolean {
-    const player = this.getPlayerById(playerId);
-    if (!player) return false;
-
-    this.localPlayerId = playerId;
-    this.state.multiplayer.localPlayerId = playerId;
-    this.state.player = player;
-    this.syncLocalExploredState();
-    this.updateFOVForPlayer(playerId);
-    return true;
-  }
-
   /** Snapshot a live pilot without retaining a collider or mutable state references. */
   public serializePilot(player: Player): Player {
     return this.stripRuntimeEntityState(player) as Player;

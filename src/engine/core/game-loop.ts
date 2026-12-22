@@ -66,13 +66,6 @@ export class GameLoop {
   }
 
   /**
-   * Check if loop is paused
-   */
-  public isPausedState(): boolean {
-    return this.isPaused;
-  }
-
-  /**
    * Main loop function (called by requestAnimationFrame)
    */
   private loop = (currentTime: number): void => {
@@ -103,18 +96,4 @@ export class GameLoop {
     // Render with interpolation
     this.callbacks.render(alpha);
   };
-
-  /**
-   * Get current timestep in milliseconds
-   */
-  public getTimestep(): number {
-    return this.timestep;
-  }
-
-  /**
-   * Get current accumulator value (for debugging)
-   */
-  public getAccumulator(): number {
-    return this.accumulator;
-  }
 }

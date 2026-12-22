@@ -46,7 +46,6 @@ export class InputHandler {
   private callbacks: InputCallbacks;
   private getPreferences: () => UserPreferences;
   private isWorldInputBlocked: () => boolean;
-  private fireMode = false;
   private lastInteractDirection: Direction = [0, 0];
   private readonly onKeyDown = (e: KeyboardEvent): void =>
     this.handleKeyDown(e);
@@ -257,14 +256,6 @@ export class InputHandler {
     }
 
     return this.lastInteractDirection;
-  }
-
-  public isInFireMode(): boolean {
-    return this.fireMode;
-  }
-
-  public cancelFireMode(): void {
-    this.fireMode = false;
   }
 
   /**

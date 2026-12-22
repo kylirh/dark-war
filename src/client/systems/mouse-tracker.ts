@@ -89,13 +89,6 @@ export class MouseTracker {
     };
   }
 
-  /**
-   * Get mouse position in canvas coordinates
-   */
-  public getCanvasPosition(): { x: number; y: number } {
-    return { x: this.mouseCanvasX, y: this.mouseCanvasY };
-  }
-
   /** Signed delta from a world coordinate to the mouse, the short way on a torus. */
   private deltaToMouse(
     worldX: number,
@@ -117,14 +110,6 @@ export class MouseTracker {
   public getAngleFrom(worldX: number, worldY: number): number {
     const d = this.deltaToMouse(worldX, worldY);
     return Math.atan2(d.y, d.x);
-  }
-
-  /**
-   * Calculate distance from a point to the mouse cursor
-   */
-  public getDistanceFrom(worldX: number, worldY: number): number {
-    const d = this.deltaToMouse(worldX, worldY);
-    return Math.sqrt(d.x * d.x + d.y * d.y);
   }
 
   /**

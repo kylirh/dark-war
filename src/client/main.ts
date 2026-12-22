@@ -329,8 +329,13 @@ declare global {
       onEnterFullscreen: (callback: () => void) => void;
       onLeaveFullscreen: (callback: () => void) => void;
       // Multiplayer: server lifecycle
+      canHostLan?: boolean;
+      serverConfirmImport: () => Promise<boolean>;
       serverStart: (
         port?: number,
+        name?: string,
+        transfer?: { state: ReturnType<Game["serialize"]>; credential: string },
+        resume?: boolean,
       ) => Promise<{ ok: boolean; port?: number; error?: string }>;
       serverStop: () => Promise<{ ok: boolean; error?: string }>;
       serverStatus: () => Promise<{ running: boolean; port: number | null }>;
@@ -686,8 +691,11 @@ class DarkWar {
     this.characterModal = new CharacterModal({
       preferences: this.preferences,
       onPreferencesChange: (prefs) => this.handlePreferencesChange(prefs),
-      // Multiplayer from within an active game session is not supported;
-      // players must start multiplayer from the main menu.
+      canShare: () => this.canShareWorld(),
+      onShare:
+        window.native?.canHostLan && !this.isOnlineMode()
+          ? (name, host) => this.shareWorld(name, host)
+          : undefined,
     });
     this.characterModal.onClose = () => this.handleCharacterModalClose();
     const swap = (from: number, to: number): void =>
@@ -932,6 +940,140 @@ class DarkWar {
 
   private isOnlineMode(): boolean {
     return this.multiplayerMode === "online";
+  }
+
+  private openingLan = false;
+
+  private canShareWorld(): boolean {
+    const state = this.game.getState();
+    return (
+      !!window.native?.canHostLan &&
+      !this.isOnlineMode() &&
+      !this.openingLan &&
+      !this.flight &&
+      !this.introStory &&
+      !state.terrainPrototype &&
+      !this.isLocalPlayerDead() &&
+      !seated(state, state.player.id) &&
+      !state.pendingPortalId &&
+      !state.player.fallDistance
+    );
+  }
+
+  /** Keep the solo game paused and intact until the server returns our own world. */
+  private async shareWorld(name: string, host: string): Promise<void> {
+    const native = window.native;
+    if (!native || !this.canShareWorld())
+      throw new Error("This world cannot be shared right now.");
+    const serverUrl = "ws://127.0.0.1:7777";
+    const client = new MultiplayerClient(serverUrl, "default", host);
+    const credential = client.localHostCredential();
+    if (!credential) throw new Error("Pilot storage is unavailable.");
+    this.openingLan = true;
+    let started = false;
+    try {
+      const state = this.game.serialize();
+      if (this.offlineFlightWorld)
+        state.offlineFlight = { world: this.offlineFlightWorld };
+      const result = await native.serverStart(7777, name, {
+        state,
+        credential,
+      });
+      if (!result.ok)
+        throw new Error(result.error || "Could not start LAN server.");
+      started = true;
+      const first = await new Promise<ReturnType<Game["serialize"]>>(
+        (resolve, reject) => {
+          const timer = window.setTimeout(
+            () => reject(new Error("Host connection timed out.")),
+            10000,
+          );
+          const fail = (message: string): void => {
+            window.clearTimeout(timer);
+            reject(new Error(message));
+          };
+          client.onError(fail);
+          client.onDisconnected(() => fail("Host disconnected."));
+          client.onConnected((id, _room, isHost) => {
+            if (!isHost || id !== state.player.id) {
+              fail("Could not resume your pilot.");
+              return;
+            }
+            client.requestStartGame();
+          });
+          client.onState((snapshot) => {
+            window.clearTimeout(timer);
+            resolve(snapshot);
+          });
+          client.connect();
+        },
+      );
+      if (
+        first.player.id !== state.player.id ||
+        first.simulationSeed !== state.simulationSeed
+      )
+        throw new Error("The server returned a different world.");
+      const online = new Game({ mode: "online" });
+      online.deserialize(first);
+      if (!(await native.serverConfirmImport()) || !client.getLocalPlayerId())
+        throw new Error("Could not save the shared world.");
+
+      this.cancelAutoMove();
+      this.inputHandler.resetKeys();
+      this.mmOnlineActive = state.player.matterManipulatorActive;
+      this.game = online;
+      this.multiplayerMode = "online";
+      this.multiplayerConfig = {
+        mode: "online",
+        serverUrl,
+        roomId: "default",
+        playerName: host,
+      };
+      this.multiplayerClient = client;
+      this.offlineFlightWorld = undefined;
+      this.onlineConnected = true;
+      this.setupOnlineClientCallbacks(client);
+      this.applyOnlineState(first);
+      this.gameLoop.resume();
+    } catch (error) {
+      client.disconnect();
+      if (started) await native.serverStop();
+      throw error;
+    } finally {
+      this.openingLan = false;
+    }
+    client.onLobbyUpdate((update) => {
+      void native.discoveryUpdateBroadcast({
+        players: update.players.length,
+        phase: update.phase,
+      });
+    });
+    void native
+      .discoveryStartBroadcast({
+        name,
+        host,
+        wsPort: 7777,
+        players: 1,
+        maxPlayers: 4,
+        phase: "playing",
+      })
+      .then((result) => {
+        if (!result.ok)
+          this.ui.showAlert("LAN discovery unavailable. Join by IP.");
+      })
+      .catch(() => this.ui.showAlert("LAN discovery unavailable. Join by IP."));
+    void native
+      .serverGetLocalIps()
+      .catch(() => [])
+      .then((ips) =>
+        this.ui.showAlert(
+          "Open to LAN · " +
+            name +
+            " · " +
+            (ips[0] ?? "local network") +
+            ":7777",
+        ),
+      );
   }
 
   private handleQuit(): void {
@@ -3802,6 +3944,7 @@ class DarkWar {
    * Handle new game
    */
   private handleNewGame(): void {
+    if (this.openingLan) return;
     if (this.isOnlineMode()) {
       // Reset input state to prevent phantom movement after new game in multiplayer
       this.inputHandler.resetKeys();
@@ -3866,6 +4009,7 @@ class DarkWar {
    * Handle save game
    */
   private handleSave(): void {
+    if (this.openingLan) return;
     if (this.isOnlineMode()) {
       this.ui.showAlert("Save is disabled in online multiplayer.");
       this.render();
@@ -3885,6 +4029,7 @@ class DarkWar {
    * Handle load game
    */
   private async handleLoad(): Promise<void> {
+    if (this.openingLan) return;
     if (this.isOnlineMode()) {
       this.ui.showAlert("Load is disabled in online multiplayer.");
       this.render();
@@ -4145,8 +4290,8 @@ class MainMenuApp implements DarkWarApplication {
       onContinue: () => this.openLoadDialog(),
       onQuit: () => this.handleQuit(),
       // Multiplayer callbacks
-      onMultiplayerHost: (gameName, playerName) =>
-        this.handleMultiplayerHost(gameName, playerName),
+      onMultiplayerHost: (gameName, playerName, resume) =>
+        this.handleMultiplayerHost(gameName, playerName, resume),
       onMultiplayerJoin: (ip, port, playerName) =>
         this.handleMultiplayerJoin(ip, port, playerName),
       onMultiplayerStartGame: () => this.handleMultiplayerStartGame(),
@@ -4185,6 +4330,7 @@ class MainMenuApp implements DarkWarApplication {
   private async handleMultiplayerHost(
     gameName: string,
     playerName: string,
+    resume: boolean,
   ): Promise<void> {
     if (this.disposed) return;
     this.mpPlayerName = playerName;
@@ -4192,8 +4338,14 @@ class MainMenuApp implements DarkWarApplication {
 
     try {
       // Start embedded server
-      const result = await window.native?.serverStart(7777);
+      const result = await window.native?.serverStart(
+        7777,
+        gameName,
+        undefined,
+        resume,
+      );
       if (!result?.ok) {
+        this.mpIsHosting = false;
         this.gameMenu.setMultiplayerStatusMessage(
           `Failed to start server: ${result?.error ?? "Unknown error"}`,
         );

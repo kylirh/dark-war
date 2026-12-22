@@ -175,65 +175,6 @@ class SoundManager {
   }
 
   /**
-   * Play a random "player hit" sound effect
-   */
-  public playPlayerHit(): void {
-    const hitSounds: SoundEffect[] = [
-      SoundEffect.PLAYER_HIT_1,
-      SoundEffect.PLAYER_HIT_2,
-      SoundEffect.PLAYER_HIT_3,
-      SoundEffect.PLAYER_HIT_4,
-      SoundEffect.PLAYER_HIT_5,
-    ];
-
-    // Use Math.random instead of RNG to avoid desyncing deterministic game RNG
-    const randomHit = hitSounds[Math.floor(Math.random() * hitSounds.length)];
-    this.play(randomHit);
-  }
-
-  /**
-   * Play a random flesh-impact sound
-   */
-  public playHitFlesh(volume?: number): void {
-    const sounds: SoundEffect[] = [
-      SoundEffect.HIT_FLESH_1,
-      SoundEffect.HIT_FLESH_2,
-      SoundEffect.HIT_FLESH_3,
-      SoundEffect.HIT_FLESH_4,
-      SoundEffect.HIT_FLESH_5,
-    ];
-    this.play(sounds[Math.floor(Math.random() * sounds.length)], volume);
-  }
-
-  /**
-   * Play a random monster death sound
-   */
-  public playMonsterDeath(volume?: number): void {
-    const deathSounds: SoundEffect[] = [
-      SoundEffect.MONSTER_DEATH_1,
-      SoundEffect.MONSTER_DEATH_2,
-      SoundEffect.MONSTER_DEATH_3,
-      SoundEffect.MONSTER_DEATH_4,
-    ];
-    const pick = deathSounds[Math.floor(Math.random() * deathSounds.length)];
-    this.play(pick, volume);
-  }
-
-  /**
-   * Play a random bot hit (metal impact) sound
-   */
-  public playBotHit(volume?: number): void {
-    const hitSounds: SoundEffect[] = [
-      SoundEffect.HIT_METAL_1,
-      SoundEffect.HIT_METAL_2,
-      SoundEffect.HIT_METAL_3,
-      SoundEffect.HIT_METAL_4,
-    ];
-    const pick = hitSounds[Math.floor(Math.random() * hitSounds.length)];
-    this.play(pick, volume);
-  }
-
-  /**
    * Set volume (0.0 to 1.0)
    */
   public setVolume(volume: number): void {
