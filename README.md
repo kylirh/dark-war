@@ -343,6 +343,7 @@ commands, and Tab to complete a unique name. Expand with **+** and dismiss
 with Escape. Gameplay messages appear briefly in the lower-left corner.
 
 - `/godmode [on|off|toggle]` — invulnerability; server-authoritative online.
+- `/time <dawn|day|dusk|night>` — skip ahead to the next phase (offline only).
 - `/fog [on|off|toggle]` — fog of war; `off` reveals the level (offline only).
 - `/debug [on|off|toggle]` — diagnostic logging.
 - `/console [open|close]` — Electron developer tools; browser builds explain how to open browser tools.

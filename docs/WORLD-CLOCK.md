@@ -27,3 +27,16 @@ but wake to the current date. `sim.nowTick` is per plane, so code that resumes o
 wake must compare days and hours instead of counting ticks.
 
 Saves, keyframes and deltas carry `clock.ticks`.
+
+## How it looks
+
+The top-right display shows the phase, time and date on every ground plane, with
+a different icon and word for each phase. `/time dawn|day|dusk|night` skips ahead
+in solo play.
+
+`src/client/systems/daylight.ts` holds the color and lamp curves.
+`ambient-light-layer.ts` multiplies them over the city surface and adds warm
+pools around streetlights and the workshop. Interiors, caves, flight and other
+worlds keep their own lighting. An unexplored lamp casts no light, and a
+remembered lamp is dimmed like the ground around it. Held lights, moving lights
+and a reduced-effects setting belong to #48.

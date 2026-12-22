@@ -98,7 +98,10 @@ import {
 } from "../../engine/systems/terrain/terrain-transition-resolver";
 import { buildingCells } from "../../engine/content/buildings";
 import type { BuildingPreview } from "../../engine/systems/construction";
+import { getWorldTime } from "../../engine/core/world-clock";
+import { AmbientLightLayer } from "./ambient-light-layer";
 import { buildingArt } from "./building-art";
+import { lampStrength } from "./daylight";
 import {
   BuildingArtLayout,
   BuildingRenderIndex,
@@ -283,6 +286,7 @@ export class Renderer {
   private readonly canvas: HTMLCanvasElement;
   private mapContainer: Container;
   private entityContainer: Container;
+  private ambientLight?: AmbientLightLayer;
   private worldCalloutContainer: Container;
   private worldCalloutLayer: WorldCalloutLayer;
   private mmOverlay: MatterManipulatorOverlay | null = null;
@@ -371,6 +375,7 @@ export class Renderer {
     // Add containers to stage
     this.stage.addChild(this.mapContainer);
     this.stage.addChild(this.entityContainer);
+    this.ambientLight = new AmbientLightLayer(this.stage);
     this.stage.addChild(this.worldCalloutContainer);
 
     const spriteSheetUrl = "./assets/img/sprites.png?v=connected-architecture";
@@ -2046,10 +2051,14 @@ export class Renderer {
         } else if (tileType === TileType.LIGHT) {
           // A streetlight fixture: a paved base, the lamppost, and a warm glow.
           renderGround(TileType.SIDEWALK);
-          renderDecoration("streetlight", 1, {
-            color: "rgba(255, 214, 112, 0.32)",
-            scale: 0.95,
-          });
+          // City lamps switch off by day. Indoor ones stay lit.
+          renderDecoration(
+            "streetlight",
+            1,
+            wraps && lampStrength(getWorldTime(state).hour) === 0
+              ? undefined
+              : { color: "rgba(255, 214, 112, 0.32)", scale: 0.95 },
+          );
         } else if (
           tileType === TileType.DOOR_CLOSED ||
           tileType === TileType.DOOR_OPEN ||
@@ -2934,6 +2943,13 @@ export class Renderer {
     }
     this.worldCalloutLayer.render(anchoredCallouts, viewW, viewH);
     this.lastRenderedPlayerHp = player.hp;
+
+    this.ambientLight?.render(this.pixi, state, {
+      left: camLeft,
+      top: camTop,
+      width: viewW,
+      height: viewH,
+    });
 
     // The scene graph is now current for this frame — draw it. Application's
     // ticker used to do this on its own RAF; doing it here means exactly one
