@@ -112,6 +112,39 @@ import {
 
 type RenderFrame = SpriteFrame & { key: string };
 
+/** Gravestone pixel clusters as [left, top, width, height, color] from cell center. */
+const GRAVESTONE_CLUSTERS: ReadonlyArray<
+  readonly [number, number, number, number, number]
+> = [
+  // Contact shadow, falling toward the lower right.
+  [-8, 10, 20, 4, 0x3b4468],
+  // Shaded side, then the lit face with its stepped, rounded crown.
+  [-6, -14, 14, 2, 0x7f78a6],
+  [-8, -12, 18, 24, 0x7f78a6],
+  [-6, -14, 10, 2, 0xd8cde6],
+  [-8, -12, 14, 2, 0xd8cde6],
+  [-10, -10, 16, 22, 0xb9aed0],
+  [-10, -10, 2, 18, 0xd8cde6],
+  // Carved name and line.
+  [-6, -6, 8, 2, 0x7f78a6],
+  [-6, -2, 6, 2, 0x7f78a6],
+  // Moss and new grass around the foot.
+  [-10, 4, 4, 4, 0x6fae6a],
+  [-12, 8, 10, 4, 0x4f9168],
+  [2, 8, 10, 4, 0x4f9168],
+  [-10, 8, 4, 2, 0x9ccf72],
+  [4, 8, 4, 2, 0x9ccf72],
+];
+
+/** One bloom appears per death on the cell, as [left, top, color]. */
+const GRAVESTONE_BLOOMS: ReadonlyArray<readonly [number, number, number]> = [
+  [6, 5, 0xff8f7a],
+  [-13, 5, 0xffc857],
+  [0, 8, 0xe39be0],
+  [-7, 9, 0xff8f7a],
+  [10, 9, 0xffc857],
+];
+
 /** Camera window shared by the building and construction-preview passes. */
 interface BuildingViewWindow {
   /** Window top-left in (unwrapped) world px. */
@@ -1220,6 +1253,64 @@ export class Renderer {
 
     sprite.texture = texture;
     return sprite;
+  }
+
+  /**
+   * Draw one mossy gravestone per occupied cell. Each further death on the
+   * cell adds a bloom instead of stacking stones.
+   */
+  private renderMemorials(
+    state: GameState,
+    view: BuildingViewWindow,
+    alphaForCell: (index: number) => number,
+  ): void {
+    if (state.memorials.length === 0) return;
+    const deathsByCell = new Map<number, number>();
+    for (const { x, y } of state.memorials) {
+      const index = x + y * state.mapWidth;
+      deathsByCell.set(index, (deathsByCell.get(index) ?? 0) + 1);
+    }
+    for (const [index, deaths] of deathsByCell) {
+      const alpha = alphaForCell(index);
+      if (alpha === 0) continue;
+      const cellX = index % state.mapWidth;
+      const cellY = Math.floor(index / state.mapWidth);
+      const worldX = this.wrapImage(
+        (cellX + 0.5) * CELL_CONFIG.w,
+        view.centerX,
+        view.worldW,
+        view.wraps,
+      );
+      const worldY = this.wrapImage(
+        (cellY + 0.5) * CELL_CONFIG.h,
+        view.centerY,
+        view.worldH,
+        view.wraps,
+      );
+      const x = Math.round(view.offsetX + worldX);
+      const y = Math.round(view.offsetY + worldY);
+      if (
+        x < -CELL_CONFIG.w ||
+        y < -CELL_CONFIG.h ||
+        x > view.width + CELL_CONFIG.w ||
+        y > view.height + CELL_CONFIG.h
+      ) {
+        continue;
+      }
+      const graphic = this.acquireGraphics();
+      for (const [left, top, width, height, color] of GRAVESTONE_CLUSTERS) {
+        graphic.rect(x + left, y + top, width, height).fill({ color, alpha });
+      }
+      for (const [left, top, color] of GRAVESTONE_BLOOMS.slice(0, deaths)) {
+        graphic.rect(x + left, y + top, 4, 4).fill({ color, alpha });
+        graphic
+          .rect(x + left + 1, y + top + 1, 2, 2)
+          .fill({ color: 0xffe9a8, alpha });
+      }
+      // Sort behind anyone standing on the cell, since the stone never blocks.
+      graphic.zIndex = worldY;
+      this.entityContainer.addChild(graphic);
+    }
   }
 
   /**
@@ -2383,6 +2474,12 @@ export class Renderer {
       graphic.zIndex = worldY + CELL_CONFIG.h / 2;
       this.entityContainer.addChild(graphic);
     }
+
+    this.renderMemorials(state, buildingView, (index) => {
+      if (!usingShadowFov) return 1;
+      if (!explored.has(index)) return 0;
+      return enhancedVision || visible.has(index) ? 1 : 0.45;
+    });
 
     const playerFrameKey = (
       moving: boolean,

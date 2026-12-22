@@ -11,7 +11,7 @@ import { matchesBinding } from "./preferences";
 /** Accessible reader panel for server-authoritative environmental signs. */
 
 import { isUpgradeableWeapon } from "../../engine/content/weapon-upgrades";
-import { Player, SignView } from "../../engine/types";
+import { MemorialEntryView, Player, SignView } from "../../engine/types";
 
 import {
   CRAFTING_RECIPES,
@@ -28,6 +28,7 @@ export interface SignReaderHandlers {
   onBuyHull(hull: HullId): void;
   onBoardHull(hull: HullId): void;
   onPortService(action: PortAction): void;
+  onRemoveMemorial(memorialId: string): void;
 }
 
 export class SignReader {
@@ -40,6 +41,7 @@ export class SignReader {
   private readonly servicesList = document.createElement("ul");
   private readonly serviceStatus = document.createElement("p");
   private serviceSignature = "";
+  private readonly memorialList = document.createElement("ul");
   private readonly hullButtons = new Map<HullId, HTMLButtonElement>();
   private readonly upgrades: HTMLDetailsElement;
   private readonly weaponCopies: HTMLDetailsElement;
@@ -162,6 +164,8 @@ export class SignReader {
     this.servicesList.className = "crafting-recipes";
     this.servicesList.hidden = true;
     this.serviceStatus.hidden = true;
+    this.memorialList.className = "memorial-entries";
+    this.memorialList.hidden = true;
     this.closeButton = document.createElement("button");
     this.closeButton.type = "button";
     this.closeButton.className = "sign-reader-close";
@@ -175,6 +179,7 @@ export class SignReader {
       this.shipyardList,
       this.serviceStatus,
       this.servicesList,
+      this.memorialList,
       this.upgrades,
       this.weaponCopies,
       this.weaponUpgrades,
@@ -237,7 +242,9 @@ export class SignReader {
           ? "crafting"
           : services
             ? "services"
-            : "sign";
+            : view.memorial
+              ? "memorial"
+              : "sign";
       this.title.textContent = view.title;
       this.text.textContent = view.text;
       this.art.dataset.artKey = view.artKey;
@@ -245,6 +252,8 @@ export class SignReader {
       this.shipyardList.hidden = !shipyard;
       this.servicesList.hidden = !services;
       this.serviceStatus.hidden = !services;
+      this.memorialList.hidden = !view.memorial;
+      this.renderMemorials(view.memorial?.entries ?? []);
       for (const section of [
         this.upgrades,
         this.weaponCopies,
@@ -300,6 +309,51 @@ export class SignReader {
     if (ownedFocus) document.getElementById("game")?.focus();
   }
 
+  private renderMemorials(entries: readonly MemorialEntryView[]): void {
+    this.memorialList.replaceChildren(
+      ...entries.map((entry) => {
+        const row = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = entry.name;
+        const text = document.createElement("p");
+        text.textContent = entry.text;
+        row.append(name, text);
+        if (entry.owned) row.append(this.memorialRemoval(entry));
+        return row;
+      }),
+    );
+  }
+
+  /** Two-step removal, because a cleared stone cannot be brought back. */
+  private memorialRemoval(entry: MemorialEntryView): HTMLElement {
+    const controls = document.createElement("div");
+    controls.className = "memorial-removal";
+    const button = (label: string, onClick: () => void): HTMLButtonElement => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "sign-reader-close";
+      element.textContent = label;
+      element.addEventListener("click", onClick);
+      return element;
+    };
+    const remove = button("Remove my stone", () => {
+      const keep = button("Keep it", () => {
+        controls.replaceChildren(remove);
+        remove.focus();
+      });
+      controls.replaceChildren(
+        button("Remove it for good", () =>
+          this.handlers?.onRemoveMemorial(entry.id),
+        ),
+        keep,
+      );
+      // The safe answer takes focus, so a repeated key press removes nothing.
+      keep.focus();
+    });
+    controls.append(remove);
+    return controls;
+  }
+
   private updateServices(signId: string, player: Player): void {
     const options = portOptions(player, signId);
     const signature = JSON.stringify(options);
@@ -342,7 +396,8 @@ export class SignReader {
     if (
       (this.root.dataset.mode === "crafting" ||
         this.root.dataset.mode === "shipyard" ||
-        this.root.dataset.mode === "services") &&
+        this.root.dataset.mode === "services" ||
+        this.root.dataset.mode === "memorial") &&
       !matchesBinding(event, "gameMenu")
     ) {
       // Native activation and tab order belong to the recipe buttons.

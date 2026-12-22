@@ -37,6 +37,7 @@ import {
   WallSet,
   LevelKind,
   SignPlacement,
+  Memorial,
   SignView,
 } from "../types";
 import {
@@ -77,6 +78,7 @@ import { isTileOccupiedByActor } from "../systems/simulation/sim-helpers";
 import { GameEntity } from "../entities/game-entity";
 import { SoundEffect } from "../content/sound-effects";
 import { dropPlayerInventoryOnDeath } from "../utils/player-respawn";
+import { recordMemorial } from "../systems/simulation/memorials";
 import { WorldPlane } from "./world-plane";
 import {
   createProgressionPortals,
@@ -99,6 +101,7 @@ import {
   serializeWorldPlane,
 } from "./world-semantics";
 import { validateSigns } from "./signs";
+import { cloneMemorials, validateMemorials } from "./memorials";
 import {
   applyTerrainPrototypeElevationEdit,
   createTerrainPrototypePlane,
@@ -135,6 +138,7 @@ interface LevelSnapshot {
   worldPlane: WorldPlane;
   portals: WorldPortal[];
   signs: SignPlacement[];
+  memorials: Memorial[];
   consumedSpawnMarkers: Set<string>;
 }
 
@@ -308,6 +312,7 @@ export class Game {
       worldPlane,
       portals: createProgressionPortals(initialAddress, 0, [0, 0], null),
       signs: [],
+      memorials: [],
       activeSignViews: new Map(),
       consumedSpawnMarkers: new Set(),
       visible: new Set(),
@@ -385,6 +390,7 @@ export class Game {
         (depth <= 5
           ? this.facilityCacheSigns(dungeon.worldPlane, dungeon.start, depth)
           : []),
+      memorials: [],
       activeSignViews: new Map(),
       consumedSpawnMarkers: outside?.consumedSpawnMarkers ?? new Set(),
       visible: new Set(),
@@ -517,6 +523,7 @@ export class Game {
     this.state.worldPlane = prototype.world;
     this.state.portals = [];
     this.state.signs = [];
+    this.state.memorials = [];
     this.state.activeSignViews.clear();
     this.lastSignView = undefined;
     this.state.terrainPrototype = prototype;
@@ -923,6 +930,7 @@ export class Game {
         destination: { ...portal.destination },
       })),
       signs: this.state.signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(this.state.memorials),
       consumedSpawnMarkers: new Set(this.state.consumedSpawnMarkers),
     };
     this.levels.set(
@@ -963,6 +971,7 @@ export class Game {
     }));
     validateSigns(snapshot.signs, snapshot.mapWidth, snapshot.mapHeight);
     this.state.signs = snapshot.signs.map((sign) => ({ ...sign }));
+    this.state.memorials = cloneMemorials(snapshot.memorials);
     this.state.activeSignViews.clear();
     this.lastSignView = undefined;
     this.state.consumedSpawnMarkers = new Set(snapshot.consumedSpawnMarkers);
@@ -1116,6 +1125,7 @@ export class Game {
         level.stairsUp,
       ),
       signs: this.facilityCacheSigns(level.worldPlane, level.start, depth),
+      memorials: [],
       consumedSpawnMarkers: new Set(),
     };
   }
@@ -1161,6 +1171,7 @@ export class Game {
         worldPlane: plane.worldPlane,
         portals: plane.portals,
         signs: plane.signs,
+        memorials: [],
         consumedSpawnMarkers: new Set(),
       };
     }
@@ -1633,6 +1644,7 @@ export class Game {
         enhancedVision: snapshot.enhancedVision,
         portals: snapshot.portals,
         signs: snapshot.signs.map((sign) => ({ ...sign })),
+        memorials: cloneMemorials(snapshot.memorials),
         consumedSpawnMarkers: Array.from(snapshot.consumedSpawnMarkers).sort(),
       };
     });
@@ -1655,6 +1667,7 @@ export class Game {
       plane: serializeWorldPlane(this.state.worldPlane),
       portals: this.state.portals,
       signs: this.state.signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(this.state.memorials),
       playerStart: [...this.state.playerStart],
       floorVariant: this.state.floorVariant,
       wallSet: this.state.wallSet,
@@ -1745,6 +1758,8 @@ export class Game {
     const mapHeight = worldPlane.height;
     const signs = data.signs ?? [];
     validateSigns(signs, mapWidth, mapHeight);
+    const memorials = data.memorials ?? [];
+    validateMemorials(memorials, mapWidth, mapHeight);
     const players = this.hydratePlayers(serializedPlayers, data.depth);
     const localPlayerId = data.multiplayer.localPlayerId;
     this.localPlayerId = localPlayerId;
@@ -1785,6 +1800,7 @@ export class Game {
       worldPlane,
       portals: data.portals,
       signs: signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(memorials),
       activeSignViews:
         this.multiplayerMode === "online" && data.activeSign
           ? new Map([[localPlayerId, { ...data.activeSign }]])
@@ -1837,6 +1853,8 @@ export class Game {
       });
       const signs = level.signs ?? [];
       validateSigns(signs, levelPlane.width, levelPlane.height);
+      const memorials = level.memorials ?? [];
+      validateMemorials(memorials, levelPlane.width, levelPlane.height);
       const consumedSpawnMarkers = new Set(level.consumedSpawnMarkers);
       const entities = this.hydrateEntities(
         level.entities,
@@ -1865,6 +1883,7 @@ export class Game {
         worldPlane: levelPlane,
         portals: level.portals,
         signs: signs.map((sign) => ({ ...sign })),
+        memorials: cloneMemorials(memorials),
         consumedSpawnMarkers,
       });
     }
@@ -2116,6 +2135,17 @@ export class Game {
     if (!player || player.hp > 0) return false;
 
     if (!player.inventoryDroppedOnDeath) {
+      // The death event is still queued behind a saturated tick. Settle the
+      // death here; the late event then sees a living player and does nothing.
+      const pending = this.state.eventQueue.find(
+        ({ data }) =>
+          data.type === "PLAYER_DEATH" && data.playerId === playerId,
+      )?.data;
+      recordMemorial(
+        this.state,
+        player,
+        pending?.type === "PLAYER_DEATH" ? pending.deathCause : undefined,
+      );
       dropPlayerInventoryOnDeath(this.state, player);
     }
 
