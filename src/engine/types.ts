@@ -924,6 +924,8 @@ export interface GameState {
   multiplayer: MultiplayerState;
   // NEW: Simulation system
   sim: SimulationState;
+  /** Date and time shared by every plane. Read it with `getWorldTime`. */
+  clock: import("./core/world-clock").WorldClock;
   commandsByTick: Map<number, Command[]>;
   eventQueue: GameEvent[];
   /**
@@ -1044,6 +1046,8 @@ export interface SerializedState {
     mode: MultiplayerMode;
     localPlayerId: string;
   };
+  /** Shared world clock in whole ticks. See `core/world-clock.ts`. */
+  clock: { ticks: number };
   // NEW: Save simulation state
   sim: {
     nowTick: number;
