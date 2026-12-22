@@ -63,7 +63,13 @@ import {
 import { Renderer } from "./systems/renderer";
 import { WorldMap } from "./systems/world-map";
 import { stepSimulationTick } from "../engine/systems/simulation/tick";
-import { advanceWorldClock } from "../engine/core/world-clock";
+import {
+  advanceWorldClock,
+  DayPhase,
+  getWorldTime,
+  PHASE_START_HOURS,
+  setWorldTime,
+} from "../engine/core/world-clock";
 import {
   enqueueCommand,
   resolveCommand,
@@ -2353,6 +2359,7 @@ class DarkWar {
       this.renderer.getViewWorldSize(),
     );
     this.ui.updateStats(state.player);
+    this.ui.updateClock(state);
     this.inventoryBar.update(state.player);
     this.hudLayout.update(this.renderer.getPlayerScreenRect(state));
     if (this.characterModal.isOpen()) {
@@ -3396,6 +3403,22 @@ class DarkWar {
           const target = enabled(argument, current);
           if (target !== current) this.game.toggleFOV();
           return `Fog of war ${target ? "on" : "off"}.`;
+        },
+      },
+      {
+        name: "time",
+        arguments: Object.keys(PHASE_START_HOURS),
+        description:
+          "Skip ahead to the next dawn, day, dusk or night. Offline only.",
+        run: (argument) => {
+          if (this.isOnlineMode())
+            return "The multiplayer server keeps the time; /time is available offline only.";
+          const state = this.game.getState();
+          const { day, hour } = getWorldTime(state);
+          // One hour in, where the phase has its full colors.
+          const target = PHASE_START_HOURS[argument as DayPhase] + 1;
+          setWorldTime(state.clock, target > hour ? day : day + 1, target);
+          return `Skipped ahead to ${argument}.`;
         },
       },
       {
