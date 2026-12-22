@@ -461,19 +461,34 @@ describe("dungeon item spawning", () => {
     ]);
   });
 
-  it("drops the medkit and scales power cells with depth", () => {
-    // Depth 5 is neither a medkit level (`depth % 3 === 1`) nor still on the
-    // opening power-cell count.
-    expect(itemSpawnSequence(5)).toEqual([
+  it("drops the medkit between medkit levels", () => {
+    // Weapon counts follow each level's floor area, so compare what precedes them.
+    expect(itemSpawnSequence(3).slice(0, 23)).toEqual([
       ...repeat(ItemType.AMMO, 10),
       ...repeat(ItemType.KEYCARD, 3),
       ...repeat(ItemType.GRENADE, 4),
       ...repeat(ItemType.LAND_MINE, 3),
-      // 2 + floor(depth / 4).
-      ...repeat(ItemType.POWERCELL, 3),
+      ...repeat(ItemType.POWERCELL, 2),
       ...repeat(ItemType.PICKAXE, 1),
-      ...weaponDrops,
     ]);
+  });
+
+  it("stocks hydroponics floors with garden salvage and more power cells", () => {
+    const items = itemSpawnSequence(5);
+    const count = (type: ItemType) =>
+      items.filter((item) => item === type).length;
+    expect(count(ItemType.MEDKIT)).toBe(0);
+    // 2 + floor(depth / 4).
+    expect(count(ItemType.POWERCELL)).toBe(3);
+    for (const type of [
+      ItemType.CORN,
+      ItemType.POTATO,
+      ItemType.CORN_SEED,
+      ItemType.POTATO_SEED,
+      ItemType.WATERING_CAN,
+      ItemType.HOE,
+    ])
+      expect(count(type)).toBeGreaterThan(0);
   });
 });
 

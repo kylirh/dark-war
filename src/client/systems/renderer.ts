@@ -44,6 +44,7 @@ import {
   doorAutotileCoordinate,
   fenceAutotileCoordinate,
   holeAutotileCoordinate,
+  basinCurbCoordinate,
   shoreCoordinate,
   pathCoordinate,
   terraceCoordinate,
@@ -828,7 +829,9 @@ export class Renderer {
       state.worldSpaceId === "caves"
         ? "stone"
         : state.worldSpaceId === "megacorp"
-          ? "concrete"
+          ? state.wallSet === "greenhouse"
+            ? "greenhouse"
+            : "concrete"
           : state.wallSet;
     const mask = state.worldPlane.visuals?.layers.wallMask[tileIndex] ?? 0;
     if (tile !== TileType.WALL) {
@@ -1672,6 +1675,28 @@ export class Renderer {
           }
         };
 
+        const renderHydroponicsGround = (): void => {
+          // Dressed cells resolve to FLOOR, so read the ground layer itself.
+          if (productionGround === GroundType.GRASS) {
+            renderGround(TileType.GRASS);
+            return;
+          }
+          if (productionGround === GroundType.DIRT) {
+            renderGround(
+              coordinateHash % 3 ? "prototype_dirt" : "prototype_dirt_alt",
+            );
+            return;
+          }
+          const detail = mixWorldVisualHash(coordinateHash, 29) % 23;
+          renderGround(
+            detail === 0
+              ? "hydroponics_floor_drain"
+              : detail < 3
+                ? "hydroponics_floor_moss"
+                : "hydroponics_floor",
+          );
+        };
+
         const renderDepthTile = (
           key: string | number,
           coordOverride?: { x: number; y: number },
@@ -1688,7 +1713,8 @@ export class Renderer {
               glow.color,
               tileBaselineX,
               tileBaselineY -
-                frame.renderHeight * (key === "wall_lamp" ? 0.16 : 0.55),
+                frame.renderHeight *
+                  (key === "wall_lamp" || key === "grow_lamp" ? 0.16 : 0.55),
               sortY,
               glow.scale,
             );
@@ -1898,11 +1924,17 @@ export class Renderer {
             renderGround("prototype_bridge_horizontal");
           } else {
             const shoreMask = worldVisualLayers?.shoreMask[tileIndex] ?? 255;
-            if (shoreMask !== 255)
+            if (state.wallSet === "greenhouse")
+              renderGround("basin_curb", basinCurbCoordinate(shoreMask));
+            else if (shoreMask !== 255)
               renderGround("shore", shoreCoordinate(shoreMask));
           }
         } else if (tileType === TileType.FLOOR) {
-          renderGround(TileType.FLOOR, floorCoord);
+          if (state.wallSet === "greenhouse") {
+            renderHydroponicsGround();
+          } else {
+            renderGround(TileType.FLOOR, floorCoord);
+          }
           if (damage >= FLOOR_DAMAGE_THRESHOLDS[0]) {
             renderGround("floor_damaged");
           }
@@ -2002,6 +2034,17 @@ export class Renderer {
           renderGround(TileType.GRASS);
         } else if (tileType === TileType.WALL) {
           const wall = this.partitionFrame(state, tileType, tileIndex, damage);
+          if (state.wallSet === "greenhouse") {
+            // A doorway to the south rises over this cell, so its opening needs
+            // floor behind it. Dark office floors hide the gap.
+            const below = tileAtWindow(tileX, tileY + 1);
+            if (
+              below === TileType.DOOR_CLOSED ||
+              below === TileType.DOOR_OPEN ||
+              below === TileType.DOOR_LOCKED
+            )
+              renderGround(TileType.FLOOR, floorCoord);
+          }
           renderDepthTile(wall.key, wall.coord);
           if (
             state.worldSpaceId === "megacorp" &&
@@ -2010,7 +2053,15 @@ export class Renderer {
               0
           ) {
             const fitting = mixWorldVisualHash(coordinateHash, 27) % 11;
-            if (fitting === 0) {
+            if (state.wallSet === "greenhouse") {
+              // Grow lamps are frequent and violet, the deck's signature light.
+              if (fitting < 3) {
+                renderDecoration("grow_lamp", 0.1, {
+                  color: "rgba(214, 140, 255, 0.3)",
+                  scale: 1,
+                });
+              }
+            } else if (fitting === 0) {
               renderDecoration("wall_lamp", 0.1, {
                 color: "rgba(255, 193, 107, 0.22)",
                 scale: 0.86,

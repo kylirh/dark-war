@@ -58,6 +58,7 @@ import { generateDungeon } from "./dungeon-generator";
 import { PlayerEntity } from "../entities/player-entity";
 import { MonsterEntity } from "../entities/monster-entity";
 import { MONSTER_DEFS } from "../content/monster-defs";
+import { facilityFloorForDepth } from "../content/facility-floor-defs";
 import { DUNGEON_WEAPON_DENSITIES } from "../content/weapon-upgrades";
 import {
   isRankedItem,
@@ -147,6 +148,15 @@ interface LevelSnapshot {
 function removeFreeTileAt(pool: [number, number][], index: number): void {
   pool[index] = pool[pool.length - 1];
   pool.pop();
+}
+
+/** Story line for arriving on a MegaCorp floor. New themes introduce themselves. */
+function arrivalMessage(depth: number): string {
+  const theme = facilityFloorForDepth(depth);
+  const message = `You descend into level ${depth}.`;
+  return theme.arrival && depth === theme.minDepth
+    ? `${message} ${theme.arrival}`
+    : message;
 }
 
 /**
@@ -403,6 +413,18 @@ export class Game {
       return;
     }
 
+    // Themed floors always use the full depth-aware tables. Online rooms build
+    // every plane through reset, so they get the same residents and salvage.
+    if (facilityFloorForDepth(depth).id !== "offices") {
+      this.state.entityManager.spawnAll(
+        this.spawnLevelEntities(dungeon.worldPlane, dungeon.start, depth),
+      );
+      this.addStory(arrivalMessage(depth));
+      this.updateFOV();
+      if (isDebug()) console.timeEnd("reset: total");
+      return;
+    }
+
     // Get free tiles once, upfront (optimized for performance)
     const freeTiles = this.getFreeTilesOptimized(dungeon.worldPlane);
     const floorTiles = freeTiles.length;
@@ -458,7 +480,7 @@ export class Game {
       spawnItems(Math.max(1, Math.round(floorTiles / tilesPerDrop)), type);
     }
 
-    this.addStory(`You descend into level ${depth}.`);
+    this.addStory(arrivalMessage(depth));
 
     this.updateFOV();
     if (isDebug()) console.timeEnd("reset: total");
@@ -1015,6 +1037,9 @@ export class Game {
       undefined,
       { variantSeed: depth },
     );
+    for (const [index, cell] of d.dressing) {
+      worldPlane.editCell(index % d.width, Math.floor(index / d.width), cell);
+    }
     return {
       width: d.width,
       height: d.height,
@@ -1202,10 +1227,11 @@ export class Game {
     depth: number,
   ): Entity[] {
     const entities: Entity[] = [];
+    const theme = facilityFloorForDepth(depth);
     const freeTiles = this.getFreeTilesOptimized(source);
     // Density scales with the amount of open floor so big levels feel populated
     // rather than empty. (~one monster per 70 floor tiles, plus a depth bump.)
-    const floorTiles = freeTiles.length;
+    const floorTiles = freeTiles.length * theme.spawnDensity;
     const per = (n: number) => Math.max(1, Math.round(floorTiles / n));
 
     // Spawn monsters from a depth-gated weighted table (see content/monster-defs).
@@ -1215,12 +1241,21 @@ export class Game {
         MonsterType,
         (typeof MONSTER_DEFS)[MonsterType],
       ][]
-    ).filter(([, d]) => d.weight > 0 && depth >= d.minDepth);
-    const totalWeight = pool.reduce((sum, [, d]) => sum + d.weight, 0);
+    )
+      .filter(([, d]) => d.weight > 0 && depth >= d.minDepth)
+      .map(
+        // Tenths keep theme multipliers exact under the integer roll.
+        ([type, d]) =>
+          [
+            type,
+            Math.round(d.weight * (theme.monsterWeights[type] ?? 1) * 10),
+          ] as const,
+      );
+    const totalWeight = pool.reduce((sum, [, weight]) => sum + weight, 0);
     const pickType = (): MonsterType => {
       let r = RNG.int(Math.max(1, totalWeight));
-      for (const [type, d] of pool) {
-        r -= d.weight;
+      for (const [type, weight] of pool) {
+        r -= weight;
         if (r < 0) return type;
       }
       return MonsterType.MUTANT;
@@ -1294,8 +1329,13 @@ export class Game {
     spawnItems(per(1800), ItemType.PANIC_BUTTON);
     spawnItems(per(1500), ItemType.HOLOWALL);
 
-    // Spawn utility bot: 0 or 1 per floor (50% chance), far from start
-    if (RNG.chance(0.5)) {
+    for (const { type, tilesPerDrop, amount } of theme.loot) {
+      spawnItems(per(tilesPerDrop), type, amount);
+    }
+
+    // Spawn utility bots far from start: a coin flip, plus theme caretakers.
+    const botCount = theme.caretakerBots + Number(RNG.chance(0.5));
+    for (let bot = 0; bot < botCount; bot++) {
       for (let attempt = 0; attempt < 20 && freeTiles.length > 0; attempt++) {
         const tileIndex = RNG.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
@@ -1423,7 +1463,7 @@ export class Game {
           ? "You enter the cool shelter of the park grotto."
           : snapshot.depth === 1
             ? "You enter the Megacorp research facility."
-            : `You descend into level ${this.state.depth}.`,
+            : arrivalMessage(this.state.depth),
     );
   }
 

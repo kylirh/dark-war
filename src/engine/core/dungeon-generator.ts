@@ -14,6 +14,9 @@
 import { TileType, WallSet } from "../types";
 import { RandomNumberGenerator } from "../utils/rng";
 import { idxFor, inBoundsFor, passableFor } from "../utils/helpers";
+import { facilityFloorForDepth } from "../content/facility-floor-defs";
+import { generateHydroponicsDeck } from "./hydroponics-generator";
+import type { SemanticCellIds } from "./world-semantics";
 
 export interface Rect {
   x: number;
@@ -22,8 +25,13 @@ export interface Rect {
   h: number;
 }
 
+/** Semantic layers laid over a tile, such as a planting bed on open floor. */
+export type CellDressing = Partial<SemanticCellIds>;
+
 export interface GeneratedDungeon {
   map: TileType[];
+  /** Extra semantics by cell index, for detail a TileType cannot carry. */
+  dressing: ReadonlyMap<number, CellDressing>;
   width: number;
   height: number;
   start: [number, number];
@@ -40,18 +48,25 @@ const ROOM_PADDING = 1; // empty tiles required between rooms
  *
  * @param width  Level width in tiles.
  * @param height Level height in tiles.
- * @param _depth Unused for now, but kept in the signature so future generators
- *               can theme levels (cave-heavy, larger, more loops) by how deep
- *               the player is.
+ * @param depth  Selects the floor theme (see content/facility-floor-defs).
  * @param rng    Seeded generator; the same seed yields the same dungeon.
  */
 export function generateDungeon(
   width: number,
   height: number,
-  _depth: number,
+  depth: number,
   rng: RandomNumberGenerator,
   anchors?: { upstairs: [number, number]; downstairs: [number, number] },
 ): GeneratedDungeon {
+  const theme = facilityFloorForDepth(depth);
+  if (theme.id === "hydroponics") {
+    return {
+      ...generateHydroponicsDeck(width, height, rng, anchors),
+      floorVariant: theme.floorVariant ?? 0,
+      wallSet: theme.wallSet ?? "concrete",
+    };
+  }
+
   const map = new Array<TileType>(width * height).fill(TileType.WALL);
   const set = (x: number, y: number, tile: TileType): void => {
     if (inBoundsFor(x, y, width, height)) map[idxFor(x, y, width)] = tile;
@@ -143,6 +158,7 @@ export function generateDungeon(
 
   return {
     map,
+    dressing: new Map(),
     width,
     height,
     start,
