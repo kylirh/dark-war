@@ -17,6 +17,10 @@ import {
 } from "./preferences";
 import { Sound } from "./sound";
 import { LobbyPlayer } from "../../net/multiplayer-client";
+import {
+  currentPageProtocol,
+  resolveServerAddress,
+} from "../../net/server-address";
 import { escapeHtml } from "./html-escape";
 import {
   SERVER_LIST_ERROR,
@@ -80,7 +84,7 @@ interface GameMenuOptions {
     playerName: string,
     resume: boolean,
   ) => void;
-  onMultiplayerJoin?: (ip: string, port: number, playerName: string) => void;
+  onMultiplayerJoin?: (serverUrl: string, playerName: string) => void;
   onMultiplayerStartGame?: () => void;
   onMultiplayerLeaveLobby?: () => void;
   onMultiplayerGetServers?: () => Promise<DiscoveredServer[]>;
@@ -317,7 +321,7 @@ export class GameMenu {
                   '<button class="imb-pause-option" data-mp-action="browse" type="button">Find Games on LAN</button>'
                 : ""
             }
-            <button class="imb-pause-option" data-mp-action="join-ip" type="button">Join by IP Address</button>
+            <button class="imb-pause-option" data-mp-action="join-ip" type="button">Join by Address</button>
           </div>
           <p class="imb-mp-hint">Play with others on your local network — no internet required.</p>
         </div>
@@ -360,11 +364,11 @@ export class GameMenu {
           <button class="imb-btn" id="mp-refresh-btn" type="button">Refresh</button>
         </div>
 
-        <!-- ── Join by IP view ── -->
+        <!-- ── Join by address view ── -->
         <div class="imb-pause-view hidden" data-pause-view="join-ip">
           <div class="imb-settings-header">
             <button class="imb-btn imb-back-btn" data-mp-back="multiplayer" type="button">Back</button>
-            <h3>Join by IP Address</h3>
+            <h3>Join by Address</h3>
           </div>
           <div class="imb-settings-stack">
             <div class="imb-input-row">
@@ -372,11 +376,11 @@ export class GameMenu {
               <input class="imb-text-input" id="mp-join-name" type="text" maxlength="24" placeholder="Player" />
             </div>
             <div class="imb-input-row">
-              <label for="mp-join-ip">Host IP Address</label>
-              <input class="imb-text-input" id="mp-join-ip" type="text" maxlength="64" placeholder="192.168.1.x" />
+              <label for="mp-join-address">Server Address</label>
+              <input class="imb-text-input" id="mp-join-address" type="text" maxlength="255" placeholder="192.168.1.x or wss://..." autocapitalize="off" spellcheck="false" />
             </div>
             <div class="imb-input-row">
-              <label for="mp-join-port">Port</label>
+              <label for="mp-join-port">Port (optional)</label>
               <input class="imb-text-input" id="mp-join-port" type="text" maxlength="6" placeholder="7777" />
             </div>
             <div id="mp-join-status" class="imb-mp-status hidden" role="status" aria-live="polite"></div>
@@ -596,7 +600,7 @@ export class GameMenu {
       this.refreshServerList();
     });
 
-    // Join by IP
+    // Join by address
     document.getElementById("mp-join-btn")?.addEventListener("click", () => {
       this.handleJoinByIp();
     });
@@ -691,8 +695,7 @@ export class GameMenu {
         ) as HTMLInputElement | null;
         const playerName = sanitizeName(nameInput?.value ?? "Player");
         this.mpPlayerName = playerName;
-        this.setMpStatus("browse", "Connecting...");
-        this.options.onMultiplayerJoin?.(server.ip, server.port, playerName);
+        this.joinServer("browse", server.ip, String(server.port), playerName);
       });
     });
   }
@@ -719,29 +722,36 @@ export class GameMenu {
     const nameInput = document.getElementById(
       "mp-join-name",
     ) as HTMLInputElement | null;
-    const ipInput = document.getElementById(
-      "mp-join-ip",
+    const addressInput = document.getElementById(
+      "mp-join-address",
     ) as HTMLInputElement | null;
     const portInput = document.getElementById(
       "mp-join-port",
     ) as HTMLInputElement | null;
 
     const playerName = sanitizeName(nameInput?.value ?? "") || "Player";
-    const ip = ipInput?.value.trim() ?? "";
-    const port = Number.parseInt(portInput?.value ?? "7777", 10);
-
-    if (!ip) {
-      this.setMpStatus("join", "Please enter a host IP address.");
-      return;
-    }
-    if (!Number.isFinite(port) || port < 1 || port > 65535) {
-      this.setMpStatus("join", "Invalid port number.");
-      return;
-    }
-
     this.mpPlayerName = playerName;
-    this.setMpStatus("join", "Connecting...");
-    this.options.onMultiplayerJoin?.(ip, port, playerName);
+    this.joinServer(
+      "join",
+      addressInput?.value ?? "",
+      portInput?.value ?? "",
+      playerName,
+    );
+  }
+
+  private joinServer(
+    view: "browse" | "join",
+    address: string,
+    port: string,
+    playerName: string,
+  ): void {
+    const server = resolveServerAddress(address, port, currentPageProtocol());
+    if (!server.ok) {
+      this.setMpStatus(view, server.error);
+      return;
+    }
+    this.setMpStatus(view, "Connecting...");
+    this.options.onMultiplayerJoin?.(server.url, playerName);
   }
 
   private handleLeaveLobby(): void {
@@ -1163,11 +1173,7 @@ export class GameMenu {
       const nameInput = document.getElementById(
         "mp-join-name",
       ) as HTMLInputElement | null;
-      const portInput = document.getElementById(
-        "mp-join-port",
-      ) as HTMLInputElement | null;
       if (nameInput && !nameInput.value) nameInput.value = this.mpPlayerName;
-      if (portInput && !portInput.value) portInput.value = "7777";
     }
 
     if (this.pauseMenuView !== "main") {

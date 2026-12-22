@@ -112,7 +112,7 @@ To return, choose **Multiplayer → Host a Game** on the same desktop profile,
 enter the same game name, select **Resume Shared World by Name**, then **Start Game**.
 The regular **Start Hosting** button in the main menu opens the ordinary LAN room.
 
-**Join a friend.** Choose **Multiplayer → Find Games on LAN** or **Join by IP Address**
+**Join a friend.** Choose **Multiplayer → Find Games on LAN** or **Join by Address**
 (port 7777). Browsers support joining a reachable address only. Hosting and
 automatic discovery require the desktop app. Use a trusted network. Closing
 the host window ends the session.

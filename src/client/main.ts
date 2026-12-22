@@ -835,14 +835,16 @@ class DarkWar {
         // Pre-connected: just wire up callbacks and start rendering
         this.setupOnlineClientCallbacks(options.multiplayerClient);
         this.ui.showAlert("Multiplayer game starting...");
+        this.finishInitialGameStartup();
       } else {
-        // URL-param based connection (legacy / dev mode)
+        // URL-param based connection (legacy / dev mode). Startup clears alerts,
+        // so finish it first or an immediately refused address goes unexplained.
+        this.finishInitialGameStartup();
         this.ui.showAlert(
           `Connecting to ${this.multiplayerConfig.serverUrl} (${this.multiplayerConfig.roomId})...`,
         );
         this.connectToMultiplayer();
       }
-      this.finishInitialGameStartup();
     } else {
       if (BROWSER_DEVELOPMENT) {
         this.checkpointBeforeReload = () => {
@@ -1059,9 +1061,11 @@ class DarkWar {
       })
       .then((result) => {
         if (!result.ok)
-          this.ui.showAlert("LAN discovery unavailable. Join by IP.");
+          this.ui.showAlert("LAN discovery unavailable. Join by address.");
       })
-      .catch(() => this.ui.showAlert("LAN discovery unavailable. Join by IP."));
+      .catch(() =>
+        this.ui.showAlert("LAN discovery unavailable. Join by address."),
+      );
     void native
       .serverGetLocalIps()
       .catch(() => [])
@@ -4292,8 +4296,8 @@ class MainMenuApp implements DarkWarApplication {
       // Multiplayer callbacks
       onMultiplayerHost: (gameName, playerName, resume) =>
         this.handleMultiplayerHost(gameName, playerName, resume),
-      onMultiplayerJoin: (ip, port, playerName) =>
-        this.handleMultiplayerJoin(ip, port, playerName),
+      onMultiplayerJoin: (serverUrl, playerName) =>
+        this.handleMultiplayerJoin(serverUrl, playerName),
       onMultiplayerStartGame: () => this.handleMultiplayerStartGame(),
       onMultiplayerLeaveLobby: () => this.handleMultiplayerLeave(),
       onMultiplayerGetServers: () => this.handleGetServers(),
@@ -4379,16 +4383,13 @@ class MainMenuApp implements DarkWarApplication {
     }
   }
 
-  private handleMultiplayerJoin(
-    ip: string,
-    port: number,
-    playerName: string,
-  ): void {
+  private handleMultiplayerJoin(serverUrl: string, playerName: string): void {
     if (this.disposed) return;
     this.mpPlayerName = playerName;
     this.mpIsHosting = false;
-    this.connectMultiplayerClient(`ws://${ip}:${port}`, "default", playerName);
+    // Set first: connecting can fail synchronously and report its own status.
     this.gameMenu.setMultiplayerConnectionState("connecting");
+    this.connectMultiplayerClient(serverUrl, "default", playerName);
   }
 
   private handleMultiplayerStartGame(): void {
@@ -4473,8 +4474,9 @@ class MainMenuApp implements DarkWarApplication {
 
     client.onDisconnected(() => {
       if (this.disposed) return;
+      // Keep the reference: the client retries on its own, and only a tracked
+      // client can be cancelled by leaving or by joining another address.
       if (this.mpClient === client) {
-        this.mpClient = null;
         this.gameMenu.setMultiplayerConnectionState("disconnected");
         this.gameMenu.setMultiplayerStatusMessage("Disconnected from server.");
       }
