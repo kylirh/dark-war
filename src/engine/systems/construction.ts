@@ -108,6 +108,8 @@ function cellProblem(
     protectRepairSite(state, x, y)
   )
     return "Keep access clear.";
+  if (state.memorials.some((stone) => stone.x === x && stone.y === y))
+    return "A gravestone stands here.";
   if (
     plane.layers.fixture[i] !== FixtureType.NONE ||
     plane.layers.structure[i] !== StructureType.NONE ||

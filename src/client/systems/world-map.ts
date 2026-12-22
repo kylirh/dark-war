@@ -55,11 +55,12 @@ export type WorldMapLandmarkKind =
   | "npc"
   | "enemy"
   | "tombstone"
+  | "death-loot"
   | "sign";
 
 interface WorldMapLandmarkStyle {
   color: string;
-  shape: "circle" | "diamond" | "square" | "triangle";
+  shape: "circle" | "diamond" | "dot" | "headstone" | "square" | "triangle";
 }
 
 const WORLD_MAP_LANDMARK_STYLES: Record<
@@ -71,7 +72,8 @@ const WORLD_MAP_LANDMARK_STYLES: Record<
   portal: { color: "#f3c969", shape: "diamond" },
   npc: { color: "#f3a071", shape: "circle" },
   enemy: { color: "#ed7373", shape: "triangle" },
-  tombstone: { color: "#c6b8d8", shape: "square" },
+  tombstone: { color: "#c6b8d8", shape: "headstone" },
+  "death-loot": { color: "#ff9d7a", shape: "dot" },
   sign: { color: "#f4dd8b", shape: "square" },
 };
 
@@ -293,7 +295,7 @@ function entityLandmarkKind(
     return entity.id === state.player.id ? "player" : "other-player";
   }
   if (entity.kind === EntityKind.ITEM && entity.deathDrop) {
-    return "tombstone";
+    return "death-loot";
   }
   if (entity.kind === EntityKind.MONSTER) {
     if (entity.peaceful || entity.social || entity.interactable) return "npc";
@@ -328,6 +330,13 @@ function drawLandmark(
     context.moveTo(x, y - radius);
     context.lineTo(x + radius, y + radius);
     context.lineTo(x - radius, y + radius);
+  } else if (style.shape === "headstone") {
+    context.arc(x, y, radius, Math.PI, 0);
+    context.lineTo(x + radius, y + radius);
+    context.lineTo(x - radius, y + radius);
+  } else if (style.shape === "dot") {
+    // Small enough to leave a gravestone on the same cell visible around it.
+    context.arc(x, y, radius * 0.5, 0, Math.PI * 2);
   } else if (style.shape === "square") {
     context.rect(x - radius, y - radius, radius * 2, radius * 2);
   } else {
@@ -475,6 +484,9 @@ export class WorldMap {
     }
     for (const sign of state.signs) {
       this.drawWorldMarker(state, mapWindow, mapRect, sign.x, sign.y, "sign");
+    }
+    for (const { x, y } of state.memorials) {
+      this.drawWorldMarker(state, mapWindow, mapRect, x, y, "tombstone");
     }
 
     for (const entity of state.entities) {

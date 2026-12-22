@@ -19,7 +19,11 @@ export function applyFallLandingDamage(state: GameState, player: Player): void {
     haltDyingPlayer(state, player);
     pushEvent(state, {
       type: EventType.PLAYER_DEATH,
-      data: { type: "PLAYER_DEATH", playerId: player.id },
+      data: {
+        type: "PLAYER_DEATH",
+        playerId: player.id,
+        deathCause: `Fell ${floors} ${floors === 1 ? "floor" : "floors"}`,
+      },
     });
   }
 }

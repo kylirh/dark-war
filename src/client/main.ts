@@ -29,7 +29,12 @@ import {
 import { CommandPrompt } from "./systems/command-prompt";
 import { DevelopmentCommands } from "./systems/development-commands";
 import { wrapDelta } from "../engine/utils/wrap";
+import { portalAt } from "../engine/core/world-space";
 import { findReadableSign } from "../engine/systems/simulation/signs";
+import {
+  findReadableMemorials,
+  memorialYieldsToTile,
+} from "../engine/systems/simulation/memorials";
 import { FrameProfiler } from "./systems/frame-profiler";
 import {
   takeDevelopmentCheckpoint,
@@ -207,7 +212,7 @@ type ConstructionTarget =
     };
 
 type ClickInteraction = {
-  kind: "sign" | "npc" | "fixture" | "pickup";
+  kind: "sign" | "npc" | "fixture" | "pickup" | "memorial";
   gridX: number;
   gridY: number;
   id?: string;
@@ -517,6 +522,11 @@ class DarkWar {
       const action = { type: "CRAFT", recipeId } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);
       else this.runOfflinePlayerCommand(CommandType.CRAFT, action);
+    },
+    onRemoveMemorial: (memorialId) => {
+      const action = { type: "REMOVE_MEMORIAL", memorialId } as const;
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.REMOVE_MEMORIAL, action);
     },
     onClose: () => {
       this.game.clearSignView();
@@ -1825,6 +1835,23 @@ class DarkWar {
       });
       return;
     }
+    // Remaining loot, crops, doors, and stairs on the cell all come first.
+    const portal = portalAt(
+      state.portals,
+      { spaceId: state.worldSpaceId, planeId: state.worldPlaneId },
+      tileX,
+      tileY,
+    );
+    if (
+      (visible || state.explored.has(index)) &&
+      !hasCrop &&
+      !portal &&
+      !memorialYieldsToTile(tileType) &&
+      state.memorials.some((stone) => stone.x === tileX && stone.y === tileY)
+    ) {
+      this.approachInteraction(state, { ...target, kind: "memorial" });
+      return;
+    }
     const path = findPathToClosestReachable(
       state.player.gridX,
       state.player.gridY,
@@ -1862,7 +1889,9 @@ class DarkWar {
     if (
       kind !== "pickup" &&
       inReach &&
-      (kind !== "sign" || findReadableSign(state, player, gridX, gridY))
+      (kind !== "sign" || findReadableSign(state, player, gridX, gridY)) &&
+      (kind !== "memorial" ||
+        findReadableMemorials(state, player, gridX, gridY).length > 0)
     ) {
       this.handleInteractAt(gridX, gridY, id);
       return;

@@ -41,6 +41,9 @@ export class PlayerEntity extends GameEntity {
   /** Simulation tick at which the next resting heal should occur */
   public restNextHealTick?: number;
 
+  /** Public multiplayer name, stamped by the authoritative server */
+  public displayName?: string;
+
   /** Number of keycards held */
   public keys: number;
 
@@ -179,6 +182,7 @@ export class PlayerEntity extends GameEntity {
    */
   public resetForRespawn(): void {
     const id = this.id;
+    const displayName = this.displayName;
     const hpMax = this.hpMax;
     const sight = this.sight;
     const score = this.score;
@@ -191,6 +195,7 @@ export class PlayerEntity extends GameEntity {
     Object.assign(this, starter);
 
     this.id = id;
+    this.displayName = displayName;
     this.hpMax = hpMax;
     this.hp = hpMax;
     this.sight = sight;
