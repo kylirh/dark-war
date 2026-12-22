@@ -65,7 +65,7 @@ save, and equipment rules.
 
 ### Prerequisites
 
-- **Node.js** (v18 or higher recommended)
+- **Node.js** (v22.12 or higher; see [`.node-version`](.node-version) for the pinned development version)
 - **npm** (comes with Node.js)
 
 ### Installation
