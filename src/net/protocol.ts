@@ -25,7 +25,7 @@ import { worldAddressKey } from "../engine/core/world-space";
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
 
 /** Four quarter turns, then the same four after reflection. */
 export const BUILD_ROTATION_COUNT = 8;
