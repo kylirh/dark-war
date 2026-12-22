@@ -283,7 +283,7 @@ records checks for each slice and the remaining player feedback goals.
 
 ## Surface construction
 
-Implemented locally on `feature/construction` from `29168a66`. The Matter
+Integrated on `main` from `feature/construction`. The Matter
 Manipulator supports shared terrain edits and construction, including a
 walk-up crafting shed, tower and cedar. See the [controls](../README.md#building-with-the-matter-manipulator)
 and [construction architecture](ARCHITECTURE.md#construction). Use fresh
@@ -339,7 +339,7 @@ files without coordination. Before starting:
 | Browser dev | `main`         | Live stylesheet updates and a tab-local checkpoint for offline reloads             | implemented | Production browser and desktop builds use the standard save flow  |
 | Spaceflight | `main`         | [Ground and flight engine, combat, trade and co-op](#spaceflight-expansion)        | implemented | Merged and validated with LAN smoke coverage.                     |
 | Vehicles    | `main`         | [Shared hover Taurus driving playtest](#surface-vehicle-expansion)                 | implemented | [Slice reviews](reviews/2026-12-14-vehicle-implementation.md)     |
-| Building    | Local worktree | [Matter Manipulator and tall objects](#surface-construction)                       | implemented | Suite, builds, Electron, browser and two-client LAN smoke         |
+| Building    | `main`         | [Matter Manipulator and tall objects](#surface-construction)                       | implemented | Suite, builds, Electron, browser and two-client LAN smoke         |
 | Next        | unassigned     | Ordinary game content and product expansion                                        | open        | Build on the completed foundations                                |
 
 ## Repository maintenance — 2026-11-21
