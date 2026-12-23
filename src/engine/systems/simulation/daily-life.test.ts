@@ -84,8 +84,20 @@ function reasonFor(actor: Monster, goal: AgentGoal): string | undefined {
 const doing = (actor: Monster, goal: AgentGoal) => (): boolean =>
   actor.agent?.currentGoal === goal && actor.agent.activity?.underway === true;
 
-function spawnMutant(state: GameState, x: number, y: number): Monster {
+/**
+ * A hostile creature rooted to the spot. Mutants wander at random, and one that
+ * strays out of earshot before a settler next looks around is no longer a threat.
+ */
+function spawnRootedMutant(state: GameState, x: number, y: number): Monster {
   const mutant = new MonsterEntity(x, y, MonsterType.MUTANT, 1);
+  for (const axis of ["velocityX", "velocityY"] as const) {
+    Object.defineProperty(mutant, axis, {
+      configurable: true,
+      enumerable: true,
+      get: () => 0,
+      set: () => {},
+    });
+  }
   state.entityManager.spawn(mutant);
   return mutant as Monster;
 }
@@ -192,9 +204,7 @@ describe("interruptions", () => {
     const world = repairing();
     const { state, marda } = world;
     const { targetX, targetY } = marda.agent!.activity!;
-    const mutant = spawnMutant(state, marda.gridX, marda.gridY + 3);
-    // Hold it still, so the only question is what Marda does about it.
-    mutant.nextActTick = Infinity;
+    const mutant = spawnRootedMutant(state, marda.gridX, marda.gridY + 3);
     run(world, 10);
     expect(marda.agent?.currentGoal).toBe("flee");
     expect(reasonFor(marda, "flee")).toBe("hostile nearby");
@@ -253,7 +263,7 @@ describe("interruptions", () => {
     startConversation(state, state.player, marda);
     run(world, 10);
     expect(marda.agent?.currentGoal).toBe("converse");
-    spawnMutant(state, marda.gridX + 3, marda.gridY);
+    spawnRootedMutant(state, marda.gridX + 3, marda.gridY);
     run(world, 10);
     expect(marda.agent?.currentGoal).toBe("flee");
   });
@@ -272,7 +282,7 @@ describe("interruptions", () => {
     );
     run(world, 10);
     expect(isAsleep(bram)).toBe(true);
-    spawnMutant(state, bram.gridX, bram.gridY + 1);
+    spawnRootedMutant(state, bram.gridX, bram.gridY + 1);
     run(world, 10);
     expect(bram.agent?.currentGoal).toBe("flee");
   });
@@ -344,7 +354,7 @@ describe("looking out for each other", () => {
   it("keeps away while there is danger beside the friend", () => {
     const world = neighbours();
     const { state, marda, bram } = world;
-    spawnMutant(state, marda.gridX - 4, marda.gridY + 1).nextActTick = Infinity;
+    spawnRootedMutant(state, marda.gridX - 4, marda.gridY + 1);
     run(world, 5);
     expect(bram.agent?.currentGoal).not.toBe("help");
     expect(reasonFor(bram, "help")).toBe("too dangerous near Marda");
