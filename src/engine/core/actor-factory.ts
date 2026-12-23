@@ -9,6 +9,7 @@
 
 import { MonsterEntity } from "../entities/monster-entity";
 import { MonsterType } from "../types";
+import { createNeeds } from "../systems/simulation/needs";
 import { WorldAddress, worldAddressKey } from "./world-space";
 
 /**
@@ -17,8 +18,6 @@ import { WorldAddress, worldAddressKey } from "./world-space";
  * a different id.
  */
 export const WORKSHOP_BUILDER_ID = "npc:outside/surface:workshop-builder";
-const BUILDER_WORK_TICKS = 900;
-const BUILDER_REST_TICKS = 300;
 
 /** Stable provenance key for one authored or prefab-backed spawn marker. */
 export function stableSpawnMarkerId(
@@ -44,7 +43,7 @@ function configureBuilder(
   builder: MonsterEntity,
   gridX: number,
   gridY: number,
-  phaseOffset: number,
+  routineId: string,
 ): void {
   builder.peaceful = true;
   builder.interactable = { affordances: ["talk"] };
@@ -62,12 +61,9 @@ function configureBuilder(
       y: gridY,
     },
     workRadius: 12,
-    schedule: {
-      workTicks: BUILDER_WORK_TICKS,
-      restTicks: BUILDER_REST_TICKS,
-      phaseOffset,
-    },
   };
+  builder.routine = { defId: routineId };
+  builder.needs = createNeeds();
 }
 
 /** Build the peaceful workshop builder at a grid cell. */
@@ -84,7 +80,7 @@ export function createWorkshopBuilder(
   builder.id = WORKSHOP_BUILDER_ID;
   builder.name = "Marda";
   builder.social = { defId: "settler.workshop-builder" };
-  configureBuilder(builder, gridX, gridY, 0);
+  configureBuilder(builder, gridX, gridY, "settler.workshop-builder");
   return builder;
 }
 
@@ -108,6 +104,6 @@ export function createParkBuilder(
   builder.id = stableId;
   builder.name = "Bram";
   builder.social = { defId: "settler.park-builder" };
-  configureBuilder(builder, gridX, gridY, 600);
+  configureBuilder(builder, gridX, gridY, "settler.park-builder");
   return builder;
 }

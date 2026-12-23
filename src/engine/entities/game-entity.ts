@@ -5,6 +5,8 @@ import {
   InteractableComponent,
   AgentComponent,
   OccupationComponent,
+  NeedsComponent,
+  RoutineComponent,
 } from "../types";
 import { Body } from "detect-collisions";
 
@@ -54,6 +56,12 @@ export abstract class GameEntity {
 
   /** Stable authored occupation and home/work region. */
   public occupation?: OccupationComponent;
+
+  /** Tiredness, hunger and loneliness, for actors that feel them. */
+  public needs?: NeedsComponent;
+
+  /** Reference to an authored daily routine. */
+  public routine?: RoutineComponent;
 
   /** Peaceful actors never initiate combat (civilians, won-over creatures). */
   public peaceful?: boolean;

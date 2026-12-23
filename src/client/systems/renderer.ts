@@ -2,6 +2,7 @@ import { WRECKS } from "../../engine/core/salvage-yard";
 import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
+import { isAsleep } from "../../engine/systems/simulation/daily-life";
 import { getWaterTarget } from "../../engine/systems/simulation/farming";
 import {
   WebGLRenderer,
@@ -2710,6 +2711,12 @@ export class Renderer {
         (entity as any).type === MonsterType.CYBERCOP
       ) {
         sprite.alpha = 0.22;
+      } else if (isAsleep(entity)) {
+        // Lie down: tip the standing sprite over, centred on the same cell.
+        sprite.rotation = -Math.PI / 2;
+        sprite.x += frame.renderHeight / 2;
+        sprite.y -= Math.max(0, CELL_CONFIG.h - frame.renderWidth) / 2;
+        sprite.y -= frame.renderWidth / 2;
       }
 
       if (isTriCorne) {

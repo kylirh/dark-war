@@ -17,9 +17,11 @@ import {
 } from "../../types";
 import { pushEvent } from "./sim-helpers";
 import { grantCoreDevice } from "./events";
+import { ROUTINE_DEFS } from "../../content/routine-defs";
 import { SOCIAL_DEFS } from "../../content/social-defs";
 import { deterministicChoice } from "../../utils/deterministic-roll";
 import { getSocialFacts } from "./conversation";
+import { isAsleep } from "./daily-life";
 import { advanceAgentDecisionEpoch } from "./agent-decisions";
 
 /** Whether an entity can currently be talked to. */
@@ -70,6 +72,9 @@ export function resolveTalk(
   const def = SOCIAL_DEFS[social.defId];
   if (!def) return;
 
+  const groggy =
+    target.routine && ROUTINE_DEFS[target.routine.defId]?.lines.groggy;
+  const greetings = groggy?.length && isAsleep(target) ? groggy : def.greeting;
   const facts =
     actor.kind === EntityKind.PLAYER
       ? getSocialFacts(state, actor.id, target.id)
@@ -99,7 +104,7 @@ export function resolveTalk(
         decisionEpoch: advanceAgentDecisionEpoch(target),
         purpose: "social-greeting",
       },
-      def.greeting,
+      greetings,
     ),
   );
 

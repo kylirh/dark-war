@@ -178,12 +178,43 @@ export type AgentGoal =
   | "follow"
   | "flee"
   | "converse"
-  | "companion";
+  | "companion"
+  | "eat"
+  | "sleep"
+  | "socialize"
+  | "help";
 
 export interface AgentDecisionScore {
   goal: AgentGoal;
   score: number;
   reason: string;
+}
+
+/** One errand: go somewhere, then do something there until it is finished. */
+export interface AgentActivity {
+  kind: "repair" | "tend" | "eat" | "sleep" | "socialize" | "help";
+  targetX: number;
+  targetY: number;
+  /** The actor being helped, for activities aimed at someone. */
+  targetId?: string;
+  /** Absent while still on the way. */
+  underway?: boolean;
+  /** Last cell reached and when, so a stuck walker can give up. */
+  progress?: { cell: number; tick: number };
+}
+
+/** Bodily and social needs. Each runs from 0 (desperate) to 100 (content). */
+export interface NeedsComponent {
+  energy: number;
+  food: number;
+  company: number;
+  /** World-clock time, in hours since day 0, that these values describe. */
+  asOfHour: number;
+}
+
+/** Daily routine, authored in `ROUTINE_DEFS`. */
+export interface RoutineComponent {
+  defId: string;
 }
 
 /** Persisted, inspectable decision state for an entity that chooses actions. */
@@ -193,12 +224,14 @@ export interface AgentComponent {
   /** Earliest simulation tick at which the current goal may be reconsidered. */
   nextDecisionTick: number;
   currentGoal: AgentGoal;
-  /** Current multi-step work target, if the goal requires one. */
-  activity?: {
-    kind: "repair";
-    targetX: number;
-    targetY: number;
-  };
+  /** What the actor is doing about its goal, if the goal has a destination. */
+  activity?: AgentActivity;
+  /** Ordinary activity set aside by an interruption, to be picked up again. */
+  suspended?: { goal: AgentGoal; activity: AgentActivity };
+  /** Destinations that recently failed, with a growing wait before a retry. */
+  blocked?: { key: string; attempts: number; retryTick: number }[];
+  /** Entity this actor is currently running from. */
+  threatId?: string;
   /** Last scored candidates, retained for the development inspector. */
   lastDecision?: {
     tick: number;
@@ -217,11 +250,6 @@ export interface OccupationComponent {
     y: number;
   };
   workRadius: number;
-  schedule: {
-    workTicks: number;
-    restTicks: number;
-    phaseOffset: number;
-  };
 }
 
 /**
@@ -370,6 +398,10 @@ export interface BaseEntity {
   agent?: AgentComponent;
   /** Stable authored job and home/work region. */
   occupation?: OccupationComponent;
+  /** Tiredness, hunger and loneliness, for actors that feel them. */
+  needs?: NeedsComponent;
+  /** Reference to an authored daily routine. */
+  routine?: RoutineComponent;
   /** Peaceful actors never initiate combat (civilians, won-over creatures). */
   peaceful?: boolean;
 }

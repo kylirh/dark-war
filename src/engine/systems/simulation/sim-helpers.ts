@@ -310,6 +310,17 @@ export function getActionCost(
   return 1;
 }
 
+/** Whether any player is currently in a conversation with this actor. */
+export function isSpeakerInConversation(
+  state: GameState,
+  speakerId: string,
+): boolean {
+  for (const session of state.conversations.values()) {
+    if (session.speakerId === speakerId) return true;
+  }
+  return false;
+}
+
 /**
  * Quantize an angle in radians to one of the eight neighbour offsets.
  *

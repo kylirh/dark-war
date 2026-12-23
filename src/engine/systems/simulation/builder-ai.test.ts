@@ -35,7 +35,7 @@ describe("builder occupation", () => {
 
     updateMonsterSteering(state);
     expect(marda.agent?.currentGoal).toBe("work");
-    expect(marda.agent?.activity).toEqual({
+    expect(marda.agent?.activity).toMatchObject({
       kind: "repair",
       targetX,
       targetY,
