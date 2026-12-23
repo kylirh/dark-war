@@ -1152,7 +1152,7 @@ export const MAP_HEIGHT = 36;
 export const OUTSIDE_MAP_WIDTH = 128;
 export const OUTSIDE_MAP_HEIGHT = 72;
 
-export type WallSet = "concrete" | "wood";
+export type WallSet = "concrete" | "wood" | "greenhouse";
 
 /**
  * Cumulative damage thresholds (in hits) that drive tile rendering states.

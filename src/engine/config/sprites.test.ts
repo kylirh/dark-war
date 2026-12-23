@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { ItemType, TileType } from "../types";
 import {
+  basinCurbCoordinate,
+  doorAutotileCoordinate,
   holeAutotileCoordinate,
   PLAYER_IDLE_FRAMES,
   PLAYER_WALK_FRAMES,
@@ -33,6 +35,18 @@ describe("autotile sprite coordinates", () => {
       x: 6,
       y: 34,
     });
+  });
+
+  it("gives the greenhouse material its own wall, door and curb rows", () => {
+    expect(wallAutotileCoordinate("wall_greenhouse_damaged_2", 15)).toEqual({
+      x: 7,
+      y: 113,
+    });
+    expect(
+      doorAutotileCoordinate(TileType.DOOR_LOCKED, "greenhouse", 10),
+    ).toEqual({ x: 10, y: 119 });
+    // North, east, south and west blob bits pack into the four mask columns.
+    expect(basinCurbCoordinate(1 | 4 | 16 | 64)).toEqual({ x: 15, y: 121 });
   });
 
   it("maps every hole mask across one atlas row", () => {

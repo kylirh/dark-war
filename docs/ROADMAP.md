@@ -343,6 +343,7 @@ files without coordination. Before starting:
 | LAN         | Local changes  | Open an active solo world to LAN, resume named checkpoints and hide unavailable hosting controls | implemented | Desktop host and browser guest, rollback and restore checks      |
 | World clock | `main`         | #72: [shared date, day and night](WORLD-CLOCK.md) for every plane, saves and LAN                 | implemented | Protocol 35. City lighting, streetlights and clock display       |
 | Next        | unassigned     | Ordinary game content and product expansion                                                      | open        | Build on the completed foundations                               |
+| World       | `main`         | Issue #60, first slice: hydroponics deck theme for MegaCorp floors 4 and deeper                  | done        | Cave, mine and wasteland themes remain                           |
 
 ## Repository maintenance — 2026-11-21
 
