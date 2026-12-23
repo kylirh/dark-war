@@ -7,6 +7,7 @@
  * ledger, and the component wiring each builder depends on to be talkable.
  */
 
+import { ROUTINE_DEFS } from "../content/routine-defs";
 import { describe, it, expect, vi } from "vitest";
 import {
   WORKSHOP_BUILDER_ID,
@@ -123,7 +124,7 @@ describe("actor-factory", () => {
         x: 10,
         y: 20,
       });
-      expect(builder.occupation?.schedule.phaseOffset).toBe(0);
+      expect(builder.routine).toEqual({ defId: "settler.workshop-builder" });
     });
   });
 
@@ -148,7 +149,7 @@ describe("actor-factory", () => {
         x: 15,
         y: 25,
       });
-      expect(builder.occupation?.schedule.phaseOffset).toBe(600);
+      expect(builder.routine).toEqual({ defId: "settler.park-builder" });
     });
   });
 
@@ -182,14 +183,11 @@ describe("actor-factory", () => {
       }
     });
 
-    it("stagger their work schedules so the two are not in lockstep", () => {
+    it("keep different hours so the two are not in lockstep", () => {
       const marda = createWorkshopBuilder(1, 2);
       const bram = createParkBuilder(3, 4, "id");
-      expect(bram.occupation?.schedule.phaseOffset).not.toBe(
-        marda.occupation?.schedule.phaseOffset,
-      );
-      expect(marda.occupation?.schedule.workTicks).toBe(
-        bram.occupation?.schedule.workTicks,
+      expect(ROUTINE_DEFS[marda.routine!.defId].blocks).not.toEqual(
+        ROUTINE_DEFS[bram.routine!.defId].blocks,
       );
     });
 

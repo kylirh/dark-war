@@ -159,8 +159,10 @@ player's conversation view and private facts.
 
 Agent goals are chosen on a slow cadence with stateless keyed rolls, a persisted
 per-actor decision epoch, and retained candidate-score breakdowns for inspection.
-Marda uses the existing pathfinding and repair executors inside an authored work
-region. Snagglepuss uses relationship-aware hostility, bargaining, recruitment,
+Settlers use the existing pathfinding and repair executors inside an authored
+work region, and `needs` plus `routine` components give them meals, bedtimes and
+company on the shared world clock. See
+[daily life](ACTORS-AND-SOCIAL-SYSTEMS.md#daily-life-needs-routines-and-friendship). Snagglepuss uses relationship-aware hostility, bargaining, recruitment,
 companion, theft, and betrayal activities without changing its physical entity
 type.
 

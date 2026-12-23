@@ -296,6 +296,35 @@ NPC, without ceasing to be a Snagglepuss.
 Trade/quest contracts, beliefs & authored deception, factions & reputation,
 settlement growth, schedules across sleep/wake, ambient social life, emotes.
 
+### Daily life: needs, routines and friendship
+
+**Status: COMPLETE** (issues #79 and #81)
+
+Any actor with an `agent` and an `occupation` can also carry `needs` (energy,
+food and company, each 0 to 100) and a `routine`. Nothing in the code names a
+particular settler. Marda and Bram differ only in their entries in
+`content/routine-defs.ts`.
+
+- **Routine.** A `RoutineDef` divides the day into work, meal, gather, leisure
+  and sleep blocks on the [world clock](WORLD-CLOCK.md), and lists the cells to
+  use for each, in order of preference. Bram walks across the park at 17:30 to
+  share supper and conversation with Marda, then walks home to bed.
+- **Precedence.** Danger, conversation, a player's request to follow, a hurt
+  friend, exhaustion or starvation, repairs, meals, bedtime, company, rounds.
+  Every losing goal keeps a reason in `agent.lastDecision`.
+- **Interruption.** An interrupted errand moves to `agent.suspended` and gets a
+  small bonus when ordinary life resumes, so the same repair is picked up again.
+  It is dropped if that part of the day has passed.
+- **Failure.** A stop with no route, or a walker stuck for five seconds, is
+  recorded in `agent.blocked` and retried after a wait that doubles from 10
+  seconds to 160. The next listed cell is tried at once. Meals and sleep fall
+  back to the current cell.
+- **Helping.** An actor patches up a visibly hurt member of its own faction. It
+  declines when it resents them, cannot see them, or danger is close to them.
+- **Sleeping planes.** Needs follow the world clock. After a gap of more than an
+  hour an actor is assumed to have looked after itself, and it takes up the
+  current block without replaying what it missed.
+
 ## Completed branch outcome
 
 1. A friendly **workshop builder** the player meets basically at game start, who
