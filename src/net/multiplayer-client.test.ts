@@ -30,6 +30,7 @@ describe("MultiplayerClient", () => {
       delete (globalThis as any).WebSocket;
     }
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("handles invalid server URL gracefully", () => {
@@ -69,6 +70,46 @@ describe("MultiplayerClient", () => {
     expect(onErrorMock).toHaveBeenCalledWith(
       "Connection error (ws://localhost:8080).",
     );
+  });
+
+  it("explains an insecure address on an HTTPS page without connecting", () => {
+    vi.stubGlobal("location", { protocol: "https:" });
+    const client = new MultiplayerClient("ws://192.168.1.5:7777", "r", "p");
+    const onError = vi.fn();
+    client.onError(onError);
+
+    client.connect();
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining("wss:// address"),
+    );
+    expect(mockSocket.addEventListener).not.toHaveBeenCalled();
+  });
+
+  it("reports a browser that refuses to construct the socket", () => {
+    vi.stubGlobal("location", { protocol: "https:" });
+    (globalThis as any).WebSocket = class {
+      constructor() {
+        throw new Error("SecurityError");
+      }
+    };
+    const client = new MultiplayerClient("ws://localhost:7777", "r", "p");
+    const onError = vi.fn();
+    client.onError(onError);
+
+    expect(() => client.connect()).not.toThrow();
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining("wss:// address"),
+    );
+  });
+
+  it("opens a secure address from an HTTPS page", () => {
+    vi.stubGlobal("location", { protocol: "https:" });
+    const client = new MultiplayerClient("wss://play.example.com/", "r", "p");
+
+    client.connect();
+
+    expect(mockSocket.addEventListener).toHaveBeenCalled();
   });
 
   describe("lobby_update", () => {

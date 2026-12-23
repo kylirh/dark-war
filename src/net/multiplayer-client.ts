@@ -8,6 +8,11 @@ import type {
 import { decodeFlightFrame, FlightFrame } from "./flight-snapshot";
 import { SerializedState } from "../engine/types";
 import { NetworkAction, PROTOCOL_VERSION } from "./protocol";
+import {
+  currentPageProtocol,
+  insecureAddressMessage,
+  isBlockedMixedContent,
+} from "./server-address";
 import { StateDelta, applyStateDelta } from "./state-delta";
 
 export interface LobbyPlayer {
@@ -186,12 +191,27 @@ export class MultiplayerClient {
       return;
     }
 
+    if (isBlockedMixedContent(url, currentPageProtocol())) {
+      this.onErrorCallback?.(insecureAddressMessage(url));
+      return;
+    }
+
     url.searchParams.set("room", this.roomId);
     url.searchParams.set("name", this.playerName);
     const credential = this.resumeCredential(url);
-    this.socket = credential
-      ? new WebSocket(url.toString(), [`pilot.${credential}`])
-      : new WebSocket(url.toString());
+    try {
+      this.socket = credential
+        ? new WebSocket(url.toString(), [`pilot.${credential}`])
+        : new WebSocket(url.toString());
+    } catch {
+      // Browsers throw synchronously for addresses the page may not open.
+      this.onErrorCallback?.(
+        currentPageProtocol() === "https:" && url.protocol === "ws:"
+          ? insecureAddressMessage(url)
+          : `Invalid server URL: ${this.serverUrl}`,
+      );
+      return;
+    }
 
     this.socket.binaryType = "arraybuffer";
     this.socket.addEventListener("open", () => {

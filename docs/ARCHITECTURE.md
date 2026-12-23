@@ -341,9 +341,12 @@ Browsers cannot host or perform UDP LAN discovery. A web client may join a
 reachable LAN server by address and should use `wss://` when served over HTTPS.
 
 The static web client is deployed to GitHub Pages at https://darkwar.kylir.com
-on every commit to `main` (`.github/workflows/deploy-web.yml`). Only the
-single-player path is reachable there today: the deployed page is HTTPS, so it
-cannot open the `ws://` addresses the join flow currently builds.
+on every commit to `main` (`.github/workflows/deploy-web.yml`). The deployed page
+is HTTPS, so multiplayer there needs a `wss://` address; there is no public
+server yet. `src/net/server-address.ts` turns typed addresses into WebSocket
+URLs: a bare host means `ws://` on port 7777, and `wss://` defaults to port 443.
+On an HTTPS page an insecure non-loopback address is refused with an explanation
+before any connection is attempted.
 
 ## Validation
 

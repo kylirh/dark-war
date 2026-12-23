@@ -52,4 +52,5 @@ One-time setup, if it ever has to be redone:
   lossily compressed.
 - For a public deployment, serve over **HTTPS** and point multiplayer at a
   **`wss://`** server (browsers block mixed `ws://` content on `https://` pages).
+  Players enter the full `wss://host` under **Multiplayer → Join by Address**.
 - Verified loading + starting a new game in a headless browser.
