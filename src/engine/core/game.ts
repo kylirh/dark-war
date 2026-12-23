@@ -37,6 +37,7 @@ import {
   WallSet,
   LevelKind,
   SignPlacement,
+  Memorial,
   SignView,
 } from "../types";
 import {
@@ -58,6 +59,7 @@ import { generateDungeon } from "./dungeon-generator";
 import { PlayerEntity } from "../entities/player-entity";
 import { MonsterEntity } from "../entities/monster-entity";
 import { MONSTER_DEFS } from "../content/monster-defs";
+import { facilityFloorForDepth } from "../content/facility-floor-defs";
 import { DUNGEON_WEAPON_DENSITIES } from "../content/weapon-upgrades";
 import {
   isRankedItem,
@@ -76,6 +78,7 @@ import { isTileOccupiedByActor } from "../systems/simulation/sim-helpers";
 import { GameEntity } from "../entities/game-entity";
 import { SoundEffect } from "../content/sound-effects";
 import { dropPlayerInventoryOnDeath } from "../utils/player-respawn";
+import { recordMemorial } from "../systems/simulation/memorials";
 import { WorldPlane } from "./world-plane";
 import {
   createProgressionPortals,
@@ -85,6 +88,7 @@ import {
   worldAddressForDepth,
   worldAddressKey,
 } from "./world-space";
+import { createWorldClock, WorldClock } from "./world-clock";
 import {
   CAVE_ENTRY_ADDRESS,
   createParkGrotto,
@@ -97,6 +101,7 @@ import {
   serializeWorldPlane,
 } from "./world-semantics";
 import { validateSigns } from "./signs";
+import { cloneMemorials, validateMemorials } from "./memorials";
 import {
   applyTerrainPrototypeElevationEdit,
   createTerrainPrototypePlane,
@@ -133,6 +138,7 @@ interface LevelSnapshot {
   worldPlane: WorldPlane;
   portals: WorldPortal[];
   signs: SignPlacement[];
+  memorials: Memorial[];
   consumedSpawnMarkers: Set<string>;
 }
 
@@ -147,6 +153,15 @@ interface LevelSnapshot {
 function removeFreeTileAt(pool: [number, number][], index: number): void {
   pool[index] = pool[pool.length - 1];
   pool.pop();
+}
+
+/** Story line for arriving on a MegaCorp floor. New themes introduce themselves. */
+function arrivalMessage(depth: number): string {
+  const theme = facilityFloorForDepth(depth);
+  const message = `You descend into level ${depth}.`;
+  return theme.arrival && depth === theme.minDepth
+    ? `${message} ${theme.arrival}`
+    : message;
 }
 
 /**
@@ -168,6 +183,9 @@ export class Game {
   private multiplayerMode: MultiplayerMode;
   private localPlayerId?: string;
   private worldSeed: number;
+  /** Owned here offline. A multiplayer room passes one clock to every plane. */
+  private readonly clock: WorldClock;
+  private readonly ownsClock: boolean;
   /** The last sign view received by an online client. */
   private lastSignView?: SignView;
   /** Items that fell through holes, awaiting deposit onto a deeper level. */
@@ -178,7 +196,10 @@ export class Game {
     mode?: MultiplayerMode;
     localPlayerId?: string;
     worldSeed?: number;
+    clock?: WorldClock;
   }) {
+    this.ownsClock = options?.clock === undefined;
+    this.clock = options?.clock ?? createWorldClock();
     this.worldSeed = options?.worldSeed ?? RNG.int(0x40000000);
     this.multiplayerMode = options?.mode ?? "offline";
     this.localPlayerId = options?.localPlayerId;
@@ -215,6 +236,7 @@ export class Game {
     | "effects"
     | "multiplayer"
     | "sim"
+    | "clock"
     | "commandsByTick"
     | "eventQueue"
     | "shouldDescend"
@@ -235,6 +257,7 @@ export class Game {
         localPlayerId,
       },
       sim: this.createBaseSim(),
+      clock: this.clock,
       commandsByTick: new Map(),
       eventQueue: [],
       shouldDescend: false,
@@ -289,6 +312,7 @@ export class Game {
       worldPlane,
       portals: createProgressionPortals(initialAddress, 0, [0, 0], null),
       signs: [],
+      memorials: [],
       activeSignViews: new Map(),
       consumedSpawnMarkers: new Set(),
       visible: new Set(),
@@ -320,6 +344,7 @@ export class Game {
     this.lastSignView = undefined;
     this.isDead = false;
     this.levels = new Map();
+    if (this.ownsClock) Object.assign(this.clock, createWorldClock());
     const outside = depth === 0 ? createOutsideLevel() : null;
     const dungeonLevel = outside ? null : this.createDungeonLevel(depth);
     const dungeon = outside ?? dungeonLevel!;
@@ -365,6 +390,7 @@ export class Game {
         (depth <= 5
           ? this.facilityCacheSigns(dungeon.worldPlane, dungeon.start, depth)
           : []),
+      memorials: [],
       activeSignViews: new Map(),
       consumedSpawnMarkers: outside?.consumedSpawnMarkers ?? new Set(),
       visible: new Set(),
@@ -398,6 +424,18 @@ export class Game {
       // The CTDM and Matter Manipulator are no longer world items — the workshop
       // builder hands them over in conversation — so nothing to filter here.
       this.state.entityManager.spawnAll(outside.entities);
+      this.updateFOV();
+      if (isDebug()) console.timeEnd("reset: total");
+      return;
+    }
+
+    // Themed floors always use the full depth-aware tables. Online rooms build
+    // every plane through reset, so they get the same residents and salvage.
+    if (facilityFloorForDepth(depth).id !== "offices") {
+      this.state.entityManager.spawnAll(
+        this.spawnLevelEntities(dungeon.worldPlane, dungeon.start, depth),
+      );
+      this.addStory(arrivalMessage(depth));
       this.updateFOV();
       if (isDebug()) console.timeEnd("reset: total");
       return;
@@ -458,7 +496,7 @@ export class Game {
       spawnItems(Math.max(1, Math.round(floorTiles / tilesPerDrop)), type);
     }
 
-    this.addStory(`You descend into level ${depth}.`);
+    this.addStory(arrivalMessage(depth));
 
     this.updateFOV();
     if (isDebug()) console.timeEnd("reset: total");
@@ -485,6 +523,7 @@ export class Game {
     this.state.worldPlane = prototype.world;
     this.state.portals = [];
     this.state.signs = [];
+    this.state.memorials = [];
     this.state.activeSignViews.clear();
     this.lastSignView = undefined;
     this.state.terrainPrototype = prototype;
@@ -891,6 +930,7 @@ export class Game {
         destination: { ...portal.destination },
       })),
       signs: this.state.signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(this.state.memorials),
       consumedSpawnMarkers: new Set(this.state.consumedSpawnMarkers),
     };
     this.levels.set(
@@ -931,6 +971,7 @@ export class Game {
     }));
     validateSigns(snapshot.signs, snapshot.mapWidth, snapshot.mapHeight);
     this.state.signs = snapshot.signs.map((sign) => ({ ...sign }));
+    this.state.memorials = cloneMemorials(snapshot.memorials);
     this.state.activeSignViews.clear();
     this.lastSignView = undefined;
     this.state.consumedSpawnMarkers = new Set(snapshot.consumedSpawnMarkers);
@@ -1015,6 +1056,9 @@ export class Game {
       undefined,
       { variantSeed: depth },
     );
+    for (const [index, cell] of d.dressing) {
+      worldPlane.editCell(index % d.width, Math.floor(index / d.width), cell);
+    }
     return {
       width: d.width,
       height: d.height,
@@ -1081,6 +1125,7 @@ export class Game {
         level.stairsUp,
       ),
       signs: this.facilityCacheSigns(level.worldPlane, level.start, depth),
+      memorials: [],
       consumedSpawnMarkers: new Set(),
     };
   }
@@ -1126,6 +1171,7 @@ export class Game {
         worldPlane: plane.worldPlane,
         portals: plane.portals,
         signs: plane.signs,
+        memorials: [],
         consumedSpawnMarkers: new Set(),
       };
     }
@@ -1202,10 +1248,11 @@ export class Game {
     depth: number,
   ): Entity[] {
     const entities: Entity[] = [];
+    const theme = facilityFloorForDepth(depth);
     const freeTiles = this.getFreeTilesOptimized(source);
     // Density scales with the amount of open floor so big levels feel populated
     // rather than empty. (~one monster per 70 floor tiles, plus a depth bump.)
-    const floorTiles = freeTiles.length;
+    const floorTiles = freeTiles.length * theme.spawnDensity;
     const per = (n: number) => Math.max(1, Math.round(floorTiles / n));
 
     // Spawn monsters from a depth-gated weighted table (see content/monster-defs).
@@ -1215,12 +1262,21 @@ export class Game {
         MonsterType,
         (typeof MONSTER_DEFS)[MonsterType],
       ][]
-    ).filter(([, d]) => d.weight > 0 && depth >= d.minDepth);
-    const totalWeight = pool.reduce((sum, [, d]) => sum + d.weight, 0);
+    )
+      .filter(([, d]) => d.weight > 0 && depth >= d.minDepth)
+      .map(
+        // Tenths keep theme multipliers exact under the integer roll.
+        ([type, d]) =>
+          [
+            type,
+            Math.round(d.weight * (theme.monsterWeights[type] ?? 1) * 10),
+          ] as const,
+      );
+    const totalWeight = pool.reduce((sum, [, weight]) => sum + weight, 0);
     const pickType = (): MonsterType => {
       let r = RNG.int(Math.max(1, totalWeight));
-      for (const [type, d] of pool) {
-        r -= d.weight;
+      for (const [type, weight] of pool) {
+        r -= weight;
         if (r < 0) return type;
       }
       return MonsterType.MUTANT;
@@ -1294,8 +1350,13 @@ export class Game {
     spawnItems(per(1800), ItemType.PANIC_BUTTON);
     spawnItems(per(1500), ItemType.HOLOWALL);
 
-    // Spawn utility bot: 0 or 1 per floor (50% chance), far from start
-    if (RNG.chance(0.5)) {
+    for (const { type, tilesPerDrop, amount } of theme.loot) {
+      spawnItems(per(tilesPerDrop), type, amount);
+    }
+
+    // Spawn utility bots far from start: a coin flip, plus theme caretakers.
+    const botCount = theme.caretakerBots + Number(RNG.chance(0.5));
+    for (let bot = 0; bot < botCount; bot++) {
       for (let attempt = 0; attempt < 20 && freeTiles.length > 0; attempt++) {
         const tileIndex = RNG.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
@@ -1423,7 +1484,7 @@ export class Game {
           ? "You enter the cool shelter of the park grotto."
           : snapshot.depth === 1
             ? "You enter the Megacorp research facility."
-            : `You descend into level ${this.state.depth}.`,
+            : arrivalMessage(this.state.depth),
     );
   }
 
@@ -1583,6 +1644,7 @@ export class Game {
         enhancedVision: snapshot.enhancedVision,
         portals: snapshot.portals,
         signs: snapshot.signs.map((sign) => ({ ...sign })),
+        memorials: cloneMemorials(snapshot.memorials),
         consumedSpawnMarkers: Array.from(snapshot.consumedSpawnMarkers).sort(),
       };
     });
@@ -1605,6 +1667,7 @@ export class Game {
       plane: serializeWorldPlane(this.state.worldPlane),
       portals: this.state.portals,
       signs: this.state.signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(this.state.memorials),
       playerStart: [...this.state.playerStart],
       floorVariant: this.state.floorVariant,
       wallSet: this.state.wallSet,
@@ -1633,6 +1696,7 @@ export class Game {
       consumedSpawnMarkers: Array.from(this.state.consumedSpawnMarkers).sort(),
       levels,
       multiplayer: this.state.multiplayer,
+      clock: { ticks: this.clock.ticks },
       sim: {
         nowTick: this.state.sim.nowTick,
         mode: this.state.sim.mode,
@@ -1669,6 +1733,9 @@ export class Game {
     )
       throw new Error("Invalid save: missing player start. Start a new world.");
     this.worldSeed = data.simulationSeed;
+    if (this.ownsClock) {
+      Object.assign(this.clock, createWorldClock(data.clock?.ticks));
+    }
     // The active conversation view is per-player transient presentation state.
     this.lastConversationView = data.conversation;
     this.lastSignView =
@@ -1691,6 +1758,8 @@ export class Game {
     const mapHeight = worldPlane.height;
     const signs = data.signs ?? [];
     validateSigns(signs, mapWidth, mapHeight);
+    const memorials = data.memorials ?? [];
+    validateMemorials(memorials, mapWidth, mapHeight);
     const players = this.hydratePlayers(serializedPlayers, data.depth);
     const localPlayerId = data.multiplayer.localPlayerId;
     this.localPlayerId = localPlayerId;
@@ -1731,6 +1800,7 @@ export class Game {
       worldPlane,
       portals: data.portals,
       signs: signs.map((sign) => ({ ...sign })),
+      memorials: cloneMemorials(memorials),
       activeSignViews:
         this.multiplayerMode === "online" && data.activeSign
           ? new Map([[localPlayerId, { ...data.activeSign }]])
@@ -1783,6 +1853,8 @@ export class Game {
       });
       const signs = level.signs ?? [];
       validateSigns(signs, levelPlane.width, levelPlane.height);
+      const memorials = level.memorials ?? [];
+      validateMemorials(memorials, levelPlane.width, levelPlane.height);
       const consumedSpawnMarkers = new Set(level.consumedSpawnMarkers);
       const entities = this.hydrateEntities(
         level.entities,
@@ -1811,6 +1883,7 @@ export class Game {
         worldPlane: levelPlane,
         portals: level.portals,
         signs: signs.map((sign) => ({ ...sign })),
+        memorials: cloneMemorials(memorials),
         consumedSpawnMarkers,
       });
     }
@@ -2062,6 +2135,17 @@ export class Game {
     if (!player || player.hp > 0) return false;
 
     if (!player.inventoryDroppedOnDeath) {
+      // The death event is still queued behind a saturated tick. Settle the
+      // death here; the late event then sees a living player and does nothing.
+      const pending = this.state.eventQueue.find(
+        ({ data }) =>
+          data.type === "PLAYER_DEATH" && data.playerId === playerId,
+      )?.data;
+      recordMemorial(
+        this.state,
+        player,
+        pending?.type === "PLAYER_DEATH" ? pending.deathCause : undefined,
+      );
       dropPlayerInventoryOnDeath(this.state, player);
     }
 

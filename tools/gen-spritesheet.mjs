@@ -12,10 +12,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { decodePNG, encodePNG } from "./png.mjs";
 import {
+  drawBasinCurb,
   drawConnectedDoor,
   drawConnectedWall,
   drawFacilityFloor,
   drawFacilityStairs,
+  drawGrowLamp,
+  drawHydroponicsFloor,
   drawInteriorFloor,
   drawWallFixture,
 } from "./architecture-art.mjs";
@@ -69,7 +72,7 @@ const OUT = join(HERE, "..", "app", "assets", "img", "sprites.png");
 
 const TILE = 32;
 const COLS = 16;
-const OUT_ROWS = 103;
+const OUT_ROWS = 122;
 const environmentBoard = extractProductionCells(
   decodePNG(readFileSync(ENVIRONMENT_BOARD)),
 );
@@ -1305,6 +1308,32 @@ drawWallFixture(frame(0, 76), true);
 drawWallFixture(frame(1, 76), false);
 drawRoofDetail(frame(2, 76), 0);
 drawRoofDetail(frame(3, 76), 1);
+// Hydroponics deck: 12 wall rows, 6 door rows, then basin curbs. Loose tiles use
+// the free columns beside the walls.
+for (let mask = 0; mask < 16; mask++) {
+  for (let damage = 0; damage < 3; damage++) {
+    drawConnectedWall(
+      frame(mask % 8, 103 + damage * 4 + Math.floor(mask / 8) * 2, 1, 2),
+      "greenhouse",
+      mask,
+      damage,
+    );
+  }
+  for (const [stateIndex, state] of ["closed", "open", "locked"].entries()) {
+    drawConnectedDoor(
+      frame(mask, 115 + stateIndex * 2, 1, 2),
+      "greenhouse",
+      mask,
+      state,
+    );
+  }
+  drawBasinCurb(frame(mask, 121), mask);
+}
+for (let variant = 0; variant < 3; variant++) {
+  drawHydroponicsFloor(frame(8 + variant, 103), variant);
+}
+drawGrowLamp(frame(11, 103));
+
 for (let mask = 0; mask < 16; mask++) {
   drawFence(frame(mask, 97, 1, 2), mask);
   drawTerrace(frame(mask, 77), mask, false);

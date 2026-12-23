@@ -2,6 +2,7 @@ import { WRECKS } from "../../engine/core/salvage-yard";
 import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
+import { isAsleep } from "../../engine/systems/simulation/daily-life";
 import { getWaterTarget } from "../../engine/systems/simulation/farming";
 import {
   WebGLRenderer,
@@ -44,6 +45,7 @@ import {
   doorAutotileCoordinate,
   fenceAutotileCoordinate,
   holeAutotileCoordinate,
+  basinCurbCoordinate,
   shoreCoordinate,
   pathCoordinate,
   terraceCoordinate,
@@ -98,7 +100,10 @@ import {
 } from "../../engine/systems/terrain/terrain-transition-resolver";
 import { buildingCells } from "../../engine/content/buildings";
 import type { BuildingPreview } from "../../engine/systems/construction";
+import { getWorldTime } from "../../engine/core/world-clock";
+import { AmbientLightLayer } from "./ambient-light-layer";
 import { buildingArt } from "./building-art";
+import { lampStrength } from "./daylight";
 import {
   BuildingArtLayout,
   BuildingRenderIndex,
@@ -110,6 +115,39 @@ import {
 } from "./building-render-index";
 
 type RenderFrame = SpriteFrame & { key: string };
+
+/** Gravestone pixel clusters as [left, top, width, height, color] from cell center. */
+const GRAVESTONE_CLUSTERS: ReadonlyArray<
+  readonly [number, number, number, number, number]
+> = [
+  // Contact shadow, falling toward the lower right.
+  [-8, 10, 20, 4, 0x3b4468],
+  // Shaded side, then the lit face with its stepped, rounded crown.
+  [-6, -14, 14, 2, 0x7f78a6],
+  [-8, -12, 18, 24, 0x7f78a6],
+  [-6, -14, 10, 2, 0xd8cde6],
+  [-8, -12, 14, 2, 0xd8cde6],
+  [-10, -10, 16, 22, 0xb9aed0],
+  [-10, -10, 2, 18, 0xd8cde6],
+  // Carved name and line.
+  [-6, -6, 8, 2, 0x7f78a6],
+  [-6, -2, 6, 2, 0x7f78a6],
+  // Moss and new grass around the foot.
+  [-10, 4, 4, 4, 0x6fae6a],
+  [-12, 8, 10, 4, 0x4f9168],
+  [2, 8, 10, 4, 0x4f9168],
+  [-10, 8, 4, 2, 0x9ccf72],
+  [4, 8, 4, 2, 0x9ccf72],
+];
+
+/** One bloom appears per death on the cell, as [left, top, color]. */
+const GRAVESTONE_BLOOMS: ReadonlyArray<readonly [number, number, number]> = [
+  [6, 5, 0xff8f7a],
+  [-13, 5, 0xffc857],
+  [0, 8, 0xe39be0],
+  [-7, 9, 0xff8f7a],
+  [10, 9, 0xffc857],
+];
 
 /** Camera window shared by the building and construction-preview passes. */
 interface BuildingViewWindow {
@@ -250,6 +288,7 @@ export class Renderer {
   private readonly canvas: HTMLCanvasElement;
   private mapContainer: Container;
   private entityContainer: Container;
+  private ambientLight?: AmbientLightLayer;
   private worldCalloutContainer: Container;
   private worldCalloutLayer: WorldCalloutLayer;
   private mmOverlay: MatterManipulatorOverlay | null = null;
@@ -338,6 +377,7 @@ export class Renderer {
     // Add containers to stage
     this.stage.addChild(this.mapContainer);
     this.stage.addChild(this.entityContainer);
+    this.ambientLight = new AmbientLightLayer(this.stage);
     this.stage.addChild(this.worldCalloutContainer);
 
     const spriteSheetUrl = "./assets/img/sprites.png?v=connected-architecture";
@@ -828,7 +868,9 @@ export class Renderer {
       state.worldSpaceId === "caves"
         ? "stone"
         : state.worldSpaceId === "megacorp"
-          ? "concrete"
+          ? state.wallSet === "greenhouse"
+            ? "greenhouse"
+            : "concrete"
           : state.wallSet;
     const mask = state.worldPlane.visuals?.layers.wallMask[tileIndex] ?? 0;
     if (tile !== TileType.WALL) {
@@ -1217,6 +1259,64 @@ export class Renderer {
 
     sprite.texture = texture;
     return sprite;
+  }
+
+  /**
+   * Draw one mossy gravestone per occupied cell. Each further death on the
+   * cell adds a bloom instead of stacking stones.
+   */
+  private renderMemorials(
+    state: GameState,
+    view: BuildingViewWindow,
+    alphaForCell: (index: number) => number,
+  ): void {
+    if (state.memorials.length === 0) return;
+    const deathsByCell = new Map<number, number>();
+    for (const { x, y } of state.memorials) {
+      const index = x + y * state.mapWidth;
+      deathsByCell.set(index, (deathsByCell.get(index) ?? 0) + 1);
+    }
+    for (const [index, deaths] of deathsByCell) {
+      const alpha = alphaForCell(index);
+      if (alpha === 0) continue;
+      const cellX = index % state.mapWidth;
+      const cellY = Math.floor(index / state.mapWidth);
+      const worldX = this.wrapImage(
+        (cellX + 0.5) * CELL_CONFIG.w,
+        view.centerX,
+        view.worldW,
+        view.wraps,
+      );
+      const worldY = this.wrapImage(
+        (cellY + 0.5) * CELL_CONFIG.h,
+        view.centerY,
+        view.worldH,
+        view.wraps,
+      );
+      const x = Math.round(view.offsetX + worldX);
+      const y = Math.round(view.offsetY + worldY);
+      if (
+        x < -CELL_CONFIG.w ||
+        y < -CELL_CONFIG.h ||
+        x > view.width + CELL_CONFIG.w ||
+        y > view.height + CELL_CONFIG.h
+      ) {
+        continue;
+      }
+      const graphic = this.acquireGraphics();
+      for (const [left, top, width, height, color] of GRAVESTONE_CLUSTERS) {
+        graphic.rect(x + left, y + top, width, height).fill({ color, alpha });
+      }
+      for (const [left, top, color] of GRAVESTONE_BLOOMS.slice(0, deaths)) {
+        graphic.rect(x + left, y + top, 4, 4).fill({ color, alpha });
+        graphic
+          .rect(x + left + 1, y + top + 1, 2, 2)
+          .fill({ color: 0xffe9a8, alpha });
+      }
+      // Sort behind anyone standing on the cell, since the stone never blocks.
+      graphic.zIndex = worldY;
+      this.entityContainer.addChild(graphic);
+    }
   }
 
   /**
@@ -1672,6 +1772,28 @@ export class Renderer {
           }
         };
 
+        const renderHydroponicsGround = (): void => {
+          // Dressed cells resolve to FLOOR, so read the ground layer itself.
+          if (productionGround === GroundType.GRASS) {
+            renderGround(TileType.GRASS);
+            return;
+          }
+          if (productionGround === GroundType.DIRT) {
+            renderGround(
+              coordinateHash % 3 ? "prototype_dirt" : "prototype_dirt_alt",
+            );
+            return;
+          }
+          const detail = mixWorldVisualHash(coordinateHash, 29) % 23;
+          renderGround(
+            detail === 0
+              ? "hydroponics_floor_drain"
+              : detail < 3
+                ? "hydroponics_floor_moss"
+                : "hydroponics_floor",
+          );
+        };
+
         const renderDepthTile = (
           key: string | number,
           coordOverride?: { x: number; y: number },
@@ -1688,7 +1810,8 @@ export class Renderer {
               glow.color,
               tileBaselineX,
               tileBaselineY -
-                frame.renderHeight * (key === "wall_lamp" ? 0.16 : 0.55),
+                frame.renderHeight *
+                  (key === "wall_lamp" || key === "grow_lamp" ? 0.16 : 0.55),
               sortY,
               glow.scale,
             );
@@ -1898,11 +2021,17 @@ export class Renderer {
             renderGround("prototype_bridge_horizontal");
           } else {
             const shoreMask = worldVisualLayers?.shoreMask[tileIndex] ?? 255;
-            if (shoreMask !== 255)
+            if (state.wallSet === "greenhouse")
+              renderGround("basin_curb", basinCurbCoordinate(shoreMask));
+            else if (shoreMask !== 255)
               renderGround("shore", shoreCoordinate(shoreMask));
           }
         } else if (tileType === TileType.FLOOR) {
-          renderGround(TileType.FLOOR, floorCoord);
+          if (state.wallSet === "greenhouse") {
+            renderHydroponicsGround();
+          } else {
+            renderGround(TileType.FLOOR, floorCoord);
+          }
           if (damage >= FLOOR_DAMAGE_THRESHOLDS[0]) {
             renderGround("floor_damaged");
           }
@@ -1955,10 +2084,14 @@ export class Renderer {
         } else if (tileType === TileType.LIGHT) {
           // A streetlight fixture: a paved base, the lamppost, and a warm glow.
           renderGround(TileType.SIDEWALK);
-          renderDecoration("streetlight", 1, {
-            color: "rgba(255, 214, 112, 0.32)",
-            scale: 0.95,
-          });
+          // City lamps switch off by day. Indoor ones stay lit.
+          renderDecoration(
+            "streetlight",
+            1,
+            wraps && lampStrength(getWorldTime(state).hour) === 0
+              ? undefined
+              : { color: "rgba(255, 214, 112, 0.32)", scale: 0.95 },
+          );
         } else if (
           tileType === TileType.DOOR_CLOSED ||
           tileType === TileType.DOOR_OPEN ||
@@ -2002,6 +2135,17 @@ export class Renderer {
           renderGround(TileType.GRASS);
         } else if (tileType === TileType.WALL) {
           const wall = this.partitionFrame(state, tileType, tileIndex, damage);
+          if (state.wallSet === "greenhouse") {
+            // A doorway to the south rises over this cell, so its opening needs
+            // floor behind it. Dark office floors hide the gap.
+            const below = tileAtWindow(tileX, tileY + 1);
+            if (
+              below === TileType.DOOR_CLOSED ||
+              below === TileType.DOOR_OPEN ||
+              below === TileType.DOOR_LOCKED
+            )
+              renderGround(TileType.FLOOR, floorCoord);
+          }
           renderDepthTile(wall.key, wall.coord);
           if (
             state.worldSpaceId === "megacorp" &&
@@ -2010,7 +2154,15 @@ export class Renderer {
               0
           ) {
             const fitting = mixWorldVisualHash(coordinateHash, 27) % 11;
-            if (fitting === 0) {
+            if (state.wallSet === "greenhouse") {
+              // Grow lamps are frequent and violet, the deck's signature light.
+              if (fitting < 3) {
+                renderDecoration("grow_lamp", 0.1, {
+                  color: "rgba(214, 140, 255, 0.3)",
+                  scale: 1,
+                });
+              }
+            } else if (fitting === 0) {
               renderDecoration("wall_lamp", 0.1, {
                 color: "rgba(255, 193, 107, 0.22)",
                 scale: 0.86,
@@ -2333,6 +2485,12 @@ export class Renderer {
       this.entityContainer.addChild(graphic);
     }
 
+    this.renderMemorials(state, buildingView, (index) => {
+      if (!usingShadowFov) return 1;
+      if (!explored.has(index)) return 0;
+      return enhancedVision || visible.has(index) ? 1 : 0.45;
+    });
+
     const playerFrameKey = (
       moving: boolean,
       facing: FacingDirection,
@@ -2553,6 +2711,12 @@ export class Renderer {
         (entity as any).type === MonsterType.CYBERCOP
       ) {
         sprite.alpha = 0.22;
+      } else if (isAsleep(entity)) {
+        // Lie down: tip the standing sprite over, centred on the same cell.
+        sprite.rotation = -Math.PI / 2;
+        sprite.x += frame.renderHeight / 2;
+        sprite.y -= Math.max(0, CELL_CONFIG.h - frame.renderWidth) / 2;
+        sprite.y -= frame.renderWidth / 2;
       }
 
       if (isTriCorne) {
@@ -2837,6 +3001,13 @@ export class Renderer {
     }
     this.worldCalloutLayer.render(anchoredCallouts, viewW, viewH);
     this.lastRenderedPlayerHp = player.hp;
+
+    this.ambientLight?.render(this.pixi, state, {
+      left: camLeft,
+      top: camTop,
+      width: viewW,
+      height: viewH,
+    });
 
     // The scene graph is now current for this frame — draw it. Application's
     // ticker used to do this on its own RAF; doing it here means exactly one

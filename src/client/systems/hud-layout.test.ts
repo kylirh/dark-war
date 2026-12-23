@@ -49,6 +49,7 @@ function setup(): {
   const widgets = new Map([
     ["hp-overlay", health],
     ["inventory-bar", inventory],
+    ["world-clock", widgetAt(700)],
   ]);
   vi.stubGlobal("document", {
     getElementById: (id: string): SyntheticWidget | undefined =>
@@ -77,7 +78,7 @@ describe("HudLayout placement", () => {
     vi.unstubAllGlobals();
   });
 
-  it("holds the pair through rapid reversals at both thresholds", () => {
+  it("holds the widgets through rapid reversals at both thresholds", () => {
     const { check } = setup();
     check(12, false);
     check(11, true);
@@ -87,6 +88,13 @@ describe("HudLayout placement", () => {
     check(20, false);
     check(19, false);
     check(11, true);
+  });
+
+  it("moves all three widgets when only the clock overlaps the player", () => {
+    const { check } = setup();
+    check(11, true, 710);
+    check(19, true, 710);
+    check(20, false, 710);
   });
 
   it("ignores hidden health while inventory remains active", () => {

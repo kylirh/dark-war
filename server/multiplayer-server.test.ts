@@ -483,7 +483,11 @@ describe("multiplayer server (multi-world)", () => {
       action: { type: "SPEAK", kind: "speech", text: "Too soon" },
       seq: 2,
     });
-    await expect(rateLimitedCallouts).resolves.toEqual([]);
+    // Settlers mutter to themselves, so only the player's own speech counts.
+    const spoken = (await rateLimitedCallouts).filter(
+      (callout) => callout.speakerId === hostWelcome.playerId,
+    );
+    expect(spoken).toEqual([]);
 
     host.close();
     guest.close();

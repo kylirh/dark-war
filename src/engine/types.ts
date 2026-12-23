@@ -178,12 +178,43 @@ export type AgentGoal =
   | "follow"
   | "flee"
   | "converse"
-  | "companion";
+  | "companion"
+  | "eat"
+  | "sleep"
+  | "socialize"
+  | "help";
 
 export interface AgentDecisionScore {
   goal: AgentGoal;
   score: number;
   reason: string;
+}
+
+/** One errand: go somewhere, then do something there until it is finished. */
+export interface AgentActivity {
+  kind: "repair" | "tend" | "eat" | "sleep" | "socialize" | "help";
+  targetX: number;
+  targetY: number;
+  /** The actor being helped, for activities aimed at someone. */
+  targetId?: string;
+  /** Absent while still on the way. */
+  underway?: boolean;
+  /** Last cell reached and when, so a stuck walker can give up. */
+  progress?: { cell: number; tick: number };
+}
+
+/** Bodily and social needs. Each runs from 0 (desperate) to 100 (content). */
+export interface NeedsComponent {
+  energy: number;
+  food: number;
+  company: number;
+  /** World-clock time, in hours since day 0, that these values describe. */
+  asOfHour: number;
+}
+
+/** Daily routine, authored in `ROUTINE_DEFS`. */
+export interface RoutineComponent {
+  defId: string;
 }
 
 /** Persisted, inspectable decision state for an entity that chooses actions. */
@@ -193,12 +224,14 @@ export interface AgentComponent {
   /** Earliest simulation tick at which the current goal may be reconsidered. */
   nextDecisionTick: number;
   currentGoal: AgentGoal;
-  /** Current multi-step work target, if the goal requires one. */
-  activity?: {
-    kind: "repair";
-    targetX: number;
-    targetY: number;
-  };
+  /** What the actor is doing about its goal, if the goal has a destination. */
+  activity?: AgentActivity;
+  /** Ordinary activity set aside by an interruption, to be picked up again. */
+  suspended?: { goal: AgentGoal; activity: AgentActivity };
+  /** Destinations that recently failed, with a growing wait before a retry. */
+  blocked?: { key: string; attempts: number; retryTick: number }[];
+  /** Entity this actor is currently running from. */
+  threatId?: string;
   /** Last scored candidates, retained for the development inspector. */
   lastDecision?: {
     tick: number;
@@ -217,11 +250,6 @@ export interface OccupationComponent {
     y: number;
   };
   workRadius: number;
-  schedule: {
-    workTicks: number;
-    restTicks: number;
-    phaseOffset: number;
-  };
 }
 
 /**
@@ -292,6 +320,34 @@ export interface SignView {
   /** Semantic artwork key for the client reader treatment. */
   artKey: string;
   activity?: "crafting" | "shipyard" | "flight-services";
+  /** Present when the reader is showing the gravestones on one cell. */
+  memorial?: { x: number; y: number; entries: MemorialEntryView[] };
+}
+
+/** One lasting, non-blocking gravestone. Holds public facts only. */
+export interface Memorial {
+  id: string;
+  /** The remembered player, who alone may remove the stone. */
+  playerId: string;
+  name: string;
+  cause: string;
+  /** Grid position of the final death location on the owning plane. */
+  x: number;
+  y: number;
+  /** Simulation tick of the death on the owning plane. */
+  tick: number;
+  /** Shared world clock at the death, which dates the stone. */
+  clockTicks: number;
+  depth: number;
+  score: number;
+}
+
+export interface MemorialEntryView {
+  id: string;
+  name: string;
+  text: string;
+  /** Whether the reading player may remove this stone. */
+  owned: boolean;
 }
 
 export interface BaseEntity {
@@ -342,6 +398,10 @@ export interface BaseEntity {
   agent?: AgentComponent;
   /** Stable authored job and home/work region. */
   occupation?: OccupationComponent;
+  /** Tiredness, hunger and loneliness, for actors that feel them. */
+  needs?: NeedsComponent;
+  /** Reference to an authored daily routine. */
+  routine?: RoutineComponent;
   /** Peaceful actors never initiate combat (civilians, won-over creatures). */
   peaceful?: boolean;
 }
@@ -411,6 +471,8 @@ export interface Player extends BaseEntity {
   repairKit?: boolean;
   pilot?: PilotProgress;
   kind: EntityKind.PLAYER;
+  /** Public multiplayer name, stamped by the authoritative server. */
+  displayName?: string;
   hpMax: number;
   hp: number;
   /** Whether the player is currently resting and recovering health. */
@@ -686,6 +748,7 @@ export enum CommandType {
   /** Matter Manipulator: raise or lower one semantic terrain cell. */
   HARVEST = "HARVEST",
   CRAFT = "CRAFT",
+  REMOVE_MEMORIAL = "REMOVE_MEMORIAL",
   BUY_HULL = "BUY_HULL",
   PORT_SERVICE = "PORT_SERVICE",
   EQUIPMENT = "EQUIPMENT",
@@ -751,6 +814,7 @@ export type CommandData =
   | { type: "PLACE_BLOCK"; tileX: number; tileY: number; itemType: ItemType }
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
+  | { type: "REMOVE_MEMORIAL"; memorialId: string }
   | { type: "BUY_HULL"; hull: HullId }
   | PortAction
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
@@ -813,7 +877,7 @@ export type EventData =
   | { type: "MESSAGE"; message: string }
   | { type: "DOOR_OPEN"; x: number; y: number }
   | { type: "PICKUP_ITEM"; actorId: string; itemId: string }
-  | { type: "PLAYER_DEATH"; playerId: string }
+  | { type: "PLAYER_DEATH"; playerId: string; deathCause?: string }
   | { type: "NPC_TALK"; npcId: string; message: string }
   | { type: "SIGN_READ"; playerId: string; signId: string };
 
@@ -877,6 +941,8 @@ export interface GameState {
   portals: import("./core/world-space").WorldPortal[];
   /** Sparse authored/generated signs; signs never alter tile collision. */
   signs: SignPlacement[];
+  /** Lasting gravestones on this plane, independent of dropped loot. */
+  memorials: Memorial[];
   /** Runtime-only sign reader views keyed by player id. */
   activeSignViews: Map<string, SignView>;
   visible: Set<number>;
@@ -924,6 +990,8 @@ export interface GameState {
   multiplayer: MultiplayerState;
   // NEW: Simulation system
   sim: SimulationState;
+  /** Date and time shared by every plane. Read it with `getWorldTime`. */
+  clock: import("./core/world-clock").WorldClock;
   commandsByTick: Map<number, Command[]>;
   eventQueue: GameEvent[];
   /**
@@ -1015,6 +1083,7 @@ export interface SerializedState {
   portals: import("./core/world-space").WorldPortal[];
   /** Shared sign placements on the active world plane. */
   signs: SignPlacement[];
+  memorials: Memorial[];
   floorVariant: number;
   wallSet: WallSet;
   stairsDown: [number, number];
@@ -1044,6 +1113,8 @@ export interface SerializedState {
     mode: MultiplayerMode;
     localPlayerId: string;
   };
+  /** Shared world clock in whole ticks. See `core/world-clock.ts`. */
+  clock: { ticks: number };
   // NEW: Save simulation state
   sim: {
     nowTick: number;
@@ -1065,6 +1136,7 @@ export interface SerializedLevelState {
   plane: SerializedWorldPlane;
   portals: import("./core/world-space").WorldPortal[];
   signs: SignPlacement[];
+  memorials: Memorial[];
   floorVariant: number;
   wallSet: WallSet;
   stairsDown: [number, number];
@@ -1112,7 +1184,7 @@ export const MAP_HEIGHT = 36;
 export const OUTSIDE_MAP_WIDTH = 128;
 export const OUTSIDE_MAP_HEIGHT = 72;
 
-export type WallSet = "concrete" | "wood";
+export type WallSet = "concrete" | "wood" | "greenhouse";
 
 /**
  * Cumulative damage thresholds (in hits) that drive tile rendering states.

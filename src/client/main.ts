@@ -29,7 +29,12 @@ import {
 import { CommandPrompt } from "./systems/command-prompt";
 import { DevelopmentCommands } from "./systems/development-commands";
 import { wrapDelta } from "../engine/utils/wrap";
+import { portalAt } from "../engine/core/world-space";
 import { findReadableSign } from "../engine/systems/simulation/signs";
+import {
+  findReadableMemorials,
+  memorialYieldsToTile,
+} from "../engine/systems/simulation/memorials";
 import { FrameProfiler } from "./systems/frame-profiler";
 import {
   takeDevelopmentCheckpoint,
@@ -58,6 +63,13 @@ import {
 import { Renderer } from "./systems/renderer";
 import { WorldMap } from "./systems/world-map";
 import { stepSimulationTick } from "../engine/systems/simulation/tick";
+import {
+  advanceWorldClock,
+  DayPhase,
+  getWorldTime,
+  PHASE_START_HOURS,
+  setWorldTime,
+} from "../engine/core/world-clock";
 import {
   enqueueCommand,
   resolveCommand,
@@ -206,7 +218,7 @@ type ConstructionTarget =
     };
 
 type ClickInteraction = {
-  kind: "sign" | "npc" | "fixture" | "pickup";
+  kind: "sign" | "npc" | "fixture" | "pickup" | "memorial";
   gridX: number;
   gridY: number;
   id?: string;
@@ -516,6 +528,11 @@ class DarkWar {
       const action = { type: "CRAFT", recipeId } as const;
       if (this.isOnlineMode()) this.dispatchOnlineAction(action);
       else this.runOfflinePlayerCommand(CommandType.CRAFT, action);
+    },
+    onRemoveMemorial: (memorialId) => {
+      const action = { type: "REMOVE_MEMORIAL", memorialId } as const;
+      if (this.isOnlineMode()) this.dispatchOnlineAction(action);
+      else this.runOfflinePlayerCommand(CommandType.REMOVE_MEMORIAL, action);
     },
     onClose: () => {
       this.game.clearSignView();
@@ -1824,6 +1841,23 @@ class DarkWar {
       });
       return;
     }
+    // Remaining loot, crops, doors, and stairs on the cell all come first.
+    const portal = portalAt(
+      state.portals,
+      { spaceId: state.worldSpaceId, planeId: state.worldPlaneId },
+      tileX,
+      tileY,
+    );
+    if (
+      (visible || state.explored.has(index)) &&
+      !hasCrop &&
+      !portal &&
+      !memorialYieldsToTile(tileType) &&
+      state.memorials.some((stone) => stone.x === tileX && stone.y === tileY)
+    ) {
+      this.approachInteraction(state, { ...target, kind: "memorial" });
+      return;
+    }
     const path = findPathToClosestReachable(
       state.player.gridX,
       state.player.gridY,
@@ -1861,7 +1895,9 @@ class DarkWar {
     if (
       kind !== "pickup" &&
       inReach &&
-      (kind !== "sign" || findReadableSign(state, player, gridX, gridY))
+      (kind !== "sign" || findReadableSign(state, player, gridX, gridY)) &&
+      (kind !== "memorial" ||
+        findReadableMemorials(state, player, gridX, gridY).length > 0)
     ) {
       this.handleInteractAt(gridX, gridY, id);
       return;
@@ -1956,6 +1992,12 @@ class DarkWar {
   private update(dt: number): void {
     if (this.flight) {
       this.flight.step();
+      if (!this.isOnlineMode() && !this.flight.practice) {
+        advanceWorldClock(
+          this.game.getState().clock,
+          dt * REAL_TIME_SCALE * 1000,
+        );
+      }
       if (
         !this.isOnlineMode() &&
         (this.flight.destroyed || this.flight.towReady) &&
@@ -2097,6 +2139,9 @@ class DarkWar {
       state.mapDirty = false;
       this.physics.initializeMap(state.tiles);
     }
+
+    // Rest and CTDM scale the calendar with the rest of the offline world.
+    advanceWorldClock(state.clock, scaledDt * 1000);
 
     // Advance simulation ticks with time scaling
     state.sim.accumulatorMs += scaledDt * 1000;
@@ -2314,6 +2359,7 @@ class DarkWar {
       this.renderer.getViewWorldSize(),
     );
     this.ui.updateStats(state.player);
+    this.ui.updateClock(state);
     this.inventoryBar.update(state.player);
     this.hudLayout.update(this.renderer.getPlayerScreenRect(state));
     if (this.characterModal.isOpen()) {
@@ -3357,6 +3403,22 @@ class DarkWar {
           const target = enabled(argument, current);
           if (target !== current) this.game.toggleFOV();
           return `Fog of war ${target ? "on" : "off"}.`;
+        },
+      },
+      {
+        name: "time",
+        arguments: Object.keys(PHASE_START_HOURS),
+        description:
+          "Skip ahead to the next dawn, day, dusk or night. Offline only.",
+        run: (argument) => {
+          if (this.isOnlineMode())
+            return "The multiplayer server keeps the time; /time is available offline only.";
+          const state = this.game.getState();
+          const { day, hour } = getWorldTime(state);
+          // One hour in, where the phase has its full colors.
+          const target = PHASE_START_HOURS[argument as DayPhase] + 1;
+          setWorldTime(state.clock, target > hour ? day : day + 1, target);
+          return `Skipped ahead to ${argument}.`;
         },
       },
       {

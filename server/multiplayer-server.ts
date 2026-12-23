@@ -109,6 +109,11 @@ import {
   worldAddressKey,
 } from "../src/engine/core/world-space";
 import {
+  advanceWorldClock,
+  createWorldClock,
+  WorldClock,
+} from "../src/engine/core/world-clock";
+import {
   emitWorldTextCallout,
   sanitizeWorldCalloutText,
 } from "../src/engine/utils/world-callouts";
@@ -316,6 +321,8 @@ export class RoomSession {
   private tickHandle: NodeJS.Timeout | null = null;
   private phase: RoomPhase = "lobby";
   private readonly worldSeed: number;
+  /** One date for the whole room, shared by reference with every plane. */
+  private readonly clock: WorldClock;
   private readonly pilotVerifiers = new Map<string, string>();
   private readonly suspendedPilots = new Map<string, SavedRoomPilot>();
   private readonly checkpointWriter?: RoomCheckpointWriter;
@@ -345,6 +352,7 @@ export class RoomSession {
       this.reservedHost = transfer.state.player.id;
     }
     this.worldSeed = saved?.seed ?? RNG.int(0x40000000);
+    this.clock = createWorldClock(saved?.worlds[0]?.clock.ticks);
     this.checkpointed = saved !== undefined;
     this.flightWorld = saved?.flight;
     if (saveDirectory)
@@ -506,7 +514,11 @@ export class RoomSession {
     const existing = this.worlds.get(key);
     if (existing) return existing;
 
-    const game = new Game({ mode: "online", worldSeed: this.worldSeed });
+    const game = new Game({
+      mode: "online",
+      worldSeed: this.worldSeed,
+      clock: this.clock,
+    });
     game.resetToWorld(address);
     const placeholderId = game.getState().player?.id;
     if (placeholderId) game.removeNetworkPlayer(placeholderId);
@@ -524,7 +536,22 @@ export class RoomSession {
     return location ? this.worlds.get(location) : undefined;
   }
 
+  /** Stamp the public name onto the actor so gravestones can carry it. */
+  private syncDisplayName(client: RoomClient): void {
+    const { playerId, name } = client;
+    const player =
+      this.worldOfPlayer(playerId)?.game.getPlayerById(playerId) ??
+      this.flyingPilots.get(playerId)?.player;
+    if (player) player.displayName = name;
+  }
+
   private addPlayerToWorld(playerId: string, depth: number): void {
+    this.placePlayerInWorld(playerId, depth);
+    const client = this.clientByPlayerId(playerId);
+    if (client) this.syncDisplayName(client);
+  }
+
+  private placePlayerInWorld(playerId: string, depth: number): void {
     if (this.disconnectedFlight.delete(playerId)) {
       const client = this.clientByPlayerId(playerId);
       if (client) this.resetFlightConnection(client);
@@ -1148,6 +1175,7 @@ export class RoomSession {
     if (message.type === "set_name") {
       const cleaned = sanitizePlayerName(message.name);
       if (cleaned) client.name = cleaned;
+      this.syncDisplayName(client);
       this.broadcastLobbyUpdate();
       return;
     }
@@ -1565,6 +1593,18 @@ export class RoomSession {
       return;
     }
 
+    if (action.type === "REMOVE_MEMORIAL") {
+      enqueueCommand(state, {
+        tick,
+        actorId: playerId,
+        type: CommandType.REMOVE_MEMORIAL,
+        data: action,
+        priority: 0,
+        source: "PLAYER",
+      });
+      return;
+    }
+
     if (action.type === "HARVEST") {
       enqueueCommand(state, {
         tick,
@@ -1685,6 +1725,7 @@ export class RoomSession {
     this.flyingPilots.clear();
     this.flightWorld = undefined;
     for (const pilot of this.suspendedPilots.values()) delete pilot.ship;
+    Object.assign(this.clock, createWorldClock());
     const entryGame = this.getOrCreateDepthWorld(0).game;
     const [spawnX, spawnY] = entryGame.getState().playerStart;
     for (const pilot of this.suspendedPilots.values()) {
@@ -1771,6 +1812,9 @@ export class RoomSession {
     if (this.clients.size === 0 && this.disconnectedFlight.size === 0) return;
 
     const started = this.onTiming ? performance.now() : 0;
+    // Advance once per room step, so neither the number of players, the number
+    // of active planes nor one plane resting can change the shared date.
+    advanceWorldClock(this.clock, SIM_DT_MS * ONLINE_TIME_SCALE);
     // Simulate every world that currently has players; freeze empty ones.
     for (const world of this.worlds.values()) {
       if (world.players.size > 0) this.stepWorld(world);

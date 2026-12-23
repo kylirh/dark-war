@@ -30,7 +30,7 @@ export class HudLayout {
   private atBottom = false;
 
   public constructor() {
-    this.widgets = ["hp-overlay", "inventory-bar"].map((id) => {
+    this.widgets = ["hp-overlay", "inventory-bar", "world-clock"].map((id) => {
       const element = document.getElementById(id);
       if (!element) throw new Error(`HUD element "${id}" not found`);
       return element;

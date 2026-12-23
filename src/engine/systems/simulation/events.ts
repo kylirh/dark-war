@@ -69,6 +69,7 @@ import { taurus } from "../../entities/vehicle-entity";
 import { releaseRider } from "../vehicle-seats";
 import { dropPlayerInventoryOnDeath } from "../../utils/player-respawn";
 import { signViewForPlacement } from "./signs";
+import { describeDeathCause, recordMemorial } from "./memorials";
 
 export function processEventQueue(state: GameState): void {
   let processed = 0;
@@ -200,7 +201,11 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
 
       pushEvent(state, {
         type: EventType.PLAYER_DEATH,
-        data: { type: "PLAYER_DEATH", playerId: player.id },
+        data: {
+          type: "PLAYER_DEATH",
+          playerId: player.id,
+          deathCause: describeDeathCause(state, player.id, data),
+        },
         cause: event.id,
       });
     }
@@ -975,16 +980,23 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
 }
 
 function processPlayerDeathEvent(state: GameState, event: GameEvent): void {
-  const data = event.data as { type: "PLAYER_DEATH"; playerId: string };
+  const data = event.data as Extract<EventData, { type: "PLAYER_DEATH" }>;
 
   // Stop dead player's movement immediately (works for both single and multiplayer)
   const player = state.players.find((p) => p.id === data.playerId);
+  // Respawning ahead of a deferred death event already settled that death.
+  if (player && player.hp > 0) return;
   if (player) {
     player.velocityX = 0;
     player.velocityY = 0;
+    // A dead player cannot send a close request, so release any open reader.
+    state.activeSignViews.delete(player.id);
     const car = taurus(state);
     if (car?.seats.includes(player.id)) releaseRider(state, car, player);
-    dropPlayerInventoryOnDeath(state, player);
+    if (!player.inventoryDroppedOnDeath) {
+      recordMemorial(state, player, data.deathCause);
+      dropPlayerInventoryOnDeath(state, player);
+    }
   }
 
   alertPlayer(state, "You have died.", data.playerId);

@@ -10,7 +10,6 @@ import {
   Player,
   Item,
   ItemType,
-  AgentDecisionScore,
   TileType,
   WeaponType,
   CELL_CONFIG,
@@ -61,9 +60,15 @@ import {
   makeIdleWanderCommand,
   hasClearLineOfSight,
   canActorAct,
+  isSpeakerInConversation,
   isTileOccupiedByActor,
 } from "./sim-helpers";
-import { advanceAgentDecisionEpoch, selectAgentGoal } from "./agent-decisions";
+import { advanceAgentDecisionEpoch } from "./agent-decisions";
+import { hasDailyLife, steerDailyLife } from "./daily-life";
+import {
+  findNearestReachableRepairTarget,
+  steerTowardGrid,
+} from "./grid-steering";
 import {
   closestHostilePlayerForSnagglepuss,
   isSnagglepussCompanion,
@@ -79,233 +84,6 @@ const UTILITY_BOT_CLEANUP_SOUNDS = [
   SoundEffect.UTILITY_BOT_CLEAN_2,
 ];
 
-/**
- * Reused BFS parent buffer, so a search costs no allocation.
- *
- * Grows to the largest map seen and is never released. The reset on every
- * handout is what makes reuse safe: a leftover entry from an earlier search —
- * or from another `Game` in the same process, since the multiplayer server
- * runs one per world plane — can never be read as visited. `-1` is unvisited
- * and `-2` marks the start, so an index of `0` stays usable as a real parent.
- *
- * Not reentrant: one search must finish before the next begins. Both callers
- * are plain synchronous loops, so that holds today — a BFS that came to call
- * back into another would silently corrupt both.
- */
-let sharedBotNextStepParent: Int32Array | null = null;
-function getSharedBotNextStepParent(size: number): Int32Array {
-  if (!sharedBotNextStepParent || sharedBotNextStepParent.length < size) {
-    sharedBotNextStepParent = new Int32Array(size);
-  }
-  sharedBotNextStepParent.fill(-1);
-  return sharedBotNextStepParent;
-}
-
-/**
- * BFS to find the next grid step the utility bot should take toward (toX, toY).
- * Ignores FOV — the bot is omniscient.
- * If (toX, toY) is impassable, navigates to the nearest adjacent passable tile.
- * Returns null when already adjacent or no path exists.
- */
-function botNextStep(
-  state: GameState,
-  fromX: number,
-  fromY: number,
-  toX: number,
-  toY: number,
-): [number, number] | null {
-  const { mapWidth: w, mapHeight: h, tiles } = state;
-
-  // If target is impassable (or a hole), find the closest adjacent passable tile
-  let goalX = toX,
-    goalY = toY;
-  if (!tiles.passable(toX, toY) || tiles.getTile(toX, toY) === TileType.HOLE) {
-    let bestDsq = Infinity;
-    for (const [dx, dy] of [
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ] as [number, number][]) {
-      const nx = toX + dx,
-        ny = toY + dy;
-      if (inBoundsFor(nx, ny, w, h) && tiles.passable(nx, ny)) {
-        const dsq = (nx - fromX) ** 2 + (ny - fromY) ** 2;
-        if (dsq < bestDsq) {
-          bestDsq = dsq;
-          goalX = nx;
-          goalY = ny;
-        }
-      }
-    }
-    if (bestDsq === Infinity) return null;
-  }
-
-  if (fromX === goalX && fromY === goalY) return null;
-
-  const startIdx = idxFor(fromX, fromY, w);
-  const goalIdx = idxFor(goalX, goalY, w);
-  const parent = getSharedBotNextStepParent(w * h);
-  parent[startIdx] = -2; // use -2 as start marker so -1 can mean unvisited
-  const queue: number[] = [startIdx];
-  let queueHead = 0;
-
-  let found = false;
-  outer: while (queueHead < queue.length) {
-    const cur = queue[queueHead++];
-    const cx = cur % w,
-      cy = Math.floor(cur / w);
-    for (const [dx, dy] of EIGHT_WAY_DIRECTIONS) {
-      const nx = cx + dx,
-        ny = cy + dy;
-      if (!inBoundsFor(nx, ny, w, h)) continue;
-      const nIdx = idxFor(nx, ny, w);
-      if (parent[nIdx] !== -1) continue;
-      if (!tiles.passable(nx, ny)) continue;
-      if (!tiles.canTraverse(cx, cy, nx, ny)) continue;
-      if (tiles.getTile(nx, ny) === TileType.HOLE) continue;
-      parent[nIdx] = cur;
-      if (nIdx === goalIdx) {
-        found = true;
-        break outer;
-      }
-      queue.push(nIdx);
-    }
-  }
-
-  if (!found) return null;
-
-  // Trace back to the first step after start
-  let cur = goalIdx;
-  while (parent[cur] !== startIdx) {
-    const p = parent[cur];
-    // -1 is unvisited (no path reached the goal), -2 is the start itself.
-    if (p === -1 || p === -2) return null;
-    cur = p;
-  }
-  return [cur % w, Math.floor(cur / w)];
-}
-
-/** Steer an entity toward a grid cell using a BFS next-step. */
-function steerTowardGrid(
-  m: any,
-  state: GameState,
-  monster: Monster,
-  toGridX: number,
-  toGridY: number,
-  speed: number = UTILITY_BOT_SPEED,
-): boolean {
-  const step = botNextStep(
-    state,
-    monster.gridX,
-    monster.gridY,
-    toGridX,
-    toGridY,
-  );
-  if (!step) {
-    m.velocityX = 0;
-    m.velocityY = 0;
-    return false;
-  }
-  const [sx, sy] = step;
-  const swx = sx * CELL_CONFIG.w + CELL_CONFIG.w / 2;
-  const swy = sy * CELL_CONFIG.h + CELL_CONFIG.h / 2;
-  const dx = swx - m.worldX;
-  const dy = swy - m.worldY;
-  const d = Math.sqrt(dx * dx + dy * dy);
-  if (d < 2) {
-    m.velocityX = 0;
-    m.velocityY = 0;
-  } else {
-    m.velocityX = (dx / d) * speed;
-    m.velocityY = (dy / d) * speed;
-    m.facingAngle = Math.atan2(dy, dx);
-  }
-  return true;
-}
-
-/** Reused BFS visited buffer. Same contract as the parent buffer above. */
-let sharedFindNearestVisited: Uint8Array | null = null;
-function getSharedFindNearestVisited(size: number): Uint8Array {
-  if (!sharedFindNearestVisited || sharedFindNearestVisited.length < size) {
-    sharedFindNearestVisited = new Uint8Array(size);
-  }
-  sharedFindNearestVisited.fill(0);
-  return sharedFindNearestVisited;
-}
-
-/**
- * BFS from the bot's position through passable non-hole tiles.
- * Returns the coordinates of the nearest repair target that is actually
- * reachable (has a traversable path to its neighbor). Omniscient — no FOV check.
- */
-function findNearestReachableRepairTarget(
-  state: GameState,
-  fromX: number,
-  fromY: number,
-  acceptsTarget: (x: number, y: number) => boolean = () => true,
-): [number, number] | null {
-  const { mapWidth: w, mapHeight: h, tiles } = state;
-
-  const isRepairable = (idx: number): boolean => {
-    const tile = getStateTileAtIndex(state, idx);
-    const damage = getStateDamageAtIndex(state, idx);
-    return (
-      tile === TileType.HOLE ||
-      ((tile === TileType.FLOOR ||
-        tile === TileType.WALL ||
-        tile === TileType.DOOR_CLOSED ||
-        tile === TileType.DOOR_OPEN ||
-        tile === TileType.DOOR_LOCKED) &&
-        damage > 0)
-    );
-  };
-
-  const visited = getSharedFindNearestVisited(w * h);
-  const queue: number[] = [];
-  let queueHead = 0;
-  const startIdx = idxFor(fromX, fromY, w);
-  queue.push(startIdx);
-  visited[startIdx] = 1;
-
-  while (queueHead < queue.length) {
-    const cur = queue[queueHead++];
-    const cx = cur % w,
-      cy = Math.floor(cur / w);
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as [number, number][]) {
-      const nx = cx + dx,
-        ny = cy + dy;
-      if (!inBoundsFor(nx, ny, w, h)) continue;
-      const nIdx = idxFor(nx, ny, w);
-      if (visited[nIdx] !== 0) continue;
-      visited[nIdx] = 1;
-
-      if (acceptsTarget(nx, ny) && isRepairable(nIdx)) return [nx, ny];
-
-      // Traverse through passable, non-hole floor tiles only
-      if (
-        tiles.canTraverse(cx, cy, nx, ny) &&
-        tiles.getTile(nx, ny) !== TileType.HOLE
-      ) {
-        queue.push(nIdx);
-      }
-    }
-  }
-
-  return null;
-}
-
-function isSpeakerInConversation(state: GameState, speakerId: string): boolean {
-  return Array.from(state.conversations.values()).some(
-    (session) => session.speakerId === speakerId,
-  );
-}
-
 function combatTargetForMonster(
   state: GameState,
   monster: Monster,
@@ -313,193 +91,6 @@ function combatTargetForMonster(
   return monster.type === MonsterType.SNAGGLEPUSS
     ? closestHostilePlayerForSnagglepuss(state, monster)
     : getClosestPlayer(state, monster);
-}
-
-function builderIsOnShift(monster: Monster, tick: number): boolean {
-  const schedule = monster.occupation?.schedule;
-  if (!schedule) return true;
-  const cycle = schedule.workTicks + schedule.restTicks;
-  if (cycle <= 0) return true;
-  return (tick + schedule.phaseOffset) % cycle < schedule.workTicks;
-}
-
-function builderRepairTarget(
-  state: GameState,
-  monster: Monster,
-): [number, number] | null {
-  const occupation = monster.occupation;
-  if (!occupation || occupation.type !== "builder") return null;
-  if (
-    occupation.home.worldSpaceId !== state.worldSpaceId ||
-    occupation.home.worldPlaneId !== state.worldPlaneId
-  ) {
-    return null;
-  }
-  const { x: homeX, y: homeY } = occupation.home;
-  return findNearestReachableRepairTarget(
-    state,
-    monster.gridX,
-    monster.gridY,
-    (x, y) =>
-      Math.max(Math.abs(x - homeX), Math.abs(y - homeY)) <=
-      occupation.workRadius,
-  );
-}
-
-/** Score a builder's durable occupation separately from temporary stance. */
-function updateBuilderGoal(state: GameState, monster: Monster): void {
-  const agent = monster.agent;
-  if (!agent || !monster.occupation) return;
-  const tick = state.sim.nowTick;
-  const inConversation = isSpeakerInConversation(state, monster.id);
-  const threatened = (monster.alertLevel ?? 0) > 0 && !!monster.lastAttackerId;
-  const followsPlayer = !!monster.ownerId;
-  const repairTarget =
-    !inConversation &&
-    !threatened &&
-    !followsPlayer &&
-    builderIsOnShift(monster, tick)
-      ? builderRepairTarget(state, monster)
-      : null;
-  const candidates: AgentDecisionScore[] = [
-    {
-      goal: "converse",
-      score: inConversation ? 1000 : -1,
-      reason: inConversation ? "active conversation" : "no conversation",
-    },
-    {
-      goal: "flee",
-      score: threatened ? 900 : -1,
-      reason: threatened ? "recent attacker" : "no immediate threat",
-    },
-    {
-      goal: "follow",
-      score: followsPlayer ? 700 : -1,
-      reason: followsPlayer ? "player asked builder to follow" : "holding home",
-    },
-    {
-      goal: "work",
-      score: repairTarget ? 600 : -1,
-      reason: repairTarget
-        ? "reachable repair in work region"
-        : "no scheduled repair",
-    },
-    {
-      goal: "idle",
-      score: 10,
-      reason: builderIsOnShift(monster, tick)
-        ? "waiting for work"
-        : "off shift",
-    },
-  ];
-  const goal = selectAgentGoal(monster, tick, candidates);
-  if (goal === "work" && repairTarget) {
-    agent.activity = {
-      kind: "repair",
-      targetX: repairTarget[0],
-      targetY: repairTarget[1],
-    };
-  }
-}
-
-function steerBuilder(state: GameState, monster: Monster): void {
-  updateBuilderGoal(state, monster);
-  const agent = monster.agent;
-  const occupation = monster.occupation;
-  if (!agent || !occupation) return;
-  const m = monster as Monster & {
-    lastKnownPlayerX?: number;
-    lastKnownPlayerY?: number;
-  };
-
-  if (agent.currentGoal === "converse") {
-    m.velocityX = 0;
-    m.velocityY = 0;
-    return;
-  }
-
-  if (agent.currentGoal === "flee") {
-    const attacker = monster.lastAttackerId
-      ? state.entityManager.getById(monster.lastAttackerId)
-      : undefined;
-    if (attacker) {
-      const dx = m.worldX - attacker.worldX;
-      const dy = m.worldY - attacker.worldY;
-      const distance = Math.hypot(dx, dy) || 1;
-      m.velocityX = (dx / distance) * UTILITY_BOT_SPEED;
-      m.velocityY = (dy / distance) * UTILITY_BOT_SPEED;
-      m.facingAngle = Math.atan2(dy, dx);
-      m.alertLevel = Math.max(0, (m.alertLevel ?? 0) - MONSTER_ALERT_DECAY);
-      return;
-    }
-    m.alertLevel = 0;
-    agent.nextDecisionTick = state.sim.nowTick;
-  }
-
-  if (agent.currentGoal === "follow" && monster.ownerId) {
-    const found = state.entityManager.getById(monster.ownerId);
-    const owner = found?.kind === EntityKind.PLAYER ? found : undefined;
-    if (owner) {
-      const distance = Math.hypot(
-        owner.worldX - m.worldX,
-        owner.worldY - m.worldY,
-      );
-      if (distance > CELL_CONFIG.w * 2.5) {
-        steerTowardGrid(
-          m,
-          state,
-          monster,
-          owner.gridX,
-          owner.gridY,
-          IDLE_WANDER_SPEED,
-        );
-      } else {
-        m.velocityX = 0;
-        m.velocityY = 0;
-      }
-      return;
-    }
-  }
-
-  if (agent.currentGoal === "work" && agent.activity?.kind === "repair") {
-    const { targetX, targetY } = agent.activity;
-    const index = idxFor(targetX, targetY, state.mapWidth);
-    const tile = getStateTileAtIndex(state, index);
-    const damage = getStateDamageAtIndex(state, index);
-    const stillRepairable =
-      tile === TileType.HOLE ||
-      ((tile === TileType.FLOOR || isWallLikeTile(tile)) && damage > 0);
-    if (!stillRepairable) {
-      agent.activity = undefined;
-      agent.nextDecisionTick = state.sim.nowTick;
-      m.velocityX = 0;
-      m.velocityY = 0;
-      return;
-    }
-    if (
-      Math.abs(targetX - monster.gridX) + Math.abs(targetY - monster.gridY) <=
-      1
-    ) {
-      m.velocityX = 0;
-      m.velocityY = 0;
-    } else {
-      steerTowardGrid(m, state, monster, targetX, targetY, IDLE_WANDER_SPEED);
-    }
-    return;
-  }
-
-  const home = occupation.home;
-  if (
-    Math.max(
-      Math.abs(monster.gridX - home.x),
-      Math.abs(monster.gridY - home.y),
-    ) > 1
-  ) {
-    steerTowardGrid(m, state, monster, home.x, home.y, IDLE_WANDER_SPEED);
-  } else {
-    m.velocityX = 0;
-    m.velocityY = 0;
-  }
 }
 
 const BOT_JUNK_RANGE_PX = CELL_CONFIG.w * 12;
@@ -542,7 +133,6 @@ function steerUtilityBot(state: GameState, monster: Monster): void {
     const kd = Math.sqrt(kx * kx + ky * ky);
     if (kd > CELL_CONFIG.w * 0.8) {
       steerTowardGrid(
-        m,
         state,
         monster,
         Math.floor(m.lastKnownPlayerX / CELL_CONFIG.w),
@@ -597,7 +187,7 @@ function steerUtilityBot(state: GameState, monster: Monster): void {
         m.velocityX = 0;
         m.velocityY = 0;
       } else {
-        steerTowardGrid(m, state, monster, tx, ty);
+        steerTowardGrid(state, monster, tx, ty);
       }
       return;
     }
@@ -620,7 +210,7 @@ function steerUtilityBot(state: GameState, monster: Monster): void {
         m.velocityX = 0;
         m.velocityY = 0;
       } else {
-        steerTowardGrid(m, state, monster, junk.gridX, junk.gridY);
+        steerTowardGrid(state, monster, junk.gridX, junk.gridY);
       }
       return;
     }
@@ -643,7 +233,6 @@ function steerUtilityBot(state: GameState, monster: Monster): void {
       m.velocityY = (-dy / len) * speed;
     } else if (d > UTILITY_BOT_FOLLOW_DIST_PX) {
       steerTowardGrid(
-        m,
         state,
         monster,
         Math.floor(px / CELL_CONFIG.w),
@@ -1266,14 +855,15 @@ export function updateMonsterSteering(state: GameState): void {
     updateIckyLumpMovementSound(state, monster);
     updateSnagglepussMutter(state, monster);
 
-    if (isSpeakerInConversation(state, monster.id)) {
-      monster.velocityX = 0;
-      monster.velocityY = 0;
+    // Runs before the conversation hold: danger outranks being polite.
+    if (hasDailyLife(monster)) {
+      steerDailyLife(state, monster);
       continue;
     }
 
-    if (monster.occupation?.type === "builder") {
-      steerBuilder(state, monster);
+    if (isSpeakerInConversation(state, monster.id)) {
+      monster.velocityX = 0;
+      monster.velocityY = 0;
       continue;
     }
 
@@ -1637,9 +1227,8 @@ function decideMonsterCommand(
     return decideUtilityBotCommand(state, monster, tick);
   }
 
-  if (monster.occupation?.type === "builder") {
+  if (hasDailyLife(monster)) {
     if (
-      isSpeakerInConversation(state, monster.id) ||
       monster.agent?.currentGoal !== "work" ||
       monster.agent.activity?.kind !== "repair"
     ) {

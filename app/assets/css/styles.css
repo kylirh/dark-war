@@ -1802,6 +1802,63 @@ body {
   bottom: 8px;
 }
 
+.world-clock {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 2px solid #537a7b;
+  background: rgba(16, 38, 49, 0.92);
+  color: #f6e8ca;
+  font-family: "Chicago_12", sans-serif;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.world-clock.hud-bottom {
+  top: auto;
+  bottom: 8px;
+}
+
+.world-clock-icon {
+  width: 26px;
+  height: 22px;
+  fill: #ffd670;
+}
+
+.world-clock-icon path {
+  display: none;
+}
+
+.world-clock[data-phase="dawn"] [data-phase="dawn"],
+.world-clock[data-phase="day"] [data-phase="day"],
+.world-clock[data-phase="dusk"] [data-phase="dusk"],
+.world-clock[data-phase="night"] [data-phase="night"] {
+  display: inline;
+}
+
+.world-clock-date {
+  color: #b9d3c9;
+  font-size: 12px;
+}
+
+/* The centered inventory bar needs the whole top row on narrow windows. */
+@media (max-width: 860px) {
+  .world-clock {
+    top: 72px;
+  }
+
+  .world-clock.hud-bottom {
+    bottom: 72px;
+  }
+}
+
 .hp-bar-outer {
   width: 120px;
   height: 14px;
@@ -3402,6 +3459,53 @@ body {
 
 .sign-reader[data-mode="crafting"] .sign-reader-text {
   overflow: visible;
+}
+
+.sign-reader[data-mode="memorial"] {
+  box-sizing: border-box;
+  border-color: #a99cc4;
+  overflow: auto;
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-art {
+  background: #a99cc4;
+  border-color: #d8cde6;
+  border-radius: 34px 34px 6px 6px;
+  box-shadow: 4px 5px 0 #4d4a78;
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-art::before {
+  border: 0;
+  color: #4d4a78;
+  content: "✿";
+}
+
+.sign-reader[data-mode="memorial"] .sign-reader-hint {
+  display: none;
+}
+
+.memorial-entries {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memorial-entries[hidden] {
+  display: none;
+}
+
+.memorial-entries p {
+  margin: 2px 0 6px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.memorial-removal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .crafting-recipes {

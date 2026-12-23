@@ -61,6 +61,17 @@ const WALL_AUTOTILE_BASE_ROWS: Record<string, number> = {
   wall_stone: 79,
   wall_stone_damaged_1: 83,
   wall_stone_damaged_2: 87,
+  wall_greenhouse: 103,
+  wall_greenhouse_damaged_1: 107,
+  wall_greenhouse_damaged_2: 111,
+};
+
+/** First of six door rows (closed, open, locked) for each wall material. */
+const DOOR_AUTOTILE_BASE_ROWS: Record<WallMaterial, number> = {
+  concrete: 45,
+  wood: 51,
+  stone: 91,
+  greenhouse: 115,
 };
 
 const HOLE_AUTOTILE_ROW = 42;
@@ -91,7 +102,7 @@ export function doorAutotileCoordinate(
 ): SpriteCoordinate {
   const state =
     tile === TileType.DOOR_CLOSED ? 0 : tile === TileType.DOOR_OPEN ? 1 : 2;
-  const baseRow = material === "stone" ? 91 : material === "wood" ? 51 : 45;
+  const baseRow = DOOR_AUTOTILE_BASE_ROWS[material];
   return { x: mask & 15, y: baseRow + state * 2 };
 }
 
@@ -136,6 +147,11 @@ export function shoreCoordinate(mask: number): SpriteCoordinate {
   return { x: mask & 15, y: 59 + (mask >> 4) };
 }
 
+/** Resolve the tiled curb around indoor basins from the cached shore mask. */
+export function basinCurbCoordinate(blobMask: number): SpriteCoordinate {
+  return { x: cardinalBits(blobMask), y: 121 };
+}
+
 /**
  * Resolve one of the 16 cardinal-neighbor hole variants.
  */
@@ -153,6 +169,10 @@ export function holeAutotileCoordinate(mask: number): SpriteCoordinate {
  */
 export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
   wall_lamp: { x: 0, y: 76 },
+  hydroponics_floor: { x: 8, y: 103 },
+  hydroponics_floor_moss: { x: 9, y: 103 },
+  hydroponics_floor_drain: { x: 10, y: 103 },
+  grow_lamp: { x: 11, y: 103 },
   wall_vent: { x: 1, y: 76 },
   roof_skylight: { x: 2, y: 76 },
   roof_vent: { x: 3, y: 76 },
@@ -510,6 +530,29 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
   roof_vent: flatSprite,
   wall_lamp: { ...singleCellBillboard, shadow: "none" },
   wall_vent: { ...singleCellBillboard, shadow: "none" },
+  grow_lamp: { ...singleCellBillboard, shadow: "none" },
+  basin_curb: flatSprite,
+  hydroponics_floor: flatSprite,
+  hydroponics_floor_moss: flatSprite,
+  hydroponics_floor_drain: flatSprite,
+  wall_greenhouse: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
+  wall_greenhouse_damaged_1: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
+  wall_greenhouse_damaged_2: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
   shore: flatSprite,
   terrace: flatSprite,
   wall_stone: {
@@ -770,6 +813,7 @@ export const FLOOR_VARIANTS: SpriteCoordinate[] = [
   SPRITE_COORDS[TileType.FLOOR],
   { x: 8, y: 0 },
   { x: 9, y: 0 },
+  SPRITE_COORDS.hydroponics_floor,
 ];
 
 export const EXPLOSION_FRAMES: SpriteCoordinate[] = [

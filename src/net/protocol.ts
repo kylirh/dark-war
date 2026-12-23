@@ -25,7 +25,7 @@ import { worldAddressKey } from "../engine/core/world-space";
  * shape the client sends and the server validates, so changing a member is
  * a wire-format change and needs a PROTOCOL_VERSION bump.
  */
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 37;
 
 /** Four quarter turns, then the same four after reflection. */
 export const BUILD_ROTATION_COUNT = 8;
@@ -83,6 +83,7 @@ export type NetworkAction =
   | { type: "ASCEND" }
   | { type: "HARVEST"; tileX: number; tileY: number }
   | { type: "CRAFT"; recipeId: string }
+  | { type: "REMOVE_MEMORIAL"; memorialId: string }
   | Extract<CommandData, { type: "BUY_HULL" | "PORT_SERVICE" }>
   | { type: "EQUIPMENT"; slot: EquipmentSlot; inventoryIndex: number | null }
   | { type: "MINE"; tileX: number; tileY: number; worldKey: string }
@@ -212,6 +213,7 @@ export function isNetworkAction(value: unknown): value is NetworkAction {
     CRAFT: (): boolean =>
       typeof action.recipeId === "string" &&
       /^[a-z][a-z-]{0,39}$/.test(action.recipeId),
+    REMOVE_MEMORIAL: (): boolean => requiredId("memorialId"),
     MINE: worldTile,
     PLACE_BLOCK: (): boolean =>
       worldTile() &&

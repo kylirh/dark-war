@@ -41,6 +41,17 @@ const MATERIALS = {
     stripe: [204, 146, 96],
     patch: [104, 158, 139],
   },
+  greenhouse: {
+    cap: [104, 146, 134],
+    bevel: [168, 202, 172],
+    edge: [226, 230, 192],
+    shade: [70, 112, 118],
+    face: [146, 184, 164],
+    inset: [66, 132, 136],
+    base: [52, 88, 102],
+    stripe: [214, 222, 180],
+    patch: [226, 146, 112],
+  },
 };
 
 /** Every cap occupies the same projected grid footprint. A face only appears along an exposed southern edge. */
@@ -75,6 +86,8 @@ export function drawConnectedWall(c, material, mask, damage = 0) {
     c.rect(4, CAP_BOTTOM + 1, 7, 2, p.patch);
   }
 
+  if (material === "greenhouse" && !(mask & SOUTH)) drawGrowingWindow(c);
+
   // Damage is painted into the material, clear of every shared edge.
   if (damage === 0) return;
   c.line(9, 29, 14, 34, p.shade);
@@ -90,6 +103,25 @@ export function drawConnectedWall(c, material, mask, damage = 0) {
     c.rect(12, 54, 8, 5, p.base);
     c.rect(14, 55, 4, 2, p.patch);
   }
+}
+
+/** Plants pressed against the lit glazing of a greenhouse wall. */
+function drawGrowingWindow(c) {
+  const top = CAP_BOTTOM + 4;
+  const leaf = [92, 160, 100];
+  const leafLight = [150, 196, 112];
+  const leafShade = [54, 116, 104];
+  c.rect(4, top + 1, 7, 2, [116, 178, 170]);
+  c.rect(15, top, 2, 10, [146, 184, 164]);
+  c.rect(4, top + 6, 11, 4, leafShade);
+  c.rect(17, top + 5, 10, 5, leafShade);
+  c.rect(5, top + 5, 4, 3, leaf);
+  c.rect(10, top + 7, 4, 3, leaf);
+  c.rect(19, top + 3, 4, 4, leaf);
+  c.rect(24, top + 6, 3, 3, leaf);
+  c.rect(6, top + 4, 2, 2, leafLight);
+  c.rect(20, top + 2, 2, 2, leafLight);
+  c.rect(11, top + 6, 2, 1, [236, 156, 132]);
 }
 
 /** Fit the frame to the actual wall run and keep each adjoining seam intact. */
@@ -148,6 +180,64 @@ export function drawConnectedDoor(c, material, mask, state) {
   }
   c.rect(26, faceTop - 5, 3, 4, p.base);
   c.rect(26, faceTop - 4, 2, 2, signal);
+}
+
+/** Pale drainage tile for the hydroponics deck, with moss in the odd joint. */
+export function drawHydroponicsFloor(c, variant) {
+  const plate = [94, 122, 120];
+  const groove = [82, 110, 112];
+  const bevel = [106, 134, 128];
+  c.clear();
+  c.rect(0, 0, 32, 32, plate);
+  for (const edge of [0, 16]) {
+    c.rect(0, edge, 32, 1, groove);
+    c.rect(edge, 0, 1, 32, groove);
+  }
+  c.rect(2, 1, 9, 1, bevel);
+  c.rect(18, 17, 9, 1, bevel);
+  if (variant === 1) {
+    c.rect(12, 14, 8, 3, [86, 134, 108]);
+    c.rect(15, 12, 3, 7, [86, 134, 108]);
+    c.rect(14, 14, 3, 2, [116, 160, 112]);
+  } else if (variant === 2) {
+    // Floor drain.
+    c.rect(20, 4, 8, 8, groove);
+    for (let y = 5; y < 11; y += 2) c.rect(21, y, 6, 1, [58, 88, 98]);
+  }
+}
+
+/** Tiled basin curb. Mask bits mark cardinal neighbors that are also water. */
+export function drawBasinCurb(c, mask) {
+  const lip = [214, 222, 180];
+  const curb = [146, 184, 164];
+  const shade = [28, 104, 124];
+  c.clear();
+  if (!(mask & NORTH)) {
+    c.rect(0, 0, 32, 1, lip);
+    c.rect(0, 1, 32, 4, curb);
+    c.rect(0, 5, 32, 3, shade);
+  }
+  if (!(mask & SOUTH)) {
+    c.rect(0, 28, 32, 1, lip);
+    c.rect(0, 29, 32, 3, curb);
+  }
+  if (!(mask & WEST)) {
+    c.rect(0, 0, 3, 32, curb);
+    c.rect(3, mask & NORTH ? 0 : 5, 1, mask & NORTH ? 32 : 27, shade);
+  }
+  if (!(mask & EAST)) {
+    c.rect(29, 0, 3, 32, curb);
+    c.rect(28, mask & NORTH ? 0 : 1, 1, 31, lip);
+  }
+}
+
+/** Violet grow lamp clipped to a greenhouse wall. */
+export function drawGrowLamp(c) {
+  c.clear();
+  c.rect(6, 14, 20, 4, [70, 84, 116]);
+  c.rect(7, 14, 18, 1, [168, 178, 188]);
+  c.rect(7, 18, 18, 3, [206, 142, 224]);
+  c.rect(9, 18, 14, 2, [250, 214, 244]);
 }
 
 /** Low-contrast walkable flooring for the three facility palettes. */

@@ -66,6 +66,8 @@ export interface StateDelta {
   conversation?: SerializedState["conversation"] | null;
   /** Shared sparse sign placements for the current world plane. */
   signs?: SerializedState["signs"];
+  /** Shared gravestones for the current world plane. */
+  memorials?: SerializedState["memorials"];
   /** Per-player sign reader view; `null` means "reader closed". */
   activeSign?: SerializedState["activeSign"] | null;
   /** `null` clears facts after an authoritative reset. */
@@ -74,9 +76,10 @@ export interface StateDelta {
   consumedSpawnMarkers?: string[];
   multiplayer?: SerializedState["multiplayer"];
   levels?: SerializedState["levels"];
-  // `sim`, `effects`, `sounds`, `alerts`, and `callouts` are tiny / ephemeral
+  // `sim`, `clock`, `effects`, `sounds`, `alerts`, and `callouts` are tiny / ephemeral
   // and always sent.
   sim: SerializedState["sim"];
+  clock: SerializedState["clock"];
   effects: Effect[];
   sounds: NonNullable<SerializedState["sounds"]>;
   alerts: NonNullable<SerializedState["alerts"]>;
@@ -130,6 +133,7 @@ export function computeStateDelta(
     seq,
     baseSeq,
     sim: next.sim,
+    clock: next.clock,
     effects: next.effects ?? [],
     sounds: next.sounds ?? [],
     alerts: next.alerts ?? [],
@@ -166,6 +170,9 @@ export function computeStateDelta(
   }
   if (!shallowJsonEqual(base.signs ?? [], next.signs ?? [])) {
     delta.signs = next.signs ?? [];
+  }
+  if (!shallowJsonEqual(base.memorials ?? [], next.memorials ?? [])) {
+    delta.memorials = next.memorials ?? [];
   }
   if (!shallowJsonEqual(base.activeSign, next.activeSign)) {
     delta.activeSign = next.activeSign ?? null;
@@ -227,6 +234,7 @@ export function applyStateDelta(
   const next: SerializedState = {
     ...base,
     sim: delta.sim,
+    clock: delta.clock,
     effects: delta.effects,
     sounds: delta.sounds,
     alerts: delta.alerts,
@@ -253,6 +261,7 @@ export function applyStateDelta(
     next.conversation = delta.conversation ?? undefined;
   }
   if (delta.signs !== undefined) next.signs = delta.signs;
+  if (delta.memorials !== undefined) next.memorials = delta.memorials;
   if (delta.activeSign !== undefined) {
     next.activeSign = delta.activeSign ?? undefined;
   }
