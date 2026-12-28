@@ -50,11 +50,9 @@ describe("combat cleanup", () => {
     updateMonsterSteering(state);
 
     expect(state.entities.some((entity) => entity.id === bone.id)).toBe(true);
-    expect(
-      state.pendingSounds.some(
-        (sound) => sound.effect === SoundEffect.MUTANT_EAT,
-      ),
-    ).toBe(false);
+    expect(state.pendingSounds.map((cue) => cue.effect)).not.toContain(
+      SoundEffect.DOG_EAT,
+    );
   });
 
   it.each([

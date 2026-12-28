@@ -8,6 +8,7 @@ import { getAudioGraph, glide } from "./audio/audio-graph";
 import { CuePlacement } from "./audio/cue-placement";
 import { LoopVoice } from "./audio/loop-voice";
 import { SampleBank } from "./audio/sample-bank";
+import { SHIP_LOOP, SOUND_FILES, TAURUS_LOOP } from "./audio/shipped-audio";
 import { mixFor } from "./audio/sound-mix";
 import { TakePicker } from "./audio/take-picker";
 import { AMBIENCE_BEDS, AmbienceBed, AmbienceLevels } from "./audio/ambience";
@@ -22,28 +23,15 @@ class SoundManager {
   private readonly takes = new TakePicker();
   private readonly lastPlayed = new Map<SoundEffect, number>();
   private readonly beds = new Map<AmbienceBed, LoopVoice>();
-  private readonly taurus = new LoopVoice(
-    this.bank,
-    "car-engine-loop",
-    "effects",
-  );
-  private readonly ship = new LoopVoice(
-    this.bank,
-    "ship-engine-loop",
-    "effects",
-  );
+  private readonly taurus = new LoopVoice(this.bank, TAURUS_LOOP, "effects");
+  private readonly ship = new LoopVoice(this.bank, SHIP_LOOP, "effects");
   private voices = 0;
   private volume = 0.5;
 
   /** Decode every effect up front so the first shot is not late. */
   public async preload(): Promise<void> {
     this.setVolume(this.volume);
-    await this.bank.loadAll([
-      ...Object.values(SOUND_VARIANTS).flat(),
-      "car-engine-loop",
-      "ship-engine-loop",
-      ...AMBIENCE_BEDS,
-    ]);
+    await this.bank.loadAll(SOUND_FILES);
   }
 
   public play(effect: SoundEffect, placement?: Partial<CuePlacement>): void {

@@ -15,7 +15,12 @@ export type MusicScene =
   | "boss"
   | "fallen";
 
-export type StingId = "sting-dawn" | "sting-nightfall" | "sting-discovery";
+export const STING_IDS = [
+  "sting-dawn",
+  "sting-nightfall",
+  "sting-discovery",
+] as const;
+export type StingId = (typeof STING_IDS)[number];
 
 /** Calm scenes leave silence between pieces and invite the live ensemble. */
 export const EXPLORATION_SCENES = [

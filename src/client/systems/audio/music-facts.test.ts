@@ -66,7 +66,14 @@ describe("ambienceFor", () => {
   it("gives each kind of place its own bed", () => {
     const { state } = dungeon();
     expect(Object.keys(ambienceFor(state))).toContain("amb-office");
-    state.worldSpaceId = "caves";
-    expect(Object.keys(ambienceFor(state))).toContain("amb-cave");
+    for (const [space, bed] of [
+      ["caves", "amb-cave"],
+      ["xennon-mine", "amb-cave"],
+      ["wasteland", "amb-night"],
+      ["baddlar-spaceport", "amb-space"],
+    ]) {
+      state.worldSpaceId = space;
+      expect(Object.keys(ambienceFor(state)), space).toContain(bed);
+    }
   });
 });

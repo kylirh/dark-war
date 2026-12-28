@@ -83,7 +83,6 @@ export class MultiplayerClient {
   private reconnectTimer: number | null = null;
   private shouldReconnect = true;
   private localPlayerId: string | null = null;
-  private isHost = false;
   // Monotonic id stamped on every input so the server can tell us which of
   // our inputs it has processed (drives client-side reconciliation).
   private inputSeq = 0;
@@ -169,7 +168,7 @@ export class MultiplayerClient {
     roomId: string,
     isHost: boolean,
   ) => void;
-  private onDisconnectedCallback?: () => void;
+  private onDisconnectedCallback?: (retrying: boolean) => void;
   private onErrorCallback?: (message: string) => void;
   private onLobbyUpdateCallback?: (update: LobbyUpdate) => void;
 
@@ -229,10 +228,9 @@ export class MultiplayerClient {
     this.socket.addEventListener("close", (event) => {
       this.socket = null;
       this.localPlayerId = null;
-      this.isHost = false;
-      this.onDisconnectedCallback?.();
+      if (event.code === 1008) this.shouldReconnect = false;
+      this.onDisconnectedCallback?.(this.shouldReconnect);
       if (event.code === 1008) {
-        this.shouldReconnect = false;
         this.onErrorCallback?.(
           event.reason || "This pilot connection was rejected.",
         );
@@ -286,14 +284,6 @@ export class MultiplayerClient {
     return this.localPlayerId;
   }
 
-  public getIsHost(): boolean {
-    return this.isHost;
-  }
-
-  public isConnected(): boolean {
-    return this.socket !== null && this.socket.readyState === WebSocket.OPEN;
-  }
-
   // ── Callbacks ────────────────────────────────────────────────────────────────
 
   public onState(
@@ -308,7 +298,8 @@ export class MultiplayerClient {
     this.onConnectedCallback = callback;
   }
 
-  public onDisconnected(callback: () => void): void {
+  /** Called on every lost or refused connection, saying if a retry follows. */
+  public onDisconnected(callback: (retrying: boolean) => void): void {
     this.onDisconnectedCallback = callback;
   }
 
@@ -368,10 +359,6 @@ export class MultiplayerClient {
 
   public requestStartGame(): void {
     this.send({ type: "start_game" });
-  }
-
-  public setName(name: string): void {
-    this.send({ type: "set_name", name });
   }
 
   // ── Private ──────────────────────────────────────────────────────────────────
@@ -441,7 +428,6 @@ export class MultiplayerClient {
         return;
       }
       this.localPlayerId = message.playerId;
-      this.isHost = message.isHost;
       this.inputSeq = 0;
       this.lastAckedSeq = 0;
       this.stateBaseline = null;
@@ -491,6 +477,9 @@ export class MultiplayerClient {
       if (
         message.epoch !== this.flightMode?.epoch ||
         !Number.isSafeInteger(message.tick) ||
+        (message.clockTicks !== undefined &&
+          (!Number.isSafeInteger(message.clockTicks) ||
+            message.clockTicks < 0)) ||
         (message.rocks !== undefined &&
           (!validFlightRocks(message.rocks) ||
             !Array.isArray(message.rockRemovals) ||

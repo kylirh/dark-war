@@ -87,6 +87,7 @@ import {
   portalAt,
   WorldPortal,
 } from "../../core/world-space";
+import { areaLevelFor } from "../../core/area-regions";
 import {
   FixtureType,
   GroundType,
@@ -2073,9 +2074,17 @@ function getTransitionPortal(
   // Portals into spaces that have no depth of their own (caves, interiors) and
   // portals that stay on the current depth are lateral, and stay usable from
   // either command.
+  // Themed areas have no global depth, so there the stairs' own tile decides.
   const destinationDepth = depthForWorldAddress(portal.destination);
-  if (destinationDepth !== null && destinationDepth !== state.depth) {
-    const portalGoesDeeper = destinationDepth > state.depth;
+  const themedArea =
+    areaLevelFor(portal.source) ?? areaLevelFor(portal.destination);
+  if (
+    themedArea ||
+    (destinationDepth !== null && destinationDepth !== state.depth)
+  ) {
+    const portalGoesDeeper = themedArea
+      ? state.tiles.getTile(player.gridX, player.gridY) === TileType.STAIRS_DOWN
+      : destinationDepth! > state.depth;
     const commandGoesDeeper = cmd.type === CommandType.DESCEND;
     if (portalGoesDeeper !== commandGoesDeeper) {
       alertMsg(state, "No stairs here.", player.id);

@@ -10,9 +10,14 @@
  */
 
 import { TileType } from "../types";
-import { idxFor, inBoundsFor } from "../utils/helpers";
 import { RandomNumberGenerator } from "../utils/rng";
-import type { CellDressing, GeneratedDungeon, Rect } from "./dungeon-generator";
+import type {
+  CellDressing,
+  GeneratedDungeon,
+  LevelAnchors,
+  Rect,
+} from "./dungeon-generator";
+import { LevelCanvas } from "./level-canvas";
 import { FixtureType, GroundType } from "./world-semantics";
 
 const AISLE = 4;
@@ -41,40 +46,6 @@ const BARE_BED: CellDressing = { ground: GroundType.DIRT };
 const FLOWERS: CellDressing = { fixture: FixtureType.FLOWERS };
 const CRATE: CellDressing = { fixture: FixtureType.CRATE };
 
-/** Tile map plus dressing, where rewriting a tile always clears its dressing. */
-class Deck {
-  readonly map: TileType[];
-  readonly dressing = new Map<number, CellDressing>();
-
-  constructor(
-    readonly width: number,
-    readonly height: number,
-  ) {
-    this.map = new Array<TileType>(width * height).fill(TileType.WALL);
-  }
-
-  get(x: number, y: number): TileType {
-    return inBoundsFor(x, y, this.width, this.height)
-      ? this.map[idxFor(x, y, this.width)]
-      : TileType.WALL;
-  }
-
-  /** Write one tile. The sealed border is never writable. */
-  set(x: number, y: number, tile: TileType, dressing?: CellDressing): void {
-    if (x < 1 || y < 1 || x >= this.width - 1 || y >= this.height - 1) return;
-    const index = idxFor(x, y, this.width);
-    this.map[index] = tile;
-    if (dressing) this.dressing.set(index, dressing);
-    else this.dressing.delete(index);
-  }
-
-  fill(rect: Rect, tile: TileType, dressing?: CellDressing): void {
-    for (let y = rect.y; y < rect.y + rect.h; y++)
-      for (let x = rect.x; x < rect.x + rect.w; x++)
-        this.set(x, y, tile, dressing);
-  }
-}
-
 interface Span {
   start: number;
   size: number;
@@ -101,9 +72,9 @@ export function generateHydroponicsDeck(
   width: number,
   height: number,
   rng: RandomNumberGenerator,
-  anchors?: { upstairs: [number, number]; downstairs: [number, number] },
+  anchors?: LevelAnchors,
 ): Omit<GeneratedDungeon, "floorVariant" | "wallSet"> {
-  const deck = new Deck(width, height);
+  const deck = new LevelCanvas(width, height);
   deck.fill({ x: 1, y: 1, w: width - 2, h: height - 2 }, TileType.FLOOR);
 
   const columns = divide(1, width - 2, TARGET_BAY_WIDTH + rng.int(5) - 2);
@@ -158,6 +129,7 @@ export function generateHydroponicsDeck(
     start,
     stairsDown,
     rooms: bays,
+    prefabs: [],
   };
 }
 
@@ -172,7 +144,11 @@ function pickBayKind(rng: RandomNumberGenerator): BayKind {
 }
 
 /** Canal basins between the vertical aisles, which cross on open floor. */
-function drawCanal(deck: Deck, columns: readonly Span[], y: number): void {
+function drawCanal(
+  deck: LevelCanvas,
+  columns: readonly Span[],
+  y: number,
+): void {
   const h = CONCOURSE_HEIGHT - QUAY * 2;
   for (const { start, size } of columns) {
     deck.fill({ x: start, y, w: size, h }, TileType.WATER_SHALLOW);
@@ -185,7 +161,7 @@ function drawCanal(deck: Deck, columns: readonly Span[], y: number): void {
 }
 
 function drawBay(
-  deck: Deck,
+  deck: LevelCanvas,
   bay: Rect,
   kind: BayKind,
   rng: RandomNumberGenerator,
@@ -213,7 +189,11 @@ function drawBay(
 }
 
 /** Ring the bay and open two to four of its sides onto the aisles. */
-function drawBayWalls(deck: Deck, bay: Rect, rng: RandomNumberGenerator): void {
+function drawBayWalls(
+  deck: LevelCanvas,
+  bay: Rect,
+  rng: RandomNumberGenerator,
+): void {
   const right = bay.x + bay.w - 1;
   const bottom = bay.y + bay.h - 1;
   for (let x = bay.x; x <= right; x++) {
@@ -253,7 +233,11 @@ function drawBayWalls(deck: Deck, bay: Rect, rng: RandomNumberGenerator): void {
 }
 
 /** Two-deep planting beds in rows, with an irrigation trench through the middle. */
-function drawBeds(deck: Deck, inner: Rect, rng: RandomNumberGenerator): void {
+function drawBeds(
+  deck: LevelCanvas,
+  inner: Rect,
+  rng: RandomNumberGenerator,
+): void {
   const midX = inner.x + Math.floor(inner.w / 2);
   const midY = inner.y + Math.floor(inner.h / 2);
   for (let y = inner.y + 1; y < inner.y + inner.h - 1; y++) {
@@ -278,7 +262,7 @@ function drawBeds(deck: Deck, inner: Rect, rng: RandomNumberGenerator): void {
 }
 
 /** One deep basin with a wide walkway and stacked supplies in the corners. */
-function drawBasin(deck: Deck, inner: Rect): void {
+function drawBasin(deck: LevelCanvas, inner: Rect): void {
   deck.fill(
     { x: inner.x + 3, y: inner.y + 3, w: inner.w - 6, h: inner.h - 6 },
     TileType.WATER_DEEP,
@@ -290,7 +274,11 @@ function drawBasin(deck: Deck, inner: Rect): void {
 }
 
 /** An unwalled grove, open to the aisles on every side. */
-function drawOrchard(deck: Deck, bay: Rect, rng: RandomNumberGenerator): void {
+function drawOrchard(
+  deck: LevelCanvas,
+  bay: Rect,
+  rng: RandomNumberGenerator,
+): void {
   for (let y = bay.y; y < bay.y + bay.h; y++) {
     for (let x = bay.x; x < bay.x + bay.w; x++) {
       const dx = x - bay.x;
@@ -311,7 +299,7 @@ function drawOrchard(deck: Deck, bay: Rect, rng: RandomNumberGenerator): void {
 
 /** A greenhouse the plants won: broken walls, weeds and fallen masonry. */
 function drawOvergrowth(
-  deck: Deck,
+  deck: LevelCanvas,
   bay: Rect,
   inner: Rect,
   rng: RandomNumberGenerator,
@@ -338,7 +326,11 @@ function drawOvergrowth(
 }
 
 /** Seed store: crate racks with walking room between them. */
-function drawStore(deck: Deck, inner: Rect, rng: RandomNumberGenerator): void {
+function drawStore(
+  deck: LevelCanvas,
+  inner: Rect,
+  rng: RandomNumberGenerator,
+): void {
   for (let y = inner.y + 1; y < inner.y + inner.h - 1; y += 3) {
     for (let x = inner.x + 1; x < inner.x + inner.w - 1; x++) {
       if ((x - inner.x) % 6 !== 0 && rng.chance(0.8))
@@ -349,7 +341,7 @@ function drawStore(deck: Deck, inner: Rect, rng: RandomNumberGenerator): void {
 
 /** Give a stair a landing, then a straight passage to the nearest aisle. */
 function clearAnchor(
-  deck: Deck,
+  deck: LevelCanvas,
   [x, y]: [number, number],
   rows: readonly Span[],
 ): void {

@@ -22,7 +22,6 @@ const resolveTestCell: WorldCellResolver = (layers, index) => {
     tile: blocked ? TileType.WALL : TileType.FLOOR,
     passable: !blocked,
     opaque: structure === STRUCTURE_TREE,
-    destructible: structure === STRUCTURE_TREE,
   };
 };
 
@@ -72,7 +71,6 @@ describe("WorldPlane", () => {
     expect(layers.structure[1]).toBe(STRUCTURE_BRIDGE);
     expect(plane.passable(2, 0)).toBe(false);
     expect(plane.opaque(2, 0)).toBe(true);
-    expect(plane.destructible(2, 0)).toBe(true);
   });
 
   it("refreshes only explicitly dirtied resolved presentation cells", () => {
@@ -102,7 +100,6 @@ describe("WorldPlane", () => {
     expect(plane.getTile(1, 0)).toBe(TileType.FLOOR);
     expect(plane.passable(1, 0)).toBe(true);
     expect(plane.opaque(1, 0)).toBe(false);
-    expect(plane.destructible(1, 0)).toBe(false);
     expect(plane.canTraverse(0, 0, 1, 0)).toBe(true);
     expect(resolverCalls).toBe(3);
 

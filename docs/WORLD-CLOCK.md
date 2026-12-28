@@ -26,12 +26,13 @@ An online room passes one clock object to every plane. Empty planes stay frozen
 but wake to the current date. `sim.nowTick` is per plane, so code that resumes on
 wake must compare days and hours instead of counting ticks.
 
-Saves, keyframes and deltas carry `clock.ticks`.
+Saves, keyframes and deltas carry `clock.ticks`. A pilot in online flight gets no
+ground state, so `flight_objects` carries `clockTicks` about once a second.
 
 ## How it looks
 
-The top-right display shows the phase, time and date on every ground plane, with
-a different icon and word for each phase. `/time dawn|day|dusk|night` skips ahead
+The top-right display shows the phase, time and date on every ground plane and in
+flight, with a different icon and word for each phase. `/time dawn|day|dusk|night` skips ahead
 in solo play.
 
 `src/client/systems/daylight.ts` holds the color and lamp curves.

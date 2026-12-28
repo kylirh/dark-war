@@ -22,7 +22,6 @@ import { System, Circle, Box, Response } from "detect-collisions";
 import {
   GameState,
   EntityKind,
-  TileType,
   ItemType,
   MonsterType,
   Monster,

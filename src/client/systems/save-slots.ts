@@ -1,3 +1,4 @@
+import { areaLevelFor } from "../../engine/core/area-regions";
 import { matchesBinding } from "./preferences";
 /**
  * Slot-based saved game storage and picker UI.
@@ -88,6 +89,11 @@ function parseSaveRecord(
 function getSaveRegionName(state: SerializedState): string {
   if (state.offlineFlight?.actorId) return "Baddlar System · In flight";
   if (state.worldSpaceId === "baddlar-spaceport") return "Baddlar Spaceport";
+  const area = areaLevelFor({
+    spaceId: state.worldSpaceId,
+    planeId: state.worldPlaneId,
+  });
+  if (area) return area.name;
   if (state.levelKind === "outside" || state.depth <= 0) {
     return "Megacorp Exterior";
   }
@@ -128,6 +134,7 @@ export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
       }
       return Array.from(summaries.values());
     }
+    throw new Error(result.error ?? "Unable to read saved games.");
   }
 
   for (let slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
@@ -502,11 +509,16 @@ export class SaveSlotDialog {
 
     this.isBusy = true;
     this.setStatus(`Saving to slot ${slot + 1}...`);
-    const didSave = await (this.options.onSaveSlot?.(slot) ??
-      Promise.resolve(false));
-    this.isBusy = false;
-    if (didSave) this.close();
-    else this.setStatus("Unable to save the game.");
+    try {
+      const didSave = await this.options.onSaveSlot?.(slot);
+      if (didSave) this.close();
+      else this.setStatus("Unable to save the game.");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      this.setStatus(`Unable to save the game. ${reason}`.trim());
+    } finally {
+      this.isBusy = false;
+    }
   }
 
   private async deleteSlot(slot: number): Promise<void> {

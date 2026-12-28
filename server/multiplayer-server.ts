@@ -42,6 +42,7 @@ import {
 import { atFlightPort } from "../src/engine/flight/pilot-progress";
 import { encodeFlightFrame, flightFrame } from "../src/net/flight-snapshot";
 import {
+  FLIGHT_CLOCK_INTERVAL,
   FLIGHT_INPUT_HOLD,
   FLIGHT_INPUT_WINDOW,
   FLIGHT_SUBSTEPS,
@@ -148,7 +149,6 @@ type IncomingMessage2 =
   | { type: "inventory_swap"; from: number; to: number }
   | { type: "new_game" }
   | { type: "start_game" }
-  | { type: "set_name"; name: string }
   | { type: "request_respawn" }
   | { type: "request_keyframe" }
   | { type: "flight_board"; hull: HullId }
@@ -167,6 +167,8 @@ interface RoomClient {
   flightRockRevision: number;
   knownRockIds: Set<number>;
   lastFlightStatus: string;
+  /** World time last sent to this pilot. */
+  lastFlightClock: number;
   lastFlightKeyframeAt: number;
   flightNeedsKeyframe: boolean;
   flightStalledSince?: number;
@@ -251,7 +253,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isIncomingMessage(value: unknown): value is IncomingMessage2 {
   if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (value.type === "set_name") return typeof value.name === "string";
   if (value.type === "flight_board")
     return (
       typeof value.hull === "string" &&
@@ -882,6 +883,9 @@ export class RoomSession {
             ),
           )
         : client.knownRockIds;
+    const clockTicks = this.clock.ticks;
+    const clockDue =
+      reset || clockTicks - client.lastFlightClock >= FLIGHT_CLOCK_INTERVAL;
     const objects: FlightObjects = {
       type: "flight_objects",
       epoch: client.flightEpoch,
@@ -899,10 +903,12 @@ export class RoomSession {
         rockRemovals: [...client.knownRockIds].filter((id) => !rockIds.has(id)),
       }),
       ...((reset || changed) && { salvage, status }),
+      ...(clockDue && { clockTicks }),
     };
     if (
       reset ||
       changed ||
+      clockDue ||
       rocksChanged ||
       objects.upserts.length ||
       objects.removed.length
@@ -912,6 +918,7 @@ export class RoomSession {
     client.flightRockRevision = rockRevision;
     client.knownRockIds = rockIds;
     client.lastFlightStatus = signature;
+    if (clockDue) client.lastFlightClock = clockTicks;
   }
 
   /** Move a player to another depth, carrying their stats and forcing a keyframe. */
@@ -1031,6 +1038,7 @@ export class RoomSession {
       flightRockRevision: -1,
       knownRockIds: new Set(),
       lastFlightStatus: "",
+      lastFlightClock: 0,
       lastFlightKeyframeAt: -Infinity,
       flightNeedsKeyframe: false,
       flightInputs: new Map(),
@@ -1174,14 +1182,6 @@ export class RoomSession {
       return;
     }
     const message = parsed;
-
-    if (message.type === "set_name") {
-      const cleaned = sanitizePlayerName(message.name);
-      if (cleaned) client.name = cleaned;
-      this.syncDisplayName(client);
-      this.broadcastLobbyUpdate();
-      return;
-    }
 
     if (message.type === "start_game") {
       if (client.playerId === this.hostPlayerId && this.phase === "lobby") {
@@ -1800,11 +1800,8 @@ export class RoomSession {
       )
         continue;
       processed.add(playerId);
-      this.migratePlayer(
-        playerId,
-        holeDestinationFor(state, [player.gridX, player.gridY]),
-        "hole",
-      );
+      const below = holeDestinationFor(state, [player.gridX, player.gridY]);
+      if (below) this.migratePlayer(playerId, below, "hole");
     }
   }
 

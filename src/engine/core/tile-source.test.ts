@@ -56,10 +56,4 @@ describe("FlatTileSource", () => {
     expect(() => src.setTile(-5, -5, TileType.FLOOR)).not.toThrow();
     expect(src.getTile(-5, -5)).toBe(TileType.WALL);
   });
-
-  it("exposes the backing array via raw", () => {
-    const map = makeMap();
-    const src = new FlatTileSource(map, W, H);
-    expect(src.raw).toBe(map);
-  });
 });

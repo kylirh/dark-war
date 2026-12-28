@@ -41,7 +41,7 @@ export interface SpriteFrame {
   shadow: SpriteShadowSize;
 }
 
-export type WallMaterial = WallSet | "stone";
+export type WallMaterial = WallSet;
 
 export type FacingDirection = "down" | "up" | "left" | "right";
 
@@ -64,7 +64,15 @@ const WALL_AUTOTILE_BASE_ROWS: Record<string, number> = {
   wall_greenhouse: 103,
   wall_greenhouse_damaged_1: 107,
   wall_greenhouse_damaged_2: 111,
+  wall_regolith: 24,
+  wall_regolith_damaged_1: 28,
+  wall_regolith_damaged_2: 32,
+  wall_sandstone: 79,
+  wall_sandstone_damaged_1: 83,
+  wall_sandstone_damaged_2: 87,
 };
+/** These families fill the atlas columns beside an older wall block. */
+const RIGHT_HAND_WALLS = /^wall_(regolith|sandstone)/;
 
 /** First of six door rows (closed, open, locked) for each wall material. */
 const DOOR_AUTOTILE_BASE_ROWS: Record<WallMaterial, number> = {
@@ -72,6 +80,9 @@ const DOOR_AUTOTILE_BASE_ROWS: Record<WallMaterial, number> = {
   wood: 51,
   stone: 91,
   greenhouse: 115,
+  // Neither area is built with doors, so one a player hangs borrows a frame.
+  regolith: 45,
+  sandstone: 51,
 };
 
 const HOLE_AUTOTILE_ROW = 42;
@@ -89,7 +100,7 @@ export function wallAutotileCoordinate(
   }
   const normalizedMask = mask & 15;
   return {
-    x: normalizedMask % 8,
+    x: (normalizedMask % 8) + (RIGHT_HAND_WALLS.test(String(wallKey)) ? 8 : 0),
     y: baseRow + Math.floor(normalizedMask / 8) * 2,
   };
 }
@@ -152,6 +163,12 @@ export function basinCurbCoordinate(blobMask: number): SpriteCoordinate {
   return { x: cardinalBits(blobMask), y: 121 };
 }
 
+/** Resolve ore rails from the cached ground mask. */
+export function mineRailCoordinate(blobMask: number): SpriteCoordinate {
+  const mask = cardinalBits(blobMask);
+  return { x: 8 + (mask % 8), y: 105 + (mask >> 3) };
+}
+
 /**
  * Resolve one of the 16 cardinal-neighbor hole variants.
  */
@@ -173,6 +190,30 @@ export const SPRITE_COORDS: Record<string, SpriteCoordinate> = {
   hydroponics_floor_moss: { x: 9, y: 103 },
   hydroponics_floor_drain: { x: 10, y: 103 },
   grow_lamp: { x: 11, y: 103 },
+  cave_pebbles: { x: 8, y: 104 },
+  cave_moss: { x: 9, y: 104 },
+  cave_moss_lush: { x: 10, y: 104 },
+  mine_floor: { x: 11, y: 104 },
+  mine_floor_grit: { x: 12, y: 104 },
+  mine_floor_seam: { x: 13, y: 104 },
+  mine_floor_stone: { x: 14, y: 104 },
+  cave_flagstone: { x: 15, y: 104 },
+  waste_ground: { x: 8, y: 107 },
+  waste_ground_cracked: { x: 9, y: 107 },
+  waste_ground_ripple: { x: 10, y: 107 },
+  waste_scrub: { x: 11, y: 107 },
+  waste_scrub_dense: { x: 12, y: 107 },
+  waste_road: { x: 13, y: 107 },
+  waste_road_cracked: { x: 14, y: 107 },
+  glowcaps: { x: 8, y: 108 },
+  stalagmite: { x: 9, y: 108 },
+  wall_crystal: { x: 10, y: 108 },
+  mine_ore: { x: 11, y: 108 },
+  mine_lamp: { x: 12, y: 108 },
+  mine_brace: { x: 13, y: 108 },
+  waste_boulder: { x: 14, y: 108 },
+  desert_bloom: { x: 15, y: 108 },
+  mine_entrance: { x: 8, y: 109 },
   wall_vent: { x: 1, y: 76 },
   roof_skylight: { x: 2, y: 76 },
   roof_vent: { x: 3, y: 76 },
@@ -531,6 +572,52 @@ export const SPRITE_FRAMES: Record<string, Partial<SpriteFrame>> = {
   wall_lamp: { ...singleCellBillboard, shadow: "none" },
   wall_vent: { ...singleCellBillboard, shadow: "none" },
   grow_lamp: { ...singleCellBillboard, shadow: "none" },
+  cave_floor: flatSprite,
+  cave_pebbles: flatSprite,
+  cave_moss: flatSprite,
+  cave_moss_lush: flatSprite,
+  cave_flagstone: flatSprite,
+  mine_floor: flatSprite,
+  mine_floor_grit: flatSprite,
+  mine_floor_seam: flatSprite,
+  mine_floor_stone: flatSprite,
+  mine_rail: flatSprite,
+  waste_ground: flatSprite,
+  waste_ground_cracked: flatSprite,
+  waste_ground_ripple: flatSprite,
+  waste_scrub: flatSprite,
+  waste_scrub_dense: flatSprite,
+  waste_road: flatSprite,
+  waste_road_cracked: flatSprite,
+  glowcaps: { ...singleCellBillboard, shadow: "none" },
+  stalagmite: { ...singleCellBillboard, shadow: "none" },
+  wall_crystal: { ...singleCellBillboard, shadow: "none" },
+  mine_ore: { ...singleCellBillboard, shadow: "none" },
+  mine_lamp: { ...singleCellBillboard, shadow: "none" },
+  mine_brace: { ...singleCellBillboard, shadow: "none" },
+  waste_boulder: { ...singleCellBillboard, shadow: "none" },
+  desert_bloom: { ...singleCellBillboard, shadow: "none" },
+  mine_entrance: {
+    ...singleCellBillboard,
+    width: 2,
+    height: 2,
+    renderWidth: 64,
+    renderHeight: 64,
+    depthOffset: 1,
+    shadow: "medium",
+  },
+  wall_regolith: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
+  wall_sandstone: {
+    ...singleCellBillboard,
+    height: 2,
+    renderHeight: 64,
+    shadow: "none",
+  },
   basin_curb: flatSprite,
   hydroponics_floor: flatSprite,
   hydroponics_floor_moss: flatSprite,
@@ -821,13 +908,6 @@ export const EXPLOSION_FRAMES: SpriteCoordinate[] = [
   SPRITE_COORDS.explosion_2,
   SPRITE_COORDS.explosion_3,
 ];
-
-export const PLAYER_WALK_FRAMES: Record<FacingDirection, SpriteCoordinate[]> = {
-  down: [SPRITE_COORDS.player_walk_down_1, SPRITE_COORDS.player_walk_down_2],
-  up: [SPRITE_COORDS.player_walk_up_1, SPRITE_COORDS.player_walk_up_2],
-  left: [SPRITE_COORDS.player_walk_side_2],
-  right: [SPRITE_COORDS.player_walk_side_1],
-};
 
 export const PLAYER_IDLE_FRAMES: Record<FacingDirection, SpriteCoordinate> = {
   down: SPRITE_COORDS.player_walk_down_1,

@@ -1,9 +1,12 @@
 /** Reads the game state into the few facts the music director needs. */
 
 import { MONSTER_DEFS } from "../../../engine/content/monster-defs";
-import { facilityFloorForDepth } from "../../../engine/content/facility-floor-defs";
+import { areaThemeFor } from "../../../engine/content/area-theme-defs";
 import { getWorldTime } from "../../../engine/core/world-clock";
-import { CAVE_ENTRY_ADDRESS } from "../../../engine/core/world-space-content";
+import {
+  PARK_GROTTO_ADDRESS,
+  UPPER_MINE_ADDRESS,
+} from "../../../engine/core/area-regions";
 import { taurus } from "../../../engine/entities/vehicle-entity";
 import {
   Bullet,
@@ -17,6 +20,7 @@ import { idxFor } from "../../../engine/utils/helpers";
 import { wrapDelta } from "../../../engine/utils/wrap";
 import { MusicFacts, MusicPlace } from "./music-director";
 
+const MEGACORP = "megacorp";
 /** A lone creature this frail makes the music wary, not violent. */
 const FRAIL_HP = 6;
 const CROWD = 5;
@@ -97,8 +101,14 @@ function distanceTo(state: GameState, entity: Entity): number {
 }
 
 function placeFor(state: GameState): MusicPlace {
-  // Caves borrow the hushed, dripping hydroponics music.
-  if (state.worldSpaceId === CAVE_ENTRY_ADDRESS.spaceId) return "hydroponics";
-  if (state.depth <= 0) return "surface";
-  return facilityFloorForDepth(state.depth).id;
+  const space = state.worldSpaceId;
+  if (space === MEGACORP)
+    return areaThemeFor(MEGACORP, state.depth).id === "hydroponics"
+      ? "hydroponics"
+      : "offices";
+  // Caves and mines borrow the hushed, dripping hydroponics music.
+  const underground =
+    space === PARK_GROTTO_ADDRESS.spaceId ||
+    space === UPPER_MINE_ADDRESS.spaceId;
+  return underground ? "hydroponics" : "surface";
 }

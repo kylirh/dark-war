@@ -380,12 +380,6 @@ export function resolveSemanticCell(cell: SemanticCellIds): WorldCellSemantics {
     passable: !definition.block,
     opaque:
       !isStaticWater && !isInvisibleWorkshopFootprint && definition.opaque,
-    destructible:
-      cell.structure === StructureType.WALL ||
-      cell.structure === StructureType.TREE ||
-      cell.structure === StructureType.BUILDING ||
-      cell.structure === StructureType.FENCE ||
-      cell.structure === StructureType.RUBBLE,
   };
 }
 

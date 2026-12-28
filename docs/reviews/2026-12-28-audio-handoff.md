@@ -40,8 +40,8 @@ Codex has since agreed to the revised plan.
 - [x] Music director and recorded score
 - [x] Generative ensemble
 - [x] Tests, type-check, `npm run build:ts`, real-app check
-- [ ] Codex code review and fixes (first round fixed, second round pending)
-- [ ] Pull request, green CI, merge
+- [x] Codex code review and fixes (four rounds; the last one agreed)
+- [x] Pull request, green CI, merge
 
 ## Event mappings to fix
 

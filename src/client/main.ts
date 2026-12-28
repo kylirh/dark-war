@@ -1,3 +1,7 @@
+import {
+  findInteractionRoute,
+  type ClickInteraction,
+} from "./systems/click-interaction";
 import { validFlightSave } from "../engine/flight/flight-save";
 import {
   loadFlightHull,
@@ -149,11 +153,7 @@ import {
   minedItemForTile,
 } from "../engine/content/block-defs";
 import { itemName } from "../engine/content/item-defs";
-import {
-  EIGHT_WAY_DIRECTIONS,
-  idxFor,
-  inBoundsFor,
-} from "../engine/utils/helpers";
+import { idxFor, inBoundsFor } from "../engine/utils/helpers";
 
 function weaponToItemType(weapon: WeaponType): ItemType | null {
   switch (weapon) {
@@ -171,10 +171,7 @@ import {
   MultiplayerConfig,
   getMultiplayerConfigFromUrl,
 } from "../engine/utils/multiplayer";
-import {
-  findPath,
-  findPathToClosestReachable,
-} from "../engine/utils/pathfinding";
+import { findPathToClosestReachable } from "../engine/utils/pathfinding";
 import { nearestWrappedImage, wrapValue } from "../engine/utils/wrap";
 import { MultiplayerClient } from "../net/multiplayer-client";
 import { NetworkAction, networkWorldKey } from "../net/protocol";
@@ -220,13 +217,6 @@ type ConstructionTarget =
       tileX: number;
       tileY: number;
     };
-
-type ClickInteraction = {
-  kind: "sign" | "npc" | "fixture" | "pickup" | "memorial";
-  gridX: number;
-  gridY: number;
-  id?: string;
-};
 
 /** Delay before the initial or reset camera recenter runs. */
 const INITIAL_CAMERA_CENTER_DELAY_MS = 700;
@@ -324,7 +314,6 @@ declare global {
       onSaveGame: (callback: () => void) => void;
       onLoadGame: (callback: () => void) => void;
       onSoundSettings: (callback: () => void) => void;
-      onAbout: (callback: () => void) => void;
       onAboutGame: (callback: () => void) => void;
       // Window control
       closeWindow: () => void;
@@ -357,11 +346,7 @@ declare global {
         resume?: boolean,
       ) => Promise<{ ok: boolean; port?: number; error?: string }>;
       serverStop: () => Promise<{ ok: boolean; error?: string }>;
-      serverStatus: () => Promise<{ running: boolean; port: number | null }>;
       serverGetLocalIps: () => Promise<string[]>;
-      onServerExited: (
-        callback: (data: { code: number | null }) => void,
-      ) => void;
       // Multiplayer: LAN discovery
       discoveryStartBroadcast: (info: {
         name: string;
@@ -956,9 +941,6 @@ class DarkWar {
     if (window.native?.onSoundSettings) {
       window.native.onSoundSettings(() => this.handleOpenInventory("settings"));
     }
-    if (window.native?.onAbout) {
-      window.native.onAbout(() => this.gameMenu.openAboutDialog());
-    }
     if (window.native?.onAboutGame) {
       window.native.onAboutGame(() => this.gameMenu.openAboutDialog());
     }
@@ -1228,6 +1210,8 @@ class DarkWar {
     });
 
     client.onFlightObjects((message) => {
+      if (message.clockTicks !== undefined)
+        this.game.getState().clock.ticks = message.clockTicks;
       this.flight?.updateObjects(message);
     });
 
@@ -1801,21 +1785,28 @@ class DarkWar {
     const target = { gridX: tileX, gridY: tileY };
 
     if (npc) {
-      this.approachInteraction(state, { ...target, kind: "npc", id: npc.id });
+      this.approachClickedTarget(state, { ...target, kind: "npc", id: npc.id });
       return;
     }
     if (sign) {
-      this.approachInteraction(state, { ...target, kind: "sign", id: sign.id });
+      this.approachClickedTarget(state, {
+        ...target,
+        kind: "sign",
+        id: sign.id,
+      });
       return;
     }
 
     const tileType = state.tiles.getTile(tileX, tileY);
+    // An undiscovered door is treated like any other unknown cell, so a click
+    // cannot give it away.
     const isDoor =
-      tileType === TileType.DOOR_CLOSED ||
-      tileType === TileType.DOOR_OPEN ||
-      tileType === TileType.DOOR_LOCKED;
+      (visible || state.explored.has(index)) &&
+      (tileType === TileType.DOOR_CLOSED ||
+        tileType === TileType.DOOR_OPEN ||
+        tileType === TileType.DOOR_LOCKED);
     if (isDoor || (item && item.type === ItemType.VENDING_MACHINE)) {
-      this.approachInteraction(state, { ...target, kind: "fixture" });
+      this.approachClickedTarget(state, { ...target, kind: "fixture" });
       return;
     }
 
@@ -1845,7 +1836,7 @@ class DarkWar {
     }
 
     if (item && !isHole && !stairs && !hasCrop) {
-      this.approachInteraction(state, {
+      this.approachClickedTarget(state, {
         ...target,
         kind: "pickup",
         id: item.id,
@@ -1866,7 +1857,7 @@ class DarkWar {
       !memorialYieldsToTile(tileType) &&
       state.memorials.some((stone) => stone.x === tileX && stone.y === tileY)
     ) {
-      this.approachInteraction(state, { ...target, kind: "memorial" });
+      this.approachClickedTarget(state, { ...target, kind: "memorial" });
       return;
     }
     const path = findPathToClosestReachable(
@@ -1886,11 +1877,26 @@ class DarkWar {
     if (stairs) this.autoMoveStairsTarget = { ...target, direction: stairs };
   }
 
-  private approachInteraction(
+  /**
+   * Start a clicked interaction, or say so when there is no way to it. Later
+   * re-routes call `approachInteraction` directly, so one click never alerts
+   * more than once.
+   */
+  private approachClickedTarget(
     state: GameState,
     target: ClickInteraction,
   ): void {
-    const { player, tiles, mapWidth, mapHeight } = state;
+    if (!this.approachInteraction(state, target)) {
+      this.ui.showAlert("You can't find a way to reach that.");
+    }
+  }
+
+  /** Interact now if in reach, else walk there. False when no route exists. */
+  private approachInteraction(
+    state: GameState,
+    target: ClickInteraction,
+  ): boolean {
+    const { player, mapWidth, mapHeight } = state;
     const { gridX, gridY, kind, id } = target;
     const wraps = state.levelKind === "outside";
     const dx = wraps
@@ -1911,46 +1917,14 @@ class DarkWar {
         findReadableMemorials(state, player, gridX, gridY).length > 0)
     ) {
       this.handleInteractAt(gridX, gridY, id);
-      return;
+      return true;
     }
 
-    let path: [number, number][] | null = null;
-    const offsets = kind === "pickup" ? [[0, 0]] : EIGHT_WAY_DIRECTIONS;
-    for (const [ox, oy] of offsets) {
-      if (kind === "fixture" && Math.abs(ox) + Math.abs(oy) !== 1) continue;
-      const x = wraps ? wrapValue(gridX + ox, mapWidth) : gridX + ox;
-      const y = wraps ? wrapValue(gridY + oy, mapHeight) : gridY + oy;
-      if (
-        !tiles.passable(x, y) ||
-        tiles.getTile(x, y) === TileType.HOLE ||
-        state.entities.some(
-          (entity) =>
-            entity.kind === EntityKind.MONSTER &&
-            entity.gridX === x &&
-            entity.gridY === y,
-        )
-      )
-        continue;
-      const route = findPath(
-        player.gridX,
-        player.gridY,
-        x,
-        y,
-        tiles,
-        state.explored,
-        state.entities,
-        wraps,
-      );
-      if (
-        route &&
-        (!path || route.length < path.length) &&
-        (route.length > 1 || kind === "pickup")
-      )
-        path = route;
-    }
-    if (!path) return;
+    const path = findInteractionRoute(state, target);
+    if (!path) return false;
     this.autoMoveInteraction = target;
     this.startAutoMove(state, path);
+    return true;
   }
 
   private startAutoMove(state: GameState, path: [number, number][]): void {
@@ -2283,6 +2257,11 @@ class DarkWar {
       );
       Sound.setAmbience({ "amb-space": 0.7 });
       this.renderer.renderFlight(this.flight, alpha);
+      // Ground placement and health do not apply to a pilot in space.
+      this.hudLayout.update(null);
+      this.ui.clearCriticalHealth();
+      // The clock stays on screen and keeps running during a flight.
+      this.ui.updateClock(this.game.getState());
       return;
     }
     const state = this.game.getState();
@@ -4166,9 +4145,8 @@ class DarkWar {
       return true;
     } catch (error) {
       console.error("Failed to save game:", error);
-      this.ui.showAlert("Save failed.");
-      this.render();
-      return false;
+      // The save dialog is still open over the alerts, so it shows the reason.
+      throw error;
     }
   }
 
@@ -4286,6 +4264,7 @@ class DarkWar {
     this.inputHandler.dispose();
     this.mouseTracker.destroy();
     this.worldMap.dispose();
+    this.hudLayout.dispose();
     this.multiplayerClient?.disconnect();
 
     if (this.gameCanvas) {
@@ -4525,12 +4504,15 @@ class MainMenuApp implements DarkWarApplication {
     }
 
     const client = new MultiplayerClient(serverUrl, roomId, playerName);
+    let reached = false;
+    let lastError = "Disconnected from server.";
 
     client.onConnected((_playerId, _roomId, isHost) => {
       if (this.disposed) {
         client.disconnect();
         return;
       }
+      reached = true;
       this.gameMenu.setMultiplayerConnectionState("lobby");
       this.gameMenu.setPlayerName(playerName);
       void isHost;
@@ -4559,18 +4541,25 @@ class MainMenuApp implements DarkWarApplication {
       }
     });
 
-    client.onDisconnected(() => {
+    client.onDisconnected((retrying) => {
       if (this.disposed) return;
       // Keep the reference: the client retries on its own, and only a tracked
       // client can be cancelled by leaving or by joining another address.
       if (this.mpClient === client) {
         this.gameMenu.setMultiplayerConnectionState("disconnected");
-        this.gameMenu.setMultiplayerStatusMessage("Disconnected from server.");
+        this.gameMenu.setMultiplayerStatusMessage(
+          !retrying
+            ? lastError
+            : reached
+              ? "Disconnected from server. Reconnecting..."
+              : `Could not reach ${serverUrl}. Still trying...`,
+        );
       }
     });
 
     client.onError((message) => {
       if (this.disposed) return;
+      lastError = message;
       this.gameMenu.setMultiplayerStatusMessage(message);
     });
 
@@ -4602,9 +4591,6 @@ class MainMenuApp implements DarkWarApplication {
     });
     window.native?.onSoundSettings?.(() => {
       if (!this.disposed) this.gameMenu.openSoundDialog();
-    });
-    window.native?.onAbout?.(() => {
-      if (!this.disposed) this.gameMenu.openAboutDialog();
     });
     window.native?.onAboutGame?.(() => {
       if (!this.disposed) this.gameMenu.openAboutDialog();

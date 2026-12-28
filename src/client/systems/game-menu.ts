@@ -833,6 +833,10 @@ export class GameMenu {
     if (view === "host-game") this.setMpStatus("host", message);
     else if (view === "browse-games") this.setMpStatus("browse", message);
     else if (view === "join-ip") this.setMpStatus("join", message);
+    else if (view === "lobby") {
+      const status = document.getElementById("mp-lobby-status");
+      if (status) setStatusText(status, message);
+    }
   }
 
   // ── Lobby sync ──────────────────────────────────────────────────────────────────

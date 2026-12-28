@@ -1,8 +1,12 @@
 /** Which background recordings belong to a place, and how loud each one is. */
 
-import { facilityFloorForDepth } from "../../../engine/content/facility-floor-defs";
-import { BADDLAR_TERMINAL } from "../../../engine/core/spaceport-world";
-import { CAVE_ENTRY_ADDRESS } from "../../../engine/core/world-space-content";
+import { areaThemeFor } from "../../../engine/content/area-theme-defs";
+import {
+  PARK_GROTTO_ADDRESS,
+  UPPER_MINE_ADDRESS,
+  WASTELAND_ADDRESS,
+} from "../../../engine/core/area-regions";
+import { WORKSHOP_INTERIOR_ADDRESS } from "../../../engine/core/world-space-content";
 import { DayPhase, getWorldTime } from "../../../engine/core/world-clock";
 import { GameState } from "../../../engine/types";
 import { surfaceAt } from "./footsteps";
@@ -19,6 +23,7 @@ export const AMBIENCE_BEDS = [
 export type AmbienceBed = (typeof AMBIENCE_BEDS)[number];
 export type AmbienceLevels = Partial<Record<AmbienceBed, number>>;
 
+const MEGACORP = "megacorp";
 const WATER_EARSHOT_TILES = 6;
 const PHASE_BEDS: Record<DayPhase, AmbienceLevels> = {
   dawn: { "amb-day": 0.7, "amb-night": 0.25 },
@@ -29,24 +34,31 @@ const PHASE_BEDS: Record<DayPhase, AmbienceLevels> = {
 
 /** Ambience for the local player's position on their current plane. */
 export function ambienceFor(state: GameState): AmbienceLevels {
-  const water = waterLevel(state);
-  if (state.levelKind === "outside")
-    return { ...PHASE_BEDS[getWorldTime(state).phase], "amb-water": water };
-  const bed = indoorBed(state);
-  return { [bed]: 0.8, "amb-water": water * 0.7 };
+  return { ...placeBeds(state), "amb-water": waterLevel(state) };
 }
 
-function indoorBed(state: GameState): AmbienceBed {
+function placeBeds(state: GameState): AmbienceLevels {
   switch (state.worldSpaceId) {
-    case CAVE_ENTRY_ADDRESS.spaceId:
-      return "amb-cave";
-    case BADDLAR_TERMINAL.spaceId:
-      return "amb-space";
+    case "outside":
+      return PHASE_BEDS[getWorldTime(state).phase];
+    // Dry open country: wind and insects, but few birds.
+    case WASTELAND_ADDRESS.spaceId:
+      return { "amb-day": 0.25, "amb-night": 0.4 };
+    // Jenivice is an orchard moon with a sky of its own.
+    case "jenivice":
+      return { "amb-day": 0.6 };
+    case PARK_GROTTO_ADDRESS.spaceId:
+    case UPPER_MINE_ADDRESS.spaceId:
+      return { "amb-cave": 0.8 };
+    case MEGACORP:
+      return areaThemeFor(MEGACORP, state.depth).id === "hydroponics"
+        ? { "amb-hydroponics": 0.8 }
+        : { "amb-office": 0.8 };
+    case WORKSHOP_INTERIOR_ADDRESS.spaceId:
+      return { "amb-office": 0.5 };
+    // Terminals and docks among the stars.
     default:
-      return state.depth > 0 &&
-        facilityFloorForDepth(state.depth).id === "hydroponics"
-        ? "amb-hydroponics"
-        : "amb-office";
+      return { "amb-space": 0.7 };
   }
 }
 

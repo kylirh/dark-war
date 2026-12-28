@@ -26,7 +26,7 @@ not the default mood. Nothing here may affect the simulation.
   numbered enum members (`LASER_SHOOT_1`...) migrate to this table, with their
   files unchanged, so choosing a take never draws simulation RNG. Predicted fire
   in `main.ts` and echo suppression in `game.ts` migrate in the same change.
-- `PROTOCOL_VERSION` goes from 37 to 38, because cue IDs are wire vocabulary.
+- `PROTOCOL_VERSION` goes to 40, because cue IDs are wire vocabulary.
 - Playback moves from cloned `<audio>` elements to decoded Web Audio buffers:
   lower latency, stereo panning, a limiter, a voice cap, and a short per-cue
   throttle so explosions and shotguns do not pile up.

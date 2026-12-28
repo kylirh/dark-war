@@ -50,7 +50,6 @@ export enum SoundEffect {
   UTILITY_BOT_NUGGLE = "utility-bot-nuggle",
   UTILITY_BOT_CLEAN = "utility-bot-clean",
   MACRO_METAL_SWORD = "macro-metal-sword",
-  MUTANT_EAT = "mutant-eat",
   MISS = "miss",
   VIBRA_SWORD = "vibra-sword",
   SPLAT = "splat",

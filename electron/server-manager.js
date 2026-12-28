@@ -43,7 +43,6 @@ class ServerManager {
     this._saveDirectory = saveDirectory;
     this._child = null;
     this._port = null;
-    this._onExit = null;
 
     // Synchronously kill the child when this process exits (covers crashes/Ctrl+C).
     process.on("exit", () => {
@@ -145,7 +144,6 @@ class ServerManager {
           }
           reject(new Error(msg));
         }
-        if (typeof this._onExit === "function") this._onExit(code);
       });
 
       child.on("error", (err) => {
@@ -216,18 +214,6 @@ class ServerManager {
         child.kill("SIGTERM");
       }
     });
-  }
-
-  isRunning() {
-    return this._child !== null && !this._child.killed;
-  }
-
-  getPort() {
-    return this._port;
-  }
-
-  onExit(callback) {
-    this._onExit = callback;
   }
 
   _findBundle() {
