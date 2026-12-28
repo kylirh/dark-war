@@ -1,5 +1,7 @@
 /** Vertical alignment, reachable anchors, exact excavation, and deterministic regeneration. */
 import { describe, expect, it } from "vitest";
+import { createAreaLevel } from "./area-levels";
+import { areaLevelFor, DEEP_GROTTO_ADDRESS } from "./area-regions";
 import { Game } from "./game";
 import { stairBoundaryFor, prepareFallLanding } from "./vertical-layout";
 import { generateDungeon, reachableFloorCount } from "./dungeon-generator";
@@ -145,5 +147,37 @@ describe("vertically aligned progression", () => {
       prepareFallLanding(state.worldPlane, [60, 50], state.stairsUp!),
     ).toBe(true);
     expect(state.tiles.getTile(60, 50)).toBe(TileType.HOLE);
+  });
+
+  it("raises a landing out of a sunken prefab floor", () => {
+    let pits = 0;
+    for (let worldSeed = 1; worldSeed <= 12; worldSeed++) {
+      const { worldPlane: plane, start } = createAreaLevel(
+        areaLevelFor(DEEP_GROTTO_ADDRESS)!,
+        worldSeed,
+      );
+      const pit = plane.layers.elevation.indexOf(-1);
+      if (pit === -1) continue;
+      pits++;
+      const landing: [number, number] = [
+        pit % plane.width,
+        Math.floor(pit / plane.width),
+      ];
+      expect(prepareFallLanding(plane, landing, start)).toBe(true);
+      expect(plane.layers.elevation[pit]).toBe(0);
+      const [x, y] = landing;
+      const exits = [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ].filter(
+        ([nx, ny]) =>
+          plane.layers.elevation[plane.indexFor(nx, ny)] === 0 &&
+          plane.canTraverse(x, y, nx, ny),
+      );
+      expect(exits.length, `seed ${worldSeed}`).toBeGreaterThan(0);
+    }
+    expect(pits).toBeGreaterThan(0);
   });
 });

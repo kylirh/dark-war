@@ -1049,7 +1049,9 @@ export class Renderer {
       const isFlatTile =
         tileType === TileType.BUILDING ||
         tileType === TileType.STAIRS_UP ||
-        (tileType === TileType.STAIRS_DOWN && state.levelKind !== "outside");
+        (tileType === TileType.STAIRS_DOWN &&
+          state.levelKind !== "outside" &&
+          fixture !== FixtureType.CAVE_MOUTH);
       const verticalKey =
         frameKey ??
         (structure === StructureType.WORKSHOP

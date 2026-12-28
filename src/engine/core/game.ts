@@ -622,6 +622,13 @@ export class Game {
     return tiles;
   }
 
+  /** Open floor to scatter things on. Sunken prefab floors cannot be reached. */
+  private getLevelGroundTiles(source: WorldPlane): [number, number][] {
+    return this.getFreeTilesOptimized(source).filter(
+      ([x, y]) => source.layers.elevation[source.indexFor(x, y)] === 0,
+    );
+  }
+
   /**
    * Balance medkit availability by game mode. Offline placement still uses
    * the seeded level-generation RNG, so a given generation seed produces the
@@ -1301,10 +1308,7 @@ export class Game {
     rng: RandomNumberGenerator = RNG,
   ): Entity[] {
     const entities: Entity[] = [];
-    // Sunken prefab floors cannot be walked to, so nothing spawns in them.
-    const freeTiles = this.getFreeTilesOptimized(source).filter(
-      ([x, y]) => source.layers.elevation[source.indexFor(x, y)] === 0,
-    );
+    const freeTiles = this.getLevelGroundTiles(source);
     // Density scales with the amount of open floor so big levels feel populated
     // rather than empty. (~one monster per 70 floor tiles, plus a depth bump.)
     const floorTiles = freeTiles.length * theme.spawnDensity;
@@ -1342,7 +1346,7 @@ export class Game {
         const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 8) {
-          entities.push(new MonsterEntity(x, y, pickType(), depth));
+          entities.push(new MonsterEntity(x, y, pickType(), depth, rng));
           removeFreeTileAt(freeTiles, tileIndex);
         }
       }
@@ -1359,7 +1363,7 @@ export class Game {
         const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 14) {
-          entities.push(new MonsterEntity(x, y, type, depth));
+          entities.push(new MonsterEntity(x, y, type, depth, rng));
           removeFreeTileAt(freeTiles, tileIndex);
           break;
         }
@@ -1375,7 +1379,7 @@ export class Game {
       for (let i = 0; i < count && freeTiles.length > 0; i++) {
         const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
-        entities.push(new ItemEntity(x, y, type, amount));
+        entities.push(new ItemEntity(x, y, type, amount, rng));
         removeFreeTileAt(freeTiles, tileIndex);
       }
     };
@@ -1418,7 +1422,7 @@ export class Game {
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 10) {
           entities.push(
-            new MonsterEntity(x, y, MonsterType.UTILITY_BOT, depth),
+            new MonsterEntity(x, y, MonsterType.UTILITY_BOT, depth, rng),
           );
           removeFreeTileAt(freeTiles, tileIndex);
           break;
@@ -1486,7 +1490,7 @@ export class Game {
     });
     const pending = this.pendingDrops.get(key);
     if (!pending || pending.length === 0) return;
-    const freeTiles = this.getFreeTilesOptimized(snapshot.worldPlane);
+    const freeTiles = this.getLevelGroundTiles(snapshot.worldPlane);
     for (const drop of pending) {
       if (freeTiles.length === 0) break;
       const i = RNG.int(freeTiles.length);

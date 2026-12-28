@@ -201,7 +201,12 @@ describe("area levels", () => {
         return game
           .getState()
           .entities.filter(({ kind }) => kind !== EntityKind.PLAYER)
-          .map((e) => `${(e as Item | Monster).type}@${e.gridX},${e.gridY}`);
+          .map((e) => {
+            const { type, amount, bullets, grenades, landMines } = e as Item &
+              Monster;
+            const load = [amount, bullets, grenades, landMines].join("/");
+            return `${type}@${e.gridX},${e.gridY}:${load}`;
+          });
       };
       for (const { address, region, level: number } of AREA_LEVELS) {
         const found = summary(address, 1);
