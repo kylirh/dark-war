@@ -23,6 +23,7 @@ const decided = (): AgentComponent => ({
       { goal: "work", score: 0.756, reason: "damaged wall nearby" },
       { goal: "eat", score: 0.5, reason: "a little hungry" },
       { goal: "idle", score: 0, reason: "" },
+      { goal: "sleep", score: -1, reason: "   " },
     ],
   },
 });
@@ -39,6 +40,7 @@ describe("formatDecisionSummary", () => {
       "- work: 0.76 (damaged wall nearby)",
       "- eat: 0.5 (a little hungry)",
       "- idle: 0 (no reason given)",
+      "- sleep: -1 (no reason given)",
     ]);
   });
 
@@ -84,6 +86,19 @@ describe("formatDecisionSummary", () => {
     delete agent.activity!.underway;
     expect(formatDecisionSummary(agent)[1]).toBe(
       "Activity: repair at 12, 8 (on the way)",
+    );
+  });
+
+  it("names the actor being helped", () => {
+    const agent = decided();
+    agent.activity = {
+      kind: "help",
+      targetX: 3,
+      targetY: 4,
+      targetId: "marda",
+    };
+    expect(formatDecisionSummary(agent)[1]).toBe(
+      "Activity: help marda at 3, 4 (on the way)",
     );
   });
 

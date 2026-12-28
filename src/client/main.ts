@@ -1,3 +1,7 @@
+import {
+  findInteractionRoute,
+  type ClickInteraction,
+} from "./systems/click-interaction";
 import { validFlightSave } from "../engine/flight/flight-save";
 import {
   loadFlightHull,
@@ -145,11 +149,7 @@ import {
   minedItemForTile,
 } from "../engine/content/block-defs";
 import { itemName } from "../engine/content/item-defs";
-import {
-  EIGHT_WAY_DIRECTIONS,
-  idxFor,
-  inBoundsFor,
-} from "../engine/utils/helpers";
+import { idxFor, inBoundsFor } from "../engine/utils/helpers";
 
 function weaponToItemType(weapon: WeaponType): ItemType | null {
   switch (weapon) {
@@ -167,10 +167,7 @@ import {
   MultiplayerConfig,
   getMultiplayerConfigFromUrl,
 } from "../engine/utils/multiplayer";
-import {
-  findPath,
-  findPathToClosestReachable,
-} from "../engine/utils/pathfinding";
+import { findPathToClosestReachable } from "../engine/utils/pathfinding";
 import { nearestWrappedImage, wrapValue } from "../engine/utils/wrap";
 import { MultiplayerClient } from "../net/multiplayer-client";
 import { NetworkAction, networkWorldKey } from "../net/protocol";
@@ -216,13 +213,6 @@ type ConstructionTarget =
       tileX: number;
       tileY: number;
     };
-
-type ClickInteraction = {
-  kind: "sign" | "npc" | "fixture" | "pickup" | "memorial";
-  gridX: number;
-  gridY: number;
-  id?: string;
-};
 
 /** Delay before the initial or reset camera recenter runs. */
 const INITIAL_CAMERA_CENTER_DELAY_MS = 700;
@@ -1801,10 +1791,13 @@ class DarkWar {
     }
 
     const tileType = state.tiles.getTile(tileX, tileY);
+    // An undiscovered door is treated like any other unknown cell, so a click
+    // cannot give it away.
     const isDoor =
-      tileType === TileType.DOOR_CLOSED ||
-      tileType === TileType.DOOR_OPEN ||
-      tileType === TileType.DOOR_LOCKED;
+      (visible || state.explored.has(index)) &&
+      (tileType === TileType.DOOR_CLOSED ||
+        tileType === TileType.DOOR_OPEN ||
+        tileType === TileType.DOOR_LOCKED);
     if (isDoor || (item && item.type === ItemType.VENDING_MACHINE)) {
       this.approachClickedTarget(state, { ...target, kind: "fixture" });
       return;
@@ -1886,15 +1879,9 @@ class DarkWar {
     state: GameState,
     target: ClickInteraction,
   ): void {
-    if (this.approachInteraction(state, target)) return;
-    // Doors are matched before any sight check. Stay quiet about cells the
-    // player has not discovered, so the alert cannot give one away.
-    const index = idxFor(target.gridX, target.gridY, state.mapWidth);
-    const known =
-      !state.options.fov ||
-      state.visible.has(index) ||
-      state.explored.has(index);
-    if (known) this.ui.showAlert("You can't find a way to reach that.");
+    if (!this.approachInteraction(state, target)) {
+      this.ui.showAlert("You can't find a way to reach that.");
+    }
   }
 
   /** Interact now if in reach, else walk there. False when no route exists. */
@@ -1902,7 +1889,7 @@ class DarkWar {
     state: GameState,
     target: ClickInteraction,
   ): boolean {
-    const { player, tiles, mapWidth, mapHeight } = state;
+    const { player, mapWidth, mapHeight } = state;
     const { gridX, gridY, kind, id } = target;
     const wraps = state.levelKind === "outside";
     const dx = wraps
@@ -1926,40 +1913,7 @@ class DarkWar {
       return true;
     }
 
-    let path: [number, number][] | null = null;
-    const offsets = kind === "pickup" ? [[0, 0]] : EIGHT_WAY_DIRECTIONS;
-    for (const [ox, oy] of offsets) {
-      if (kind === "fixture" && Math.abs(ox) + Math.abs(oy) !== 1) continue;
-      const x = wraps ? wrapValue(gridX + ox, mapWidth) : gridX + ox;
-      const y = wraps ? wrapValue(gridY + oy, mapHeight) : gridY + oy;
-      if (
-        !tiles.passable(x, y) ||
-        tiles.getTile(x, y) === TileType.HOLE ||
-        state.entities.some(
-          (entity) =>
-            entity.kind === EntityKind.MONSTER &&
-            entity.gridX === x &&
-            entity.gridY === y,
-        )
-      )
-        continue;
-      const route = findPath(
-        player.gridX,
-        player.gridY,
-        x,
-        y,
-        tiles,
-        state.explored,
-        state.entities,
-        wraps,
-      );
-      if (
-        route &&
-        (!path || route.length < path.length) &&
-        (route.length > 1 || kind === "pickup")
-      )
-        path = route;
-    }
+    const path = findInteractionRoute(state, target);
     if (!path) return false;
     this.autoMoveInteraction = target;
     this.startAutoMove(state, path);

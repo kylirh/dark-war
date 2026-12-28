@@ -44,7 +44,8 @@ export function formatDecisionSummary(
 function formatActivity(activity: Readonly<AgentActivity> | undefined): string {
   if (!activity) return "none";
   const stage = activity.underway ? "underway" : "on the way";
-  return `${activity.kind} at ${activity.targetX}, ${activity.targetY} (${stage})`;
+  const helped = activity.targetId ? ` ${activity.targetId}` : "";
+  return `${activity.kind}${helped} at ${activity.targetX}, ${activity.targetY} (${stage})`;
 }
 
 function formatCandidate(candidate: Readonly<AgentDecisionScore>): string {

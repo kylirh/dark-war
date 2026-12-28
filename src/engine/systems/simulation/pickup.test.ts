@@ -3,7 +3,7 @@ import { playerArmor } from "../../utils/player-stats";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Game } from "../../core/game";
 import { ItemEntity } from "../../entities/item-entity";
-import { ItemType, EventType, type Player } from "../../types";
+import { EntityKind, ItemType, EventType, type Player } from "../../types";
 import { RNG } from "../../utils/rng";
 import { enqueueCommand } from "./commands";
 import { processEventQueue } from "./events";
@@ -368,6 +368,8 @@ describe("two players reaching for the same medkit in one tick", () => {
     const game = new Game({ mode: "online" });
     game.reset(1);
     const state = game.getState();
+    // Level loot could land within walk-over range and add a second kit.
+    state.entityManager.destroyWhere((e) => e.kind === EntityKind.ITEM);
     const ada = game.addNetworkPlayer("ada");
     const ben = game.addNetworkPlayer("ben");
     ben.worldX = ada.worldX;
