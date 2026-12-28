@@ -1,3 +1,4 @@
+import { queuePrivateSound } from "../utils/sound-cues";
 import { carSurface, overlapsCar } from "../systems/vehicle-motion";
 import { recoverCar, syncRiders } from "../systems/vehicle-seats";
 import { VehicleEntity, TAURUS_ID, taurus } from "../entities/vehicle-entity";
@@ -76,7 +77,7 @@ import { publishStoryMessage } from "../utils/story";
 import { computeFOV, computeFOVFrom } from "../systems/fov";
 import { isTileOccupiedByActor } from "../systems/simulation/sim-helpers";
 import { GameEntity } from "../entities/game-entity";
-import { SoundEffect } from "../content/sound-effects";
+import { PREDICTED_SOUNDS, SoundEffect } from "../content/sound-effects";
 import { dropPlayerInventoryOnDeath } from "../utils/player-respawn";
 import { recordMemorial } from "../systems/simulation/memorials";
 import { WorldPlane } from "./world-plane";
@@ -683,7 +684,7 @@ export class Game {
     const wraps = this.state.levelKind === "outside";
     let visible = computeFOV(this.state.tiles, player, explored, wraps);
 
-    if (this.checkExplorationCompletion(explored, accessible)) {
+    if (this.checkExplorationCompletion(playerId, explored, accessible)) {
       explored = this.completeLevelExploration(player);
       visible = computeFOV(this.state.tiles, player, explored, wraps);
     }
@@ -889,22 +890,14 @@ export class Game {
     // fire, so echoing it back would double up the audio.
     state.sounds = this.state.pendingSounds
       .filter(
-        (s) =>
-          !(
-            (s.effect === SoundEffect.SHOOT ||
-              s.effect === SoundEffect.LASER_SHOOT_1 ||
-              s.effect === SoundEffect.LASER_SHOOT_2 ||
-              s.effect === SoundEffect.LASER_SHOOT_3 ||
-              s.effect === SoundEffect.LASER_SHOOT_4 ||
-              s.effect === SoundEffect.SMG_SHOOT_1 ||
-              s.effect === SoundEffect.SMG_SHOOT_2 ||
-              s.effect === SoundEffect.SHOTGUN_BLAST_1 ||
-              s.effect === SoundEffect.SHOTGUN_BLAST_2 ||
-              s.effect === SoundEffect.SHOTGUN_BLAST_3) &&
-            s.sourceId === playerId
-          ),
+        (cue) =>
+          !(PREDICTED_SOUNDS.has(cue.effect) && cue.sourceId === playerId) &&
+          (!cue.audiencePlayerIds || cue.audiencePlayerIds.includes(playerId)),
       )
-      .map(({ sourceId: _sourceId, ...sound }) => sound);
+      .map(
+        ({ sourceId: _sourceId, audiencePlayerIds: _audience, ...sound }) =>
+          sound,
+      );
     state.callouts = this.state.pendingCallouts.filter(
       (callout) =>
         !callout.audiencePlayerIds ||
@@ -2286,6 +2279,7 @@ export class Game {
   }
 
   private checkExplorationCompletion(
+    playerId: string,
     explored: Set<number>,
     reachable: Set<number>,
   ): boolean {
@@ -2312,7 +2306,7 @@ export class Game {
 
     this.state.enhancedVision = true;
     this.addStory("Level successfully explored!");
-    this.state.pendingSounds.push({ effect: SoundEffect.LEVEL_REVEAL });
+    queuePrivateSound(this.state, SoundEffect.LEVEL_REVEAL, playerId);
     return true;
   }
 

@@ -12,6 +12,7 @@ import {
   Monster,
   Player,
   CELL_CONFIG,
+  OFFLINE_TIME_SCALE,
   ONLINE_TIME_SCALE,
 } from "../../types";
 import { bresenhamLine } from "../../utils/bresenham";
@@ -107,7 +108,9 @@ export function stopPlayerResting(state: GameState, player: Player): void {
   player.velocityX = 0;
   player.velocityY = 0;
   const normalTimeScale =
-    state.multiplayer.mode === "online" ? ONLINE_TIME_SCALE : 0.85;
+    state.multiplayer.mode === "online"
+      ? ONLINE_TIME_SCALE
+      : OFFLINE_TIME_SCALE;
   state.sim.timeScale = normalTimeScale;
   state.sim.targetTimeScale = normalTimeScale;
 }

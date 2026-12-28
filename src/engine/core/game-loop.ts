@@ -65,6 +65,11 @@ export class GameLoop {
     this.isPaused = false;
   }
 
+  /** Whether time is advancing: started and not paused. */
+  public isRunning(): boolean {
+    return this.rafId !== undefined && !this.isPaused;
+  }
+
   /**
    * Main loop function (called by requestAnimationFrame)
    */

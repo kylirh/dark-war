@@ -130,7 +130,8 @@ planes with `idxFor(x, y, width)`.
   `compile-assets.mjs` runs configured atlas generators, exports enabled
   Aseprite families when the CLI is available, validates Tiled `.tsj` Wang
   metadata, and writes `app/assets/data/visual-manifest.json` alongside the
-  generated atlas. `gen-sounds.mjs` synthesizes sound effects. Hand-cleaned
+  generated atlas. `gen-sounds.mjs` synthesizes the older sound effects; newer
+  audio goes through `tools/audio/` (see `docs/AUDIO.md`). Hand-cleaned
   binary source art is intentional; editor IDs and atlas positions never become
   gameplay identity.
 
@@ -151,9 +152,18 @@ protocol/client; and **`server/`** is the headless server. The Vite bundle entry
 is `src/client/main.ts`. **New engine code must not import DOM/Pixi/Electron/ws/node**
 — enforced by `src/engine-purity.test.ts`, which scans `src/engine` and fails on
 any forbidden import. Sound IDs live in `src/engine/content/sound-effects.ts`
-(pure data); `src/client/systems/sound.ts` is the DOM playback layer that re-exports
+(pure data); `src/client/systems/sound.ts` is the Web Audio playback layer that re-exports
 them. Lifting `src/engine` into a `packages/engine` workspace later is a
 mechanical move.
+
+### Audio
+
+`docs/AUDIO.md` is the contract. The engine queues semantic cues through
+`src/engine/utils/sound-cues.ts`: `queueWorldSound` for anything heard in the
+world, `queuePrivateSound` for feedback only one player should hear. Never queue a
+cue without a position or an audience. Footsteps, ambience, motors and music are
+client-only (`src/client/systems/audio/`). `MusicDirector` decides what plays;
+`composer.ts` writes the generated pieces.
 
 ### Key Utilities
 

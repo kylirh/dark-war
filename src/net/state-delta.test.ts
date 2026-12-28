@@ -16,6 +16,7 @@ import {
   applyStateDelta,
   requiresKeyframe,
 } from "./state-delta";
+import { SoundEffect } from "../engine/content/sound-effects";
 import { Game } from "../engine/core/game";
 import { MonsterEntity } from "../engine/entities/monster-entity";
 
@@ -337,7 +338,7 @@ describe("computeStateDelta / applyStateDelta", () => {
     const next = baseState();
     next.sounds = [
       {
-        effect: "dog-eat-1",
+        effect: SoundEffect.DOG_EAT,
         worldX: 320,
         worldY: 640,
         maxDistancePx: 480,
@@ -771,7 +772,7 @@ function fullyChangedState(): SerializedState {
       targetTimeScale: 0.25,
     },
     multiplayer: { mode: "offline", localPlayerId: "p2" },
-    sounds: [{ effect: "SHOOT", worldX: 1, worldY: 2 }],
+    sounds: [{ effect: SoundEffect.SHOOT, worldX: 1, worldY: 2 }],
     alerts: [{ message: "the kettle is boiling" }],
     callouts: [
       {

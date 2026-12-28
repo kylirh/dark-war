@@ -1,5 +1,7 @@
 /** Authoritative interaction, access checks and occupied player poses. */
 import { VehicleEntity, taurus, YARD } from "../entities/vehicle-entity";
+import { SoundEffect } from "../content/sound-effects";
+import { queueWorldSound } from "../utils/sound-cues";
 import { SIM_DT_MS } from "./simulation/constants";
 import { EntityKind, GameState, Player, TileType } from "../types";
 import { emitPlayerAlert } from "../utils/player-alerts";
@@ -86,6 +88,13 @@ function timer(state: GameState, car: VehicleEntity): number {
   return state.multiplayer.mode === "online" ? car.hostTick : state.sim.nowTick;
 }
 
+/** Queued before the exit, which can move an abandoned car to the yard. */
+function queueExitSound(state: GameState, car: VehicleEntity): void {
+  const last = car.seats.length === 1;
+  const effect = last ? SoundEffect.CAR_STOP : SoundEffect.CAR_DOOR;
+  queueWorldSound(state, effect, car);
+}
+
 export function interactCar(state: GameState, player: Player): string {
   const car = taurus(state);
   if (!car || player.hp <= 0 || player.resting || player.fallDistance)
@@ -101,6 +110,7 @@ export function interactCar(state: GameState, player: Player): string {
           audiencePlayerIds: [car.seats[0]],
         });
       } else if ((timer(state, car) - start) * SIM_DT_MS >= 10000) {
+        queueExitSound(state, car);
         releaseRider(state, car, player);
         return "Exited safely.";
       }
@@ -114,6 +124,7 @@ export function interactCar(state: GameState, player: Player): string {
       if ((timer(state, car) - start) * SIM_DT_MS < 5000)
         return "No dry exit. Wait five seconds and interact again to exit safely.";
     }
+    queueExitSound(state, car);
     releaseRider(state, car, player, exit || undefined);
     return "Parked.";
   }
@@ -124,12 +135,14 @@ export function interactCar(state: GameState, player: Player): string {
     player.repairKit = false;
     car.condition = 100;
     car.contacts.clear();
+    queueWorldSound(state, SoundEffect.CAR_REPAIR, car);
     return "Taurus repaired. Interact again to drive.";
   }
   if (car.seats.length >= 4) return "Car full.";
   if (car.seats.length) {
     car.seats.push(player.id);
     syncRiders(state, car);
+    queueWorldSound(state, SoundEffect.CAR_DOOR, car);
     return "Hover Taurus · Passenger";
   }
   car.requests.clear();
@@ -137,6 +150,7 @@ export function interactCar(state: GameState, player: Player): string {
   car.generation++;
   car.controls = PARK;
   syncRiders(state, car);
+  queueWorldSound(state, SoundEffect.CAR_START, car);
   return "Hover Taurus · Driver";
 }
 

@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SoundEffect } from "./engine/content/sound-effects";
+import { MUSIC_FILES, SOUND_FILES } from "./client/systems/audio/shipped-audio";
 
 const ROOT = resolve(__dirname, "..");
 const APP = join(ROOT, "app");
@@ -10,8 +10,8 @@ const APP = join(ROOT, "app");
 /** Build output for tools and tests; the game never loads it. */
 const NOT_LOADED_AT_RUNTIME = ["assets/data/visual-manifest.json"];
 
-/** The one computed path. `SoundEffect` lists every value it can take. */
-const SOUND_TEMPLATE = "assets/sounds/${effect}.ogg";
+/** The one computed path. `shipped-audio.ts` lists every value it can take. */
+const AUDIO_TEMPLATE = "assets/${path}.ogg";
 
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
@@ -70,8 +70,9 @@ describe("asset references", () => {
     const references = [
       ...sources
         .flatMap(pathsInSource)
-        .filter((path) => path !== SOUND_TEMPLATE),
-      ...Object.values(SoundEffect).map((id) => `assets/sounds/${id}.ogg`),
+        .filter((path) => path !== AUDIO_TEMPLATE),
+      ...SOUND_FILES.map((id) => `assets/sounds/${id}.ogg`),
+      ...MUSIC_FILES.map((id) => `assets/music/${id}.ogg`),
       // Scripts pass `url("../...")` in custom properties that styles.css uses.
       ...sources
         .flatMap(urlsInStylesheet)

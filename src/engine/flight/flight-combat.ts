@@ -36,6 +36,10 @@ export interface FlightVitals {
   cloaked: boolean;
   utilityHeld: boolean;
   damagedAt: number;
+  /** Shots fired so far, wrapping at 256, so no volley goes unheard. */
+  gunShots: number;
+  missileShots: number;
+  mineShots: number;
   warningUntil: number;
   threats?: Record<string, { until: number; lastSeen: number }>;
 }
@@ -58,6 +62,13 @@ export interface FlightProjectile {
   expires: number;
 }
 
+const SHOT_COUNTERS = {
+  bullet: "gunShots",
+  plasma: "gunShots",
+  missile: "missileShots",
+  mine: "mineShots",
+} as const;
+
 /** Initialize ship damage and weapon state from the chosen hull. */
 export function createFlightVitals(hull: FlightShip["hull"]): FlightVitals {
   return {
@@ -73,6 +84,9 @@ export function createFlightVitals(hull: FlightShip["hull"]): FlightVitals {
     cloaked: false,
     utilityHeld: false,
     damagedAt: -600,
+    gunShots: 0,
+    missileShots: 0,
+    mineShots: 0,
     warningUntil: 0,
   };
 }
@@ -240,6 +254,8 @@ function spawnProjectile(
   if (shots.length >= 1024) return;
   state.nextProjectileId = projectile.id + 1;
   shots.push(projectile);
+  const counter = SHOT_COUNTERS[type];
+  ship.vitals[counter] = (ship.vitals[counter] + 1) & 0xff;
 }
 
 /** Update resources in a fixed order and fire eligible actions from hardpoints. */

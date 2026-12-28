@@ -139,7 +139,7 @@ export class IntroStory {
   };
 
   constructor(private readonly onComplete: () => void) {
-    Music.setScene("intro-story");
+    Music.setPlace("briefing");
     Music.play();
     this.openerFocus = captureFocusOpener();
     this.hadModalOpenClass = document.body.classList.contains("imb-modal-open");

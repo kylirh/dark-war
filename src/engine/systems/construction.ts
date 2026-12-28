@@ -2,6 +2,7 @@
 import { BLUEPRINTS, buildingCells, MASK_VERSION } from "../content/buildings";
 import { itemName } from "../content/item-defs";
 import { SoundEffect } from "../content/sound-effects";
+import { queueTileSound } from "../utils/sound-cues";
 import {
   FixtureType,
   GroundType,
@@ -297,6 +298,7 @@ export function resolveConstruction(state: GameState, cmd: Command): boolean {
         });
     }
     commit();
+    queueTileSound(state, SoundEffect.BUILD_STRUCTURE, x, y);
     notify(spec.name + " built.");
   } else {
     const index = plane.indexFor(x, y);
@@ -324,9 +326,9 @@ export function resolveConstruction(state: GameState, cmd: Command): boolean {
     state.signs = state.signs.filter((s) => s.id !== placement.id);
     for (const [id, view] of state.activeSignViews)
       if (view.id === placement.id) state.activeSignViews.delete(id);
+    queueTileSound(state, SoundEffect.DISMANTLE, x, y);
     notify(spec.name + " dismantled. Materials returned.");
   }
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
   state.mapDirty = true;
   return true;
 }

@@ -10,6 +10,7 @@ import {
 } from "../types";
 import { minedItemForTile } from "../content/block-defs";
 import { SoundEffect } from "../content/sound-effects";
+import { queueTileSound, queueWorldSound } from "../utils/sound-cues";
 import { StructureType, FixtureType } from "../core/world-semantics";
 import { applyWallDamageAt } from "../utils/walls";
 import { editStateCell, setStateDamageAtIndex } from "../utils/state-tiles";
@@ -24,6 +25,21 @@ import {
   stopped,
 } from "./vehicle-motion";
 import { exitPosition, recoverCar, releaseRider } from "./vehicle-seats";
+
+/** Impact recording for each condition loss a contact can cause. */
+const CRASH_SOUNDS: Partial<Record<number, SoundEffect>> = {
+  2: SoundEffect.CAR_CRASH_LIGHT,
+  10: SoundEffect.CAR_CRASH,
+  25: SoundEffect.CAR_CRASH_HEAVY,
+};
+const CRASH_EARSHOT_PX = 32 * 28;
+
+/** Metal for lamps and fences, wood for trees, rubble for buildings. */
+function breakSound(tile: TileType): SoundEffect {
+  if (tile === TileType.TREE) return SoundEffect.WOOD_BREAK;
+  if (tile === TileType.BUILDING) return SoundEffect.WALL_CRUMBLE;
+  return SoundEffect.METAL_BREAK;
+}
 
 function hitStructure(
   state: GameState,
@@ -58,6 +74,7 @@ function hitStructure(
           : { structure: StructureType.NONE }),
         damage: 0,
       });
+      queueTileSound(state, breakSound(tile), x, y);
       state.mapDirty = true;
     }
   }
@@ -195,12 +212,10 @@ export function moveTaurus(
   }
   if (!loss) return;
   car.condition = Math.max(0, car.condition - loss);
-  state.pendingSounds.push({
-    effect: SoundEffect.PLAYER_HIT_1,
-    worldX: car.worldX,
-    worldY: car.worldY,
-  });
+  const crash = CRASH_SOUNDS[loss] ?? SoundEffect.CAR_CRASH;
+  queueWorldSound(state, crash, car, { maxDistancePx: CRASH_EARSHOT_PX });
   if (car.condition) return;
+  queueWorldSound(state, SoundEffect.CAR_BREAKDOWN, car);
   emitPlayerAlert(state, "Taurus broken. Get a repair kit from Marda.", {
     audiencePlayerIds: [...car.seats],
   });

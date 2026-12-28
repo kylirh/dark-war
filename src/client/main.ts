@@ -101,7 +101,11 @@ import {
   buildPaletteView,
 } from "./systems/construction-tool";
 import { BuildPalette } from "./systems/build-palette";
-import { Sound, SoundEffect, volumeForSoundCue } from "./systems/sound";
+import { Sound, SoundEffect } from "./systems/sound";
+import { ambienceFor } from "./systems/audio/ambience";
+import { placeCue } from "./systems/audio/cue-placement";
+import { FootstepTracker } from "./systems/audio/footsteps";
+import { installUiSounds } from "./systems/audio/ui-sounds";
 import { TitleScreen } from "./systems/title-screen";
 import { IntroStory } from "./systems/intro-story";
 import { GameMenu } from "./systems/game-menu";
@@ -219,6 +223,9 @@ const INITIAL_CAMERA_CENTER_DELAY_MS = 700;
 
 /** Delay before recentering after a level transition. */
 const LEVEL_TRANSITION_CAMERA_DELAY_MS = 50;
+
+/** Ambience changes slowly, so it is recomputed a few times a second. */
+const AMBIENCE_INTERVAL_MS = 250;
 
 /** Minimum delay between repeated online-unavailable log messages. */
 const ONLINE_ACTION_UNAVAILABLE_LOG_THROTTLE_MS = 1000;
@@ -902,7 +909,7 @@ class DarkWar {
     this.centerOnPlayerSoon(INITIAL_CAMERA_CENTER_DELAY_MS);
 
     const state = this.game.getState();
-    Music.updateForGameState(state, this.computeThreatLevel(state));
+    Music.updateForGameState(state);
     this.gameLoop.start();
   }
 
@@ -1568,18 +1575,18 @@ class DarkWar {
     mapWidth: number,
     mapHeight: number,
   ): void {
-    const volume = volumeForSoundCue(
-      Sound.getVolume(),
-      cue,
-      listener.worldX,
-      listener.worldY,
-      levelKind,
-      mapWidth * CELL_CONFIG.w,
-      mapHeight * CELL_CONFIG.h,
+    Sound.play(
+      cue.effect,
+      placeCue(cue, {
+        worldX: listener.worldX,
+        worldY: listener.worldY,
+        levelKind,
+        mapWidthPx: mapWidth * CELL_CONFIG.w,
+        mapHeightPx: mapHeight * CELL_CONFIG.h,
+      }),
     );
-    if (volume > 0.01) {
-      Sound.play(cue.effect as SoundEffect, volume);
-    }
+    if (cue.effect === SoundEffect.LEVEL_REVEAL)
+      Music.playSting("sting-discovery");
   }
 
   private finalizeImmediateOfflineAction(
@@ -1970,6 +1977,7 @@ class DarkWar {
   private update(dt: number): void {
     if (this.flight) {
       this.flight.step();
+      Music.updateForFlight(this.flight.getDanger());
       if (!this.isOnlineMode() && !this.flight.practice) {
         advanceWorldClock(
           this.game.getState().clock,
@@ -2066,7 +2074,7 @@ class DarkWar {
         // Glide remote entities between snapshots.
         this.interpolateRemoteEntities(state);
       }
-      Music.updateForGameState(state, this.computeThreatLevel(state));
+      Music.updateForGameState(state);
       if (this.playerActedThisTick) {
         this.playerActedThisTick = false;
       }
@@ -2178,12 +2186,10 @@ class DarkWar {
     const playerMoving =
       Math.abs(player.velocityX) > 0.1 || Math.abs(player.velocityY) > 0.1;
 
-    const musicThreatLevel = this.computeThreatLevel(state);
-
     // Compute CTDM threat level when the device is active
     this.currentThreatLevel =
-      player.hasCTDM && player.ctdmEnabled ? musicThreatLevel : 0;
-    Music.updateForGameState(state, musicThreatLevel);
+      player.hasCTDM && player.ctdmEnabled ? this.computeThreatLevel(state) : 0;
+    Music.updateForGameState(state);
 
     // Update target time scale based on CTDM status and threat
     if (isDead) {
@@ -2221,11 +2227,35 @@ class DarkWar {
     dt: number;
   }[] = [];
   private readonly vehicleHint = document.createElement("div");
+  private readonly footsteps = new FootstepTracker();
+  private nextAmbienceAt = 0;
+
+  /** Footsteps and ambience are local: nothing about them is networked. */
+  private updateSoundscape(state: ReturnType<Game["getState"]>): void {
+    const riding = taurus(state)?.seats ?? [];
+    for (const step of this.footsteps.update(state, riding))
+      this.playSoundCue(
+        step,
+        state.player,
+        state.levelKind,
+        state.mapWidth,
+        state.mapHeight,
+      );
+    const now = performance.now();
+    if (now < this.nextAmbienceAt) return;
+    this.nextAmbienceAt = now + AMBIENCE_INTERVAL_MS;
+    Sound.setAmbience(ambienceFor(state));
+  }
+
   private render(alpha = 0): void {
     this.frameProfiler.frame(performance.now());
     this.vehicleHint.hidden = true;
     if (this.flight) {
       Sound.hoverMotor();
+      Sound.shipEngine(
+        this.gameLoop.isRunning() ? this.flight.getThrust() : undefined,
+      );
+      Sound.setAmbience({ "amb-space": 0.7 });
       this.renderer.renderFlight(this.flight, alpha);
       // Ground placement and health do not apply to a pilot in space.
       this.hudLayout.update(null);
@@ -2236,14 +2266,19 @@ class DarkWar {
     }
     const state = this.game.getState();
     const car = taurus(state);
+    Sound.shipEngine();
+    this.updateSoundscape(state);
     const showCar =
       !this.characterModal.isOpen() &&
       !this.isDialogueActive() &&
       state.player.hp > 0;
+    const motorOn =
+      showCar &&
+      this.gameLoop.isRunning() &&
+      (!this.isOnlineMode() || this.hasOnlineSnapshot) &&
+      !!car?.seats.includes(state.player.id);
     Sound.hoverMotor(
-      showCar && car?.seats.includes(state.player.id)
-        ? Math.hypot(car.velocityX, car.velocityY)
-        : undefined,
+      motorOn && car ? Math.hypot(car.velocityX, car.velocityY) : undefined,
     );
     if (
       car &&
@@ -2734,25 +2769,12 @@ class DarkWar {
           ? player.ammo >= 4
           : usesAmmo && player.ammo > 0;
       if (hasWeaponAmmo || (usesLaser && player.laserCharge > 0)) {
-        const laserSounds = [
-          SoundEffect.LASER_SHOOT_1,
-          SoundEffect.LASER_SHOOT_2,
-          SoundEffect.LASER_SHOOT_3,
-          SoundEffect.LASER_SHOOT_4,
-        ];
-        const shotgunSounds = [
-          SoundEffect.SHOTGUN_BLAST_1,
-          SoundEffect.SHOTGUN_BLAST_2,
-          SoundEffect.SHOTGUN_BLAST_3,
-        ];
         const predictedSound = emitsLaser
-          ? laserSounds[Math.floor(Math.random() * laserSounds.length)]
+          ? SoundEffect.LASER_SHOOT
           : player.weapon === WeaponType.SMG
-            ? Math.random() < 0.5
-              ? SoundEffect.SMG_SHOOT_1
-              : SoundEffect.SMG_SHOOT_2
+            ? SoundEffect.SMG_SHOOT
             : player.weapon === WeaponType.SHOTGUN
-              ? shotgunSounds[Math.floor(Math.random() * shotgunSounds.length)]
+              ? SoundEffect.SHOTGUN_BLAST
               : SoundEffect.SHOOT;
         Sound.play(predictedSound);
       }
@@ -2929,6 +2951,7 @@ class DarkWar {
     this.inputHandler.resetKeys();
     this.vehicleHint.hidden = true;
     Sound.hoverMotor();
+    Sound.play(SoundEffect.UI_OPEN);
     this.inventoryBar.setVisible(false);
     this.characterModal.open(tab, state.player);
   }
@@ -4227,6 +4250,8 @@ class DarkWar {
       window.removeEventListener("pagehide", this.checkpointBeforeReload);
     }
     Sound.hoverMotor();
+    Sound.shipEngine();
+    Sound.setAmbience({});
     this.vehicleHint.remove();
     this.gameLoop.stop();
     this.flight?.dispose();
@@ -4364,7 +4389,7 @@ class MainMenuApp implements DarkWarApplication {
     });
 
     this.setupNativeMenuHandlers();
-    Music.setScene("main-menu");
+    Music.setPlace("menu");
     Music.play();
     this.gameMenu.openPauseMenu();
     this.refreshContinueEnabled().catch(() => {});
@@ -4666,7 +4691,7 @@ const createDarkWarApp = (): void => {
 
   // Kick off asset loading in the background while title screen is showing
   Sound.preload().catch(() => {});
-  Music.load().catch(() => {});
+  installUiSounds();
   const retroWindowChrome = new RetroWindowChrome();
 
   // Show the title screen first — nothing else initialises until dismissed.
@@ -4687,7 +4712,7 @@ const createDarkWarApp = (): void => {
     developmentGame?: Game,
   ): void => {
     window.darkWarApp?.dispose();
-    Music.setScene("outside-peaceful");
+    Music.setPlace("surface");
     Music.play();
     window.darkWarApp = new DarkWar({
       initialGame: mode,
@@ -4702,7 +4727,7 @@ const createDarkWarApp = (): void => {
     playerName: string,
   ): void => {
     window.darkWarApp?.dispose();
-    Music.setScene("outside-peaceful");
+    Music.setPlace("surface");
     Music.play();
     window.darkWarApp = new DarkWar({ multiplayerClient: client, playerName });
   };

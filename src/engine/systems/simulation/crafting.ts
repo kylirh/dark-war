@@ -8,6 +8,7 @@ import {
 import { itemName } from "../../content/item-defs";
 import { isRankedItem } from "../../utils/equipment";
 import { SoundEffect } from "../../content/sound-effects";
+import { queueWorldSound } from "../../utils/sound-cues";
 import { GameState, ItemType, Player, Rarity } from "../../types";
 import {
   addToInventory,
@@ -134,7 +135,7 @@ export function craftAtBench(
   player.weapon = getWeaponForSlot(
     player.inventorySlots[player.selectedBarSlot],
   );
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+  queueWorldSound(state, SoundEffect.CRAFT_ITEM, player);
   notify(`Made ${recipe.output.count} × ${recipeItemName(recipe.output)}.`);
   return true;
 }

@@ -1,203 +1,112 @@
-// The SoundEffect enum lives in the engine (pure data) so engine code can queue
-// sounds without importing this DOM module. Re-exported here for convenience.
-import { SoundEffect } from "../../engine/content/sound-effects";
-import { LevelKind, SoundCue } from "../../engine/types";
-import { wrapDelta } from "../../engine/utils/wrap";
+/** Plays sound effects, footsteps, ambience beds and continuous motors. */
+
+import {
+  SOUND_VARIANTS,
+  SoundEffect,
+} from "../../engine/content/sound-effects";
+import { getAudioGraph, glide } from "./audio/audio-graph";
+import { CuePlacement } from "./audio/cue-placement";
+import { LoopVoice } from "./audio/loop-voice";
+import { SampleBank } from "./audio/sample-bank";
+import { SHIP_LOOP, SOUND_FILES, TAURUS_LOOP } from "./audio/shipped-audio";
+import { mixFor } from "./audio/sound-mix";
+import { TakePicker } from "./audio/take-picker";
+import { AMBIENCE_BEDS, AmbienceBed, AmbienceLevels } from "./audio/ambience";
+// Re-exported so callers need only one import to play a cue.
 export { SoundEffect };
 
-const DEFAULT_MAX_SOUND_DISTANCE_PX = 32 * 18;
+const MAX_VOICES = 40;
+const TAURUS_TOP_SPEED = 480;
 
-/** Calculate spatial volume, including shortest-path distance across a torus. */
-export function volumeForSoundCue(
-  baseVolume: number,
-  cue: SoundCue,
-  listenerWorldX: number,
-  listenerWorldY: number,
-  levelKind: LevelKind,
-  mapWidthPx: number,
-  mapHeightPx: number,
-): number {
-  if (cue.worldX === undefined || cue.worldY === undefined) return baseVolume;
-  const wraps = levelKind === "outside";
-  const dx = wraps
-    ? wrapDelta(listenerWorldX, cue.worldX, mapWidthPx)
-    : cue.worldX - listenerWorldX;
-  const dy = wraps
-    ? wrapDelta(listenerWorldY, cue.worldY, mapHeightPx)
-    : cue.worldY - listenerWorldY;
-  const distance = Math.hypot(dx, dy);
-  const maxDistance = Math.max(
-    1,
-    cue.maxDistancePx ?? DEFAULT_MAX_SOUND_DISTANCE_PX,
-  );
-  const minimumVolumeScale = Math.max(
-    0,
-    Math.min(1, cue.minimumVolumeScale ?? 0),
-  );
-  const distanceRatio = Math.min(1, distance / maxDistance);
-  return baseVolume * (1 - distanceRatio * (1 - minimumVolumeScale));
-}
-
-/**
- * Sound system manager
- * Handles loading, caching, and playing sound effects
- */
 class SoundManager {
-  private sounds: Map<SoundEffect, HTMLAudioElement> = new Map();
-  private enabled: boolean = true;
-  private volume: number = 0.5;
-  private motor?: {
-    context: AudioContext;
-    oscillator: OscillatorNode;
-    gain: GainNode;
-  };
-  /** One continuous, quiet motor voice shared across trips. */
-  public hoverMotor(speed?: number): void {
-    const active =
-      speed !== undefined &&
-      this.enabled &&
-      this.volume > 0 &&
-      !document.hidden;
-    if (!active) {
-      if (this.motor) {
-        const { context, oscillator, gain } = this.motor;
-        gain.gain.setTargetAtTime(0, context.currentTime, 0.035);
-        oscillator.stop(context.currentTime + 0.15);
-        oscillator.onended = () => {
-          void context.close();
-        };
-        this.motor = undefined;
-      }
-      return;
-    }
-    if (!this.motor) {
-      if (typeof AudioContext === "undefined") return;
-      const context = new AudioContext();
-      const oscillator = context.createOscillator(),
-        gain = context.createGain();
-      oscillator.type = "triangle";
-      gain.gain.value = 0;
-      oscillator.connect(gain).connect(context.destination);
-      oscillator.start();
-      this.motor = { context, oscillator, gain };
-    }
-    const { context, oscillator, gain } = this.motor;
-    const power = Math.min(1, speed / 480);
-    oscillator.frequency.setTargetAtTime(
-      76 + power * 98,
-      context.currentTime,
-      0.075,
-    );
-    gain.gain.setTargetAtTime(
-      this.volume * (0.04 + 0.05 * power),
-      context.currentTime,
-      0.08,
-    );
-  }
+  private readonly bank = new SampleBank();
+  private readonly takes = new TakePicker();
+  private readonly lastPlayed = new Map<SoundEffect, number>();
+  private readonly beds = new Map<AmbienceBed, LoopVoice>();
+  private readonly taurus = new LoopVoice(this.bank, TAURUS_LOOP, "effects");
+  private readonly ship = new LoopVoice(this.bank, SHIP_LOOP, "effects");
+  private voices = 0;
+  private volume = 0.5;
 
-  /**
-   * Preload all sound effects
-   */
+  /** Decode every effect up front so the first shot is not late. */
   public async preload(): Promise<void> {
-    const soundEffects = Object.values(SoundEffect) as SoundEffect[];
-
-    const loadPromises = soundEffects.map(async (effect) => {
-      try {
-        const audio = new Audio(`assets/sounds/${effect}.ogg`);
-        audio.volume = this.volume;
-        audio.preload = "auto";
-
-        // Load metadata only (faster than waiting for full audio buffer)
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => {
-            // Don't wait forever - resolve after 100ms regardless
-            resolve();
-          }, 100);
-
-          audio.addEventListener(
-            "loadedmetadata",
-            () => {
-              clearTimeout(timeout);
-              resolve();
-            },
-            {
-              once: true,
-            },
-          );
-          audio.addEventListener(
-            "error",
-            () => {
-              clearTimeout(timeout);
-              reject(new Error(`Failed to load ${effect}`));
-            },
-            {
-              once: true,
-            },
-          );
-        });
-
-        this.sounds.set(effect, audio);
-      } catch (error) {
-        console.warn(`Could not load sound effect: ${effect}`, error);
-      }
-    });
-
-    await Promise.all(loadPromises);
+    this.setVolume(this.volume);
+    await this.bank.loadAll(SOUND_FILES);
   }
 
-  /**
-   * Play a specific sound effect with optional volume override
-   */
-  public play(effect: SoundEffect, volume?: number): void {
-    if (!this.enabled) return;
-
-    const audio = this.sounds.get(effect);
-    if (!audio) {
-      console.warn(`Sound effect not loaded: ${effect}`);
+  public play(effect: SoundEffect, placement?: Partial<CuePlacement>): void {
+    const graph = getAudioGraph();
+    const placedGain = placement?.gain ?? 1;
+    // A suspended context would hold every cue and release them all at once.
+    if (!graph || graph.context.state !== "running") return;
+    if (placedGain <= 0.01 || this.volume <= 0 || this.voices >= MAX_VOICES)
       return;
-    }
+    const mix = mixFor(effect);
+    const now = performance.now();
+    if (now - (this.lastPlayed.get(effect) ?? -Infinity) < mix.throttleMs)
+      return;
+    const buffer = this.bank.get(
+      this.takes.pick(effect, SOUND_VARIANTS[effect]),
+    );
+    if (!buffer) return;
+    this.lastPlayed.set(effect, now);
 
-    // Clone the audio node to allow overlapping plays
-    const clone = audio.cloneNode() as HTMLAudioElement;
-    clone.volume =
-      volume !== undefined ? Math.max(0, Math.min(1, volume)) : this.volume;
-
-    // Clean up clone after it finishes or errors to prevent memory leak
-    const cleanup = (): void => {
-      clone.src = "";
+    const { context } = graph;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 1 + (Math.random() * 2 - 1) * mix.pitchSpread;
+    const gain = context.createGain();
+    gain.gain.value = placedGain * mix.gain * (0.92 + Math.random() * 0.08);
+    const panner = context.createStereoPanner();
+    panner.pan.value = placement?.pan ?? 0;
+    source.connect(gain).connect(panner).connect(graph.effects);
+    this.voices++;
+    source.onended = () => {
+      this.voices--;
+      panner.disconnect();
     };
-    clone.addEventListener("ended", cleanup, { once: true });
-    clone.addEventListener("error", cleanup, { once: true });
-
-    clone.play().catch(() => {
-      cleanup();
-    });
+    source.start();
   }
 
-  /**
-   * Set volume (0.0 to 1.0)
-   */
+  /** Hover-car motor; pass the speed while aboard, undefined otherwise. */
+  public hoverMotor(speed?: number): void {
+    if (speed === undefined) return this.taurus.update(0);
+    const power = Math.min(1, speed / TAURUS_TOP_SPEED);
+    this.taurus.update(0.35 + power * 0.45, 0.8 + power * 0.55);
+  }
+
+  /** Ship engine; pass thrust from 0 to 1 while flying, undefined otherwise. */
+  public shipEngine(thrust?: number): void {
+    if (thrust === undefined) return this.ship.update(0);
+    this.ship.update(0.2 + thrust * 0.45, 0.85 + thrust * 0.3);
+  }
+
+  /** Crossfade the ambience beds toward the given levels. */
+  public setAmbience(levels: AmbienceLevels): void {
+    for (const bed of AMBIENCE_BEDS) {
+      const level = levels[bed] ?? 0;
+      let voice = this.beds.get(bed);
+      if (!voice) {
+        if (level === 0) continue;
+        voice = new LoopVoice(this.bank, bed, "ambience");
+        this.beds.set(bed, voice);
+      }
+      voice.update(level, 1, 2.5);
+    }
+  }
+
+  /** Volume from 0 to 1 for effects and ambience. */
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
-    this.sounds.forEach((audio) => {
-      audio.volume = this.volume;
-    });
+    const graph = getAudioGraph();
+    if (!graph) return;
+    glide(graph.effects.gain, this.volume, 0.05, graph.context);
+    glide(graph.ambience.gain, this.volume, 0.05, graph.context);
   }
 
-  /**
-   * Enable or disable sound effects
-   */
-  public setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-  }
-
-  /**
-   * Get current volume (0.0 to 1.0)
-   */
   public getVolume(): number {
     return this.volume;
   }
 }
 
-// Export singleton instance
 export const Sound = new SoundManager();

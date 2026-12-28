@@ -9,6 +9,7 @@ import {
 } from "../../content/crop-defs";
 import { itemName } from "../../content/item-defs";
 import { SoundEffect } from "../../content/sound-effects";
+import { queueTileSound, queueWorldSound } from "../../utils/sound-cues";
 import {
   FixtureType,
   GroundType,
@@ -157,7 +158,7 @@ export function refillWateringCan(state: GameState, player: Player): void {
     return;
   }
   player.wateringCanWater = WATERING_CAN_CAPACITY;
-  state.pendingSounds.push({ effect: SoundEffect.RELOAD });
+  queueWorldSound(state, SoundEffect.REFILL_CAN, player);
   farmAlert(state, player, "Watering can refilled.");
 }
 
@@ -192,7 +193,7 @@ export function removeCrop(state: GameState, x: number, y: number): boolean {
   const plot = state.worldPlane.plots.get(cellIndex(state, x, y));
   if (!plot?.crop) return false;
   delete plot.crop;
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+  queueTileSound(state, SoundEffect.CLEAR_CROP, x, y);
   return true;
 }
 
@@ -225,7 +226,7 @@ export function useFarmItem(
       (player.wateringCanWater ?? WATERING_CAN_CAPACITY) - 1;
     plot.wetSeconds = WATER_DURATION;
     if (plot.crop) plot.crop.drySeconds = 0;
-    state.pendingSounds.push({ effect: SoundEffect.SPLASH });
+    queueTileSound(state, SoundEffect.WATER_PLANTS, x, y);
     state.effects.push({
       id: `water:${player.id}:${state.sim.nowTick}:${state.effects.length}`,
       type: "water_splash",
@@ -254,7 +255,7 @@ export function useFarmItem(
     }
     if (!plot) {
       plots.set(index, { wetSeconds: 0 });
-      state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+      queueTileSound(state, SoundEffect.TILL_SOIL, x, y);
     }
     return;
   }
@@ -272,7 +273,7 @@ export function useFarmItem(
     harvests: 0,
   };
   consumeItem(player, item);
-  state.pendingSounds.push({ effect: SoundEffect.CLICK });
+  queueTileSound(state, SoundEffect.PLANT_SEED, x, y);
 }
 
 export function harvestCrop(
@@ -309,7 +310,7 @@ export function harvestCrop(
   crop.stage = crop.harvests === HARVEST_LIMIT ? "dead" : "full";
   crop.growthSeconds = 0;
   crop.drySeconds = 0;
-  state.pendingSounds.push({ effect: SoundEffect.CLICK });
+  queueTileSound(state, SoundEffect.HARVEST, x, y);
   farmAlert(
     state,
     player,

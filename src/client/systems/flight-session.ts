@@ -1,4 +1,5 @@
 /** Client flight input, display and return-to-ground lifecycle. */
+import type { FlightVitals } from "../../engine/flight/flight-combat";
 import { Sound, SoundEffect } from "./sound";
 import {
   flightTowReady,
@@ -41,6 +42,14 @@ import {
 } from "../../engine/flight/flight-world";
 import { FlightView } from "./flight-view";
 
+/** Combat music lingers this many ticks after a hit. */
+const UNDER_FIRE_TICKS = 160;
+const HUNTER_RANGE = 1100;
+const WEAPON_SOUNDS = [
+  ["gunShots", SoundEffect.SHIP_GUN],
+  ["missileShots", SoundEffect.SHIP_MISSILE],
+  ["mineShots", SoundEffect.SHIP_MINE],
+] as const;
 const FLIGHT_ALIASES: Partial<Record<string, KeyBindingAction>> = {
   KeyW: "flightForward",
   KeyS: "flightReverse",
@@ -81,7 +90,8 @@ export class FlightSession {
   private cruise = false;
   private lastChartTick = -100;
   private warned = false;
-  private lastShot = 0;
+  /** The vitals whose hits and shots have already been heard. */
+  private heard: FlightVitals;
   private readonly inputs = new Map<string, FlightControls>();
   private readonly hud = document.createElement("section");
   private readonly readout = document.createElement("div");
@@ -116,6 +126,7 @@ export class FlightSession {
     this.ship = this.sendInputs
       ? { ...ship, vitals: { ...ship.vitals } }
       : ship;
+    this.heard = { ...ship.vitals };
     if (this.sendInputs)
       this.state.ships = state.ships.map((actor) =>
         actor.id === actorId ? this.ship : actor,
@@ -385,6 +396,7 @@ export class FlightSession {
     if (!this.sendInputs) {
       this.inputs.set(this.ship.id, controls);
       stepFlight(this.state, this.inputs);
+      this.playFeedback();
       return;
     }
     this.presentationTick++;
@@ -432,6 +444,7 @@ export class FlightSession {
     if (!local) return;
     const prior = new Map(this.state.ships.map((ship) => [ship.id, ship]));
     Object.assign(this.ship, local);
+    this.playFeedback();
     this.ship.practice = local.practice;
     this.ship.outfits = local.outfits;
     this.ship.hostile = local.hostile;
@@ -466,24 +479,47 @@ export class FlightSession {
     this.state.tick = tick;
   }
 
+  /** Engine effort from 0 to 1, for the engine sound. */
+  public getThrust(): number {
+    return Math.abs(this.ship.thrusting);
+  }
+
+  /** How threatened the pilot is, from 0 to 1, for the music. */
+  public getDanger(): number {
+    const { vitals } = this.ship;
+    const sinceHit = this.state.tick - vitals.damagedAt;
+    if (vitals.damagedAt >= 0 && sinceHit < UNDER_FIRE_TICKS) return 0.9;
+    if (vitals.warningUntil > this.state.tick) return 0.7;
+    const hunted = this.state.ships.some(
+      (ship) =>
+        ship !== this.ship &&
+        ship.hostile &&
+        ship.vitals.armor > 0 &&
+        !ship.vitals.cloaked &&
+        Math.hypot(ship.x - this.ship.x, ship.y - this.ship.y) < HUNTER_RANGE,
+    );
+    return hunted ? 0.4 : 0;
+  }
+
+  /**
+   * Sound for this ship's warnings, hits and shots. Runs after every step and
+   * snapshot, not per frame, because a fatal hit ends the flight at once.
+   */
+  private playFeedback(): void {
+    const { vitals } = this.ship;
+    const { heard } = this;
+    const warning = vitals.warningUntil > this.state.tick;
+    if (warning && !this.warned) Sound.play(SoundEffect.SHIP_WARNING);
+    this.warned = warning;
+    if (vitals.damagedAt > heard.damagedAt) Sound.play(SoundEffect.SHIP_HIT);
+    for (const [counter, effect] of WEAPON_SOUNDS)
+      if (vitals[counter] !== heard[counter]) Sound.play(effect);
+    this.heard = { ...vitals };
+  }
+
   /** Build the Pixi scene for the requested viewport. */
   public render(width: number, height: number, alpha: number): void {
     this.view.update(this.state, this.ship, width, height, alpha);
-    const warning = this.ship.vitals.warningUntil > this.state.tick;
-    if (warning && !this.warned) Sound.play(SoundEffect.DOOR_SCAN);
-    this.warned = warning;
-    const recent = (this.state.projectiles ?? []).find(
-      (shot) => shot.ownerId === this.ship.id && shot.id > this.lastShot,
-    );
-    if (recent) {
-      this.lastShot = recent.id;
-      Sound.play(
-        recent.type === "missile"
-          ? SoundEffect.THROW_2
-          : SoundEffect.LASER_SHOOT_1,
-        this.preferences.sfxVolume * 0.42,
-      );
-    }
     if (!this.map.hidden && this.state.tick - this.lastChartTick >= 4) {
       this.drawChart();
       this.lastChartTick = this.state.tick;

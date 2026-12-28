@@ -6,7 +6,7 @@ import { createFlightShip, FlightShip } from "../engine/flight/flight-world";
 const HULL_IDS = Object.keys(HULLS) as HullId[];
 const MAX_SHIPS = 256;
 const HEADER_SIZE = 23;
-const RECORD_SIZE = 69;
+const RECORD_SIZE = 76;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -36,6 +36,10 @@ function samePose(left: FlightShip, right: FlightShip): boolean {
     left.vitals.missiles === right.vitals.missiles &&
     left.vitals.warningUntil === right.vitals.warningUntil &&
     left.vitals.activeUntil === right.vitals.activeUntil &&
+    left.vitals.damagedAt === right.vitals.damagedAt &&
+    left.vitals.gunShots === right.vitals.gunShots &&
+    left.vitals.missileShots === right.vitals.missileShots &&
+    left.vitals.mineShots === right.vitals.mineShots &&
     left.vitals.cloaked === right.vitals.cloaked &&
     Boolean(left.vitals.lockId) === Boolean(right.vitals.lockId) &&
     Boolean(left.practice) === Boolean(right.practice) &&
@@ -129,7 +133,12 @@ export function encodeFlightFrame(frame: FlightFrame): Uint8Array {
     }
     data.setUint32(offset, ship.vitals.warningUntil);
     data.setUint32(offset + 4, ship.vitals.activeUntil);
-    offset += 8;
+    // Signed: a ship that was never hit carries a tick before zero.
+    data.setInt32(offset + 8, ship.vitals.damagedAt);
+    data.setUint8(offset + 12, ship.vitals.gunShots);
+    data.setUint8(offset + 13, ship.vitals.missileShots);
+    data.setUint8(offset + 14, ship.vitals.mineShots);
+    offset += 15;
   }
   return bytes;
 }
@@ -186,7 +195,11 @@ export function decodeFlightFrame(
       offset += 16;
       const warningUntil = data.getUint32(offset);
       const activeUntil = data.getUint32(offset + 4);
-      offset += 8;
+      const damagedAt = data.getInt32(offset + 8);
+      const gunShots = data.getUint8(offset + 12);
+      const missileShots = data.getUint8(offset + 13);
+      const mineShots = data.getUint8(offset + 14);
+      offset += 15;
       const actor = createFlightShip(id, hull, x, y, heading);
       Object.assign(actor.vitals, {
         shield,
@@ -198,6 +211,10 @@ export function decodeFlightFrame(
         ...(flags & 4 && { lockId: "locked" }),
         warningUntil,
         activeUntil,
+        damagedAt,
+        gunShots,
+        missileShots,
+        mineShots,
       });
       upserts.push({
         ...actor,

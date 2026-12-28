@@ -46,7 +46,9 @@ describe("picking up new items lands them in the inventory", () => {
       true,
     );
     expect(player.itemCounts[ItemType.BONE]).toBe(1);
-    expect(state.pendingSounds).toEqual([]);
+    expect(state.pendingSounds.map((sound) => sound.effect)).toContain(
+      SoundEffect.PICKUP_ITEM,
+    );
     expect(state.story).toEqual(storyBefore);
     expect(state.pendingAlerts).toEqual([]);
   });
@@ -165,13 +167,7 @@ describe("picking up new items lands them in the inventory", () => {
     const { player, state } = pickUp(game, ItemType.COIN, 3);
     expect(player.itemCounts[ItemType.COIN]).toBe(8);
     expect(
-      state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.COINS_1 ||
-          sound.effect === SoundEffect.COINS_2 ||
-          sound.effect === SoundEffect.COINS_3 ||
-          sound.effect === SoundEffect.COINS_4,
-      ),
+      state.pendingSounds.some((sound) => sound.effect === SoundEffect.COINS),
     ).toBe(true);
   });
 

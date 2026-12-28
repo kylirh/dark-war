@@ -73,6 +73,7 @@ export class MonsterEntity extends GameEntity {
 
   /** Simulation tick of this Wild Dog's most recent vocalization. */
   public lastDogVocalTick?: number;
+  public lastAlertVoiceTick?: number;
 
   /** Simulation tick of this friendly dog's most recent whimper. */
   public lastDogWhimperTick?: number;

@@ -56,6 +56,11 @@ import { ItemEntity } from "../../entities/item-entity";
 import { RNG } from "../../utils/rng";
 import { SoundEffect } from "../../content/sound-effects";
 import {
+  queuePrivateSound,
+  queueTileSound,
+  queueWorldSound,
+} from "../../utils/sound-cues";
+import {
   PlayerWeaponCalloutSituation,
   selectPlayerWeaponCallout,
 } from "../../content/player-weapon-callouts";
@@ -126,13 +131,6 @@ import {
 // Command Management
 // ========================================
 
-const THROW_SOUNDS = [
-  SoundEffect.THROW_1,
-  SoundEffect.THROW_2,
-  SoundEffect.THROW_3,
-  SoundEffect.THROW_4,
-  SoundEffect.THROW_5,
-];
 const RELOAD_CALLOUT_COOLDOWN_TICKS = Math.ceil(30_000 / SIM_DT_MS);
 const DEPLETED_CALLOUT_COOLDOWN_TICKS = Math.ceil(10_000 / SIM_DT_MS);
 
@@ -146,10 +144,7 @@ function playerCanMelee(player: Player): boolean {
 }
 
 function queuePlayerThrowSound(state: GameState, player: Player): void {
-  state.pendingSounds.push({
-    effect: RNG.choose(THROW_SOUNDS),
-    sourceId: player.id,
-  });
+  queueWorldSound(state, SoundEffect.THROW, player, { sourceId: player.id });
 }
 
 function maybeEmitPlayerWeaponCallout(
@@ -647,13 +642,8 @@ function resolveMeleeCommand(state: GameState, cmd: Command): void {
     }
 
     if (monster.type === MonsterType.ICKY_LUMP) {
-      const ickyLumpHitSounds = [
-        SoundEffect.ICKY_LUMP_HIT_1,
-        SoundEffect.ICKY_LUMP_HIT_2,
-        SoundEffect.ICKY_LUMP_HIT_3,
-      ];
       state.pendingSounds.push({
-        effect: ickyLumpHitSounds[RNG.int(ickyLumpHitSounds.length)],
+        effect: SoundEffect.ICKY_LUMP_HIT,
         worldX: monster.worldX,
         worldY: monster.worldY,
       });
@@ -730,38 +720,14 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
         ),
       );
     };
-    const laserSound = (): SoundEffect =>
-      RNG.choose([
-        SoundEffect.LASER_SHOOT_1,
-        SoundEffect.LASER_SHOOT_2,
-        SoundEffect.LASER_SHOOT_3,
-        SoundEffect.LASER_SHOOT_4,
-      ]);
 
     switch (weapon) {
       case WeaponType.MELEE: {
         if (!playerCanMelee(player)) return;
         if (meleeWeapon === ItemType.VIBRA_SWORD) {
-          const vibraSwordSounds = [
-            SoundEffect.VIBRA_SWORD_1,
-            SoundEffect.VIBRA_SWORD_2,
-            SoundEffect.VIBRA_SWORD_3,
-            SoundEffect.VIBRA_SWORD_4,
-            SoundEffect.VIBRA_SWORD_5,
-            SoundEffect.VIBRA_SWORD_6,
-            SoundEffect.VIBRA_SWORD_7,
-          ];
-          state.pendingSounds.push({
-            effect: vibraSwordSounds[RNG.int(vibraSwordSounds.length)],
-          });
+          queueWorldSound(state, SoundEffect.VIBRA_SWORD, player);
         } else if (meleeWeapon === ItemType.MACRO_METAL_SWORD) {
-          const macroMetalSwordSounds = [
-            SoundEffect.MACRO_METAL_SWORD_1,
-            SoundEffect.MACRO_METAL_SWORD_2,
-          ];
-          state.pendingSounds.push({
-            effect: RNG.choose(macroMetalSwordSounds),
-          });
+          queueWorldSound(state, SoundEffect.MACRO_METAL_SWORD, player);
         }
         const target = findMeleeTarget(state, player, angle, blade.reach);
         if (!target) {
@@ -794,7 +760,7 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
               return;
             }
           }
-          state.pendingSounds.push({ effect: SoundEffect.MISS });
+          queueWorldSound(state, SoundEffect.MISS, player);
           return;
         }
 
@@ -822,16 +788,21 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             "depleted",
             cmd.id,
           );
+          queuePrivateSound(state, SoundEffect.DRY_FIRE, player.id);
           alertMsg(state, "*click* Out of ammo!", player.id);
           return;
         }
 
         player.ammo--;
         const shot = firingProfile(WeaponType.PISTOL, rarity);
-        state.pendingSounds.push({
-          effect: shot.laser ? laserSound() : SoundEffect.SHOOT,
-          sourceId: player.id,
-        });
+        queueWorldSound(
+          state,
+          shot.laser ? SoundEffect.LASER_SHOOT : SoundEffect.SHOOT,
+          player,
+          {
+            sourceId: player.id,
+          },
+        );
         launchShot(angle, shot);
         return;
       }
@@ -845,13 +816,12 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             "depleted",
             cmd.id,
           );
+          queuePrivateSound(state, SoundEffect.DRY_FIRE, player.id);
           alertMsg(state, "*click* Out of ammo!", player.id);
           return;
         }
         player.ammo--;
-        const smgSounds = [SoundEffect.SMG_SHOOT_1, SoundEffect.SMG_SHOOT_2];
-        state.pendingSounds.push({
-          effect: smgSounds[RNG.int(smgSounds.length)],
+        queueWorldSound(state, SoundEffect.SMG_SHOOT, player, {
           sourceId: player.id,
         });
         const shot = firingProfile(WeaponType.SMG, rarity);
@@ -870,6 +840,7 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             "depleted",
             cmd.id,
           );
+          queuePrivateSound(state, SoundEffect.DRY_FIRE, player.id);
           alertMsg(state, "*click* Out of shells!", player.id);
           return;
         }
@@ -877,13 +848,7 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
         const pellets = shot.pellets ?? 6;
         const spread = shot.spread ?? 0.42;
         player.ammo -= SHELL_COST; // heavy ammo use
-        const shotgunSounds = [
-          SoundEffect.SHOTGUN_BLAST_1,
-          SoundEffect.SHOTGUN_BLAST_2,
-          SoundEffect.SHOTGUN_BLAST_3,
-        ];
-        state.pendingSounds.push({
-          effect: shotgunSounds[RNG.int(shotgunSounds.length)],
+        queueWorldSound(state, SoundEffect.SHOTGUN_BLAST, player, {
           sourceId: player.id,
         });
         for (let i = 0; i < pellets; i++) {
@@ -903,15 +868,14 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             "depleted",
             cmd.id,
           );
-          state.pendingSounds.push({
-            effect: SoundEffect.CLICK,
-            sourceId: player.id,
-          });
+          queuePrivateSound(state, SoundEffect.LASER_EMPTY, player.id);
           alertMsg(state, "Laser depleted — insert a power cell.", player.id);
           return;
         }
         player.laserCharge = Math.max(0, player.laserCharge - 5);
-        state.pendingSounds.push({ effect: laserSound(), sourceId: player.id });
+        queueWorldSound(state, SoundEffect.LASER_SHOOT, player, {
+          sourceId: player.id,
+        });
         launchShot(angle, firingProfile(WeaponType.LASER, rarity));
         return;
       }
@@ -1109,9 +1073,8 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
         monster.bullets--;
         const angle = Math.atan2(dy, dx) + (RNG.int(11) - 5) * 0.012;
         launchMonsterBullet(angle, 2, 640, 560);
-        const smgSounds = [SoundEffect.SMG_SHOOT_1, SoundEffect.SMG_SHOOT_2];
         state.pendingSounds.push({
-          effect: smgSounds[RNG.int(smgSounds.length)],
+          effect: SoundEffect.SMG_SHOOT,
           worldX: monster.worldX,
           worldY: monster.worldY,
         });
@@ -1127,13 +1090,8 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
           const offset = i / (pellets - 1) - 0.5;
           launchMonsterBullet(baseAngle + offset * spread, 2, 560, 360);
         }
-        const shotgunSounds = [
-          SoundEffect.SHOTGUN_BLAST_1,
-          SoundEffect.SHOTGUN_BLAST_2,
-          SoundEffect.SHOTGUN_BLAST_3,
-        ];
         state.pendingSounds.push({
-          effect: shotgunSounds[RNG.int(shotgunSounds.length)],
+          effect: SoundEffect.SHOTGUN_BLAST,
           worldX: monster.worldX,
           worldY: monster.worldY,
         });
@@ -1161,14 +1119,8 @@ function resolveFireCommand(state: GameState, cmd: Command): void {
             "laser",
           ),
         );
-        const laserSounds = [
-          SoundEffect.LASER_SHOOT_1,
-          SoundEffect.LASER_SHOOT_2,
-          SoundEffect.LASER_SHOOT_3,
-          SoundEffect.LASER_SHOOT_4,
-        ];
         state.pendingSounds.push({
-          effect: laserSounds[RNG.int(laserSounds.length)],
+          effect: SoundEffect.LASER_SHOOT,
           worldX: monster.worldX,
           worldY: monster.worldY,
         });
@@ -1293,6 +1245,7 @@ function resolveMineCommand(state: GameState, cmd: Command): void {
   }
   const dropped = minedItemForTile(tile);
   if (dropped === null) {
+    queuePrivateSound(state, SoundEffect.DENIED, player.id);
     alertMsg(state, "There's nothing to mine there.", player.id);
     return;
   }
@@ -1306,7 +1259,7 @@ function resolveMineCommand(state: GameState, cmd: Command): void {
   if (typeof state.entityManager?.spawn === "function") {
     state.entityManager.spawn(new ItemEntity(tileX, tileY, dropped));
   }
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+  queueTileSound(state, SoundEffect.MINE_BLOCK, tileX, tileY);
   msg(state, `You mine loose a ${itemName(dropped)}.`, cmd.id);
 }
 
@@ -1355,6 +1308,7 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
     existing !== TileType.STAIRS_DOWN &&
     existing !== TileType.DOOR_OPEN;
   if (!buildable) {
+    queuePrivateSound(state, SoundEffect.DENIED, player.id);
     alertMsg(state, "You can't build there.", player.id);
     return;
   }
@@ -1375,7 +1329,7 @@ function resolvePlaceBlockCommand(state: GameState, cmd: Command): void {
   state.mapDirty = true;
 
   consumeItem(player, itemType);
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+  queueTileSound(state, SoundEffect.PLACE_BLOCK, tileX, tileY);
   msg(state, `You place a ${itemName(itemType)}.`, cmd.id);
 }
 
@@ -1433,7 +1387,7 @@ function resolveShapeTerrainCommand(state: GameState, cmd: Command): void {
     return;
   }
   editStateCell(state, tileX, tileY, { elevation: next });
-  state.pendingSounds.push({ effect: SoundEffect.REPAIR });
+  queueTileSound(state, SoundEffect.SHAPE_EARTH, tileX, tileY);
   msg(
     state,
     `You ${delta > 0 ? "raise" : "lower"} the terrain to ${next}.`,
@@ -1502,7 +1456,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       );
       player.hp += healed;
       consumeItem(player, active);
-      state.pendingSounds.push({ effect: SoundEffect.EAT_1 });
+      queueWorldSound(state, SoundEffect.EAT, player);
       alertMsg(
         state,
         `You eat ${itemName(active).toLowerCase()}. +${healed} HP`,
@@ -1522,10 +1476,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       const heal = ITEM_DEFS[ItemType.MEDKIT].healAmount ?? 0;
       player.hp = Math.min(player.hpMax, player.hp + heal);
       consumeItem(player, ItemType.MEDKIT);
-      const healSounds = [SoundEffect.HEAL_1, SoundEffect.HEAL_2];
-      state.pendingSounds.push({
-        effect: healSounds[RNG.int(healSounds.length)],
-      });
+      queueWorldSound(state, SoundEffect.HEAL, player);
       alertMsg(state, `You patch yourself up. +${heal} HP`, player.id);
       return;
     }
@@ -1537,10 +1488,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       const heal = 6;
       player.hp = Math.min(player.hpMax, player.hp + heal);
       consumeItem(player, ItemType.COOKIE);
-      const eatSounds = [SoundEffect.EAT_1, SoundEffect.EAT_2];
-      state.pendingSounds.push({
-        effect: eatSounds[RNG.int(eatSounds.length)],
-      });
+      queueWorldSound(state, SoundEffect.EAT, player);
       alertMsg(state, `You eat a cookie. +${heal} HP`, player.id);
       // The aroma can win over a nearby snagglepuss.
       befriendNearbySnagglepuss(state, player);
@@ -1575,7 +1523,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       // A cell is spent entirely to top off your energy gear.
       player.laserCharge = player.laserChargeMax;
       player.panicCharge = player.panicChargeMax;
-      state.pendingSounds.push({ effect: SoundEffect.RECHARGE });
+      queueWorldSound(state, SoundEffect.RECHARGE, player);
       alertMsg(
         state,
         "Power cell spent — energy gear fully charged.",
@@ -1636,15 +1584,12 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       setStateTile(state, tx, ty, TileType.HOLOWALL);
       state.mapDirty = true;
       consumeItem(player, ItemType.HOLOWALL);
-      state.pendingSounds.push({ effect: SoundEffect.PLACE_WALL });
+      queueTileSound(state, SoundEffect.PLACE_WALL, tx, ty);
       return;
     }
     case ItemType.PANIC_BUTTON: {
       if (player.panicCharge < player.panicChargeMax) {
-        state.pendingSounds.push({
-          effect: SoundEffect.CLICK,
-          sourceId: player.id,
-        });
+        queuePrivateSound(state, SoundEffect.DENIED, player.id);
         alertMsg(
           state,
           "The panic button is still charging — feed it a power cell.",
@@ -1666,7 +1611,7 @@ function resolveUseItemCommand(state: GameState, cmd: Command): void {
       }
       player.panicCharge = 0;
       state.shouldAscend = true; // warp one level toward the entrance
-      state.pendingSounds.push({ effect: SoundEffect.PANIC_BUTTON });
+      queueWorldSound(state, SoundEffect.PANIC_BUTTON, player);
       alertMsg(
         state,
         "PANIC! The teleporter yanks you toward safety!",
@@ -1738,7 +1683,7 @@ function resolveReloadCommand(state: GameState, cmd: Command): void {
     }
     consumeItem(player, ItemType.POWERCELL);
     player.laserCharge = player.laserChargeMax;
-    state.pendingSounds.push({ effect: SoundEffect.RELOAD });
+    queueWorldSound(state, SoundEffect.RECHARGE, player);
     maybeEmitPlayerWeaponCallout(
       state,
       player,
@@ -1785,7 +1730,7 @@ function resolveReloadCommand(state: GameState, cmd: Command): void {
   player.ammo += take;
   player.ammoReserve -= take;
 
-  state.pendingSounds.push({ effect: SoundEffect.RELOAD });
+  queueWorldSound(state, SoundEffect.RELOAD, player);
   maybeEmitPlayerWeaponCallout(
     state,
     player,
@@ -1997,12 +1942,8 @@ function resolveInteractCommand(state: GameState, cmd: Command): void {
         data: { type: "DOOR_OPEN", x, y },
       });
     } else {
-      const doorFiddleSounds = [
-        SoundEffect.DOOR_FIDDLE_1,
-        SoundEffect.DOOR_FIDDLE_2,
-      ];
       state.pendingSounds.push({
-        effect: doorFiddleSounds[RNG.int(doorFiddleSounds.length)],
+        effect: SoundEffect.DOOR_FIDDLE,
         worldX: x * CELL_CONFIG.w + CELL_CONFIG.w / 2,
         worldY: y * CELL_CONFIG.h + CELL_CONFIG.h / 2,
       });
@@ -2033,6 +1974,7 @@ const VENDING_STOCK: ItemType[] = [
 function buyFromVending(state: GameState, player: Player): void {
   const coins = player.itemCounts[ItemType.COIN] ?? 0;
   if (coins < VENDING_COST) {
+    queuePrivateSound(state, SoundEffect.DENIED, player.id);
     alertMsg(
       state,
       `The vending machine wants ${VENDING_COST} coins.`,
@@ -2041,6 +1983,8 @@ function buyFromVending(state: GameState, player: Player): void {
     return;
   }
   consumeItem(player, ItemType.COIN, VENDING_COST);
+  queueWorldSound(state, SoundEffect.VENDING_PAY, player);
+  queueWorldSound(state, SoundEffect.VENDING_DISPENSE, player);
   const type = VENDING_STOCK[RNG.int(VENDING_STOCK.length)];
   // Dispense at the player's feet; the magnetic pickup collects it next tick.
   const item = new ItemEntity(player.gridX, player.gridY, type);

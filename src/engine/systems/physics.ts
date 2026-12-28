@@ -40,6 +40,7 @@ import { idxFor } from "../utils/helpers";
 import { wrapValue } from "../utils/wrap";
 import { applyWallDamageAtIndex } from "../utils/walls";
 import { SoundEffect } from "../content/sound-effects";
+import { queueWorldSound } from "../utils/sound-cues";
 import { emitPlayerAlert } from "../utils/player-alerts";
 import { PLAYER_BASE_SPEED, playerSpeed } from "../utils/player-stats";
 
@@ -907,11 +908,13 @@ export class Physics {
         // Thrown items bounce off walls (no wall damage) and keep going.
         if (bullet.thrownItem) {
           this.bounceThrownItem(bullet, response);
+          queueWorldSound(state, SoundEffect.THROWN_IMPACT, bullet);
           stop = true;
           return;
         }
         const tileIndex = (other as any).tileIndex;
         const ricocheted = this.tryRicochetBullet(bullet, response);
+        queueWorldSound(state, SoundEffect.BULLET_WALL, bullet);
         if (!ricocheted && typeof tileIndex === "number") {
           applyWallDamageAtIndex(state, tileIndex, bullet.damage);
         }
@@ -1138,21 +1141,14 @@ export class Physics {
         });
         // Ask the client to name the new pet.
         state.pendingDogNaming = monster.id;
-        const dogEatSounds = [SoundEffect.DOG_EAT_1, SoundEffect.DOG_EAT_2];
         state.pendingSounds.push({
-          effect: dogEatSounds[RNG.int(dogEatSounds.length)],
+          effect: SoundEffect.DOG_EAT,
           worldX: monster.worldX,
           worldY: monster.worldY,
         });
-        const dogWhimperSounds = [
-          SoundEffect.DOG_WIMPER_1,
-          SoundEffect.DOG_WIMPER_2,
-          SoundEffect.DOG_WIMPER_3,
-          SoundEffect.DOG_WIMPER_4,
-        ];
         monster.lastDogWhimperTick = state.sim.nowTick;
         state.pendingSounds.push({
-          effect: dogWhimperSounds[RNG.int(dogWhimperSounds.length)],
+          effect: SoundEffect.DOG_WIMPER,
           worldX: monster.worldX,
           worldY: monster.worldY,
         });
@@ -1180,6 +1176,7 @@ export class Physics {
         knockbackDistance: 6,
       },
     });
+    queueWorldSound(state, SoundEffect.THROWN_IMPACT, bullet);
     this.dropThrownItem(state, bullet);
   }
 

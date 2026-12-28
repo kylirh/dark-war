@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { Game } from "../core/game";
 import { WORKSHOP_BUILDER_ID } from "../core/actor-factory";
 import { taurus } from "../entities/vehicle-entity";
+import { SoundEffect } from "../content/sound-effects";
 import { EntityKind, FLOOR_MAX_DAMAGE, TileType } from "../types";
 import { setPositionFromGrid } from "../utils/helpers";
 import { setStateTile } from "../utils/state-tiles";
@@ -51,6 +52,15 @@ it("charges once per wall hit, breaks and requires a fresh repair", () => {
   state.player.repairKit = true;
   expect(interactCar(state, state.player)).toContain("repaired");
   expect(state.player.repairKit).toBe(false);
+});
+it("sounds like a car crash, not like an injured player", () => {
+  const { state, car } = setup();
+  setStateTile(state, 42, 57, TileType.WALL);
+  state.pendingSounds.length = 0;
+  for (let i = 0; i < 3; i++) moveTaurus(state, car, 0.05);
+  const effects = state.pendingSounds.map((sound) => sound.effect);
+  expect(effects).toContain(SoundEffect.CAR_CRASH_HEAVY);
+  expect(effects).not.toContain(SoundEffect.PLAYER_HIT);
 });
 it("damages Marda and restores her after a lethal hit", () => {
   const { state, car } = setup();

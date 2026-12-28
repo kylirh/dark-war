@@ -8,6 +8,8 @@ import {
 } from "../src/engine/systems/vehicle-seats";
 import { carSurface } from "../src/engine/systems/vehicle-motion";
 import { emitPlayerAlert } from "../src/engine/utils/player-alerts";
+import { queuePrivateSound } from "../src/engine/utils/sound-cues";
+import { SoundEffect } from "../src/engine/content/sound-effects";
 import { flightTowReady } from "../src/engine/flight/flight-ecology";
 import { inProtectedAirspace } from "../src/engine/flight/flight-combat";
 import {
@@ -84,7 +86,6 @@ import {
   PROTOCOL_VERSION,
 } from "../src/net/protocol";
 import { computeStateDelta, requiresKeyframe } from "../src/net/state-delta";
-import { Sound } from "../src/client/systems/sound";
 import {
   CELL_CONFIG,
   CommandData,
@@ -686,6 +687,8 @@ export class RoomSession {
       worldY: (y + 0.5) * CELL_CONFIG.h,
     };
     world.game.resumeNetworkPlayer(player);
+    // The flight stream ends with the ship, so the fatal hit is heard here.
+    if (rescue) queuePrivateSound(state, SoundEffect.SHIP_HIT, playerId);
     world.players.add(playerId);
     world.physics.syncEntityBodies(world.game.getState());
     this.playerLocation.set(playerId, worldAddressKey(world.address));
@@ -2078,8 +2081,6 @@ export function startMultiplayerServer(
   onTiming?: (sample: RoomTiming) => void,
   transfer?: OfflineRoom,
 ): Promise<StartedServer> {
-  Sound.setEnabled(false);
-
   const rooms = new Map<string, RoomSession>();
 
   if (transfer) {

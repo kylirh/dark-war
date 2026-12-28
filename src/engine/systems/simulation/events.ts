@@ -18,6 +18,7 @@ import {
   STACKABLE_ITEMS_SET,
 } from "../../types";
 import { ItemEntity } from "../../entities/item-entity";
+import { CREATURE_VOICES } from "../../content/creature-voices";
 import { MONSTER_DEFS } from "../../content/monster-defs";
 import { ITEM_DEFS, itemName } from "../../content/item-defs";
 import { idxFor, setPositionFromGrid } from "../../utils/helpers";
@@ -26,6 +27,7 @@ import { playerArmor, playerBlastProtection } from "../../utils/player-stats";
 import { applyWallDamageAt } from "../../utils/walls";
 import { RNG } from "../../utils/rng";
 import { SoundEffect } from "../../content/sound-effects";
+import { queuePrivateSound, queueWorldSound } from "../../utils/sound-cues";
 import { setStateTileAtIndex } from "../../utils/state-tiles";
 import { emitPlayerAlert } from "../../utils/player-alerts";
 import { publishStoryMessage } from "../../utils/story";
@@ -184,17 +186,7 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
       }
     }
 
-    // Queue random player hit sound
-    const hitSounds: SoundEffect[] = [
-      SoundEffect.PLAYER_HIT_1,
-      SoundEffect.PLAYER_HIT_2,
-      SoundEffect.PLAYER_HIT_3,
-      SoundEffect.PLAYER_HIT_4,
-      SoundEffect.PLAYER_HIT_5,
-    ];
-    state.pendingSounds.push({
-      effect: RNG.choose(hitSounds),
-    });
+    if (player.hp > 0) queueWorldSound(state, SoundEffect.PLAYER_HIT, player);
 
     if (player.hp <= 0) {
       haltDyingPlayer(state, player);
@@ -261,28 +253,15 @@ function processDamageEvent(state: GameState, event: GameEvent): void {
       if (eitherVisible) {
         if (METAL_ROBOT_TYPES.has(monster.type)) {
           // Metal impact when a visible robot is hit.
-          const metalSounds = [
-            SoundEffect.HIT_METAL_1,
-            SoundEffect.HIT_METAL_2,
-            SoundEffect.HIT_METAL_3,
-            SoundEffect.HIT_METAL_4,
-          ];
           state.pendingSounds.push({
-            effect: RNG.choose(metalSounds),
+            effect: SoundEffect.HIT_METAL,
             worldX: mwx,
             worldY: mwy,
           });
         } else {
           // Random flesh impact when an organic monster is visibly hit.
-          const fleshHitSounds = [
-            SoundEffect.HIT_FLESH_1,
-            SoundEffect.HIT_FLESH_2,
-            SoundEffect.HIT_FLESH_3,
-            SoundEffect.HIT_FLESH_4,
-            SoundEffect.HIT_FLESH_5,
-          ];
           state.pendingSounds.push({
-            effect: RNG.choose(fleshHitSounds),
+            effect: SoundEffect.HIT_FLESH,
             worldX: mwx,
             worldY: mwy,
           });
@@ -563,22 +542,7 @@ function processDeathEvent(state: GameState, event: GameEvent): void {
       monster.carriedItems = [];
     }
 
-    // Organic monsters vocalize on death; robots do not scream.
-    if (!METAL_ROBOT_TYPES.has(monster.type)) {
-      const deathSounds = [
-        SoundEffect.MONSTER_DEATH_1,
-        SoundEffect.MONSTER_DEATH_2,
-        SoundEffect.MONSTER_DEATH_3,
-        SoundEffect.MONSTER_DEATH_4,
-      ];
-      const mwx = monster.worldX ?? monster.gridX * CELL_CONFIG.w;
-      const mwy = monster.worldY ?? monster.gridY * CELL_CONFIG.h;
-      state.pendingSounds.push({
-        effect: RNG.choose(deathSounds),
-        worldX: mwx,
-        worldY: mwy,
-      });
-    }
+    queueWorldSound(state, CREATURE_VOICES[monster.type].death, monster);
 
     const sourceEntity = data.sourceId
       ? state.entityManager.getById(data.sourceId)
@@ -767,10 +731,7 @@ function teleportMonsterNearby(state: GameState, monster: Monster): void {
     monster.velocityX = 0;
     monster.velocityY = 0;
     state.pendingSounds.push({
-      effect: RNG.choose([
-        SoundEffect.MOPPET_TELEPORT_1,
-        SoundEffect.MOPPET_TELEPORT_2,
-      ]),
+      effect: SoundEffect.MOPPET_TELEPORT,
       worldX: monster.worldX,
       worldY: monster.worldY,
     });
@@ -864,6 +825,7 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
       player.itemCounts[ItemType.MEDKIT] = currentCount + taken;
       if (taken < amount) {
         item.amount = amount - taken;
+        queuePrivateSound(state, pickupSound(item.type), player.id);
         return;
       }
       break;
@@ -964,18 +926,24 @@ function processPickupItemEvent(state: GameState, event: GameEvent): void {
 
   // Remove item
   state.entityManager.destroy(item.id);
-  const coinSounds = [
-    SoundEffect.COINS_1,
-    SoundEffect.COINS_2,
-    SoundEffect.COINS_3,
-    SoundEffect.COINS_4,
-  ];
-  if (item.type === ItemType.COIN) {
-    state.pendingSounds.push({
-      effect: coinSounds[RNG.int(coinSounds.length)],
-      worldX: player.worldX,
-      worldY: player.worldY,
-    });
+  queuePrivateSound(state, pickupSound(item.type), player.id);
+}
+
+function pickupSound(type: ItemType): SoundEffect {
+  if (type === ItemType.COIN) return SoundEffect.COINS;
+  switch (ITEM_DEFS[type]?.category) {
+    case "weapon-melee":
+    case "weapon-ranged":
+    case "throwable":
+      return SoundEffect.PICKUP_WEAPON;
+    case "ammo":
+    case "armor":
+    case "key":
+      return SoundEffect.PICKUP_METAL;
+    case "special":
+      return SoundEffect.PICKUP_TECH;
+    default:
+      return SoundEffect.PICKUP_ITEM;
   }
 }
 

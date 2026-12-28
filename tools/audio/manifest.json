@@ -1,0 +1,486 @@
+{
+  "alien-alert": {
+    "kind": "effect",
+    "seconds": 1.1,
+    "prompt": "Insectoid alien clicking and trilling a sharp warbled call, wet and resonant"
+  },
+  "alien-death": {
+    "kind": "effect",
+    "seconds": 1.3,
+    "prompt": "Insectoid alien screeching, falling warble that gurgles out"
+  },
+  "beast-alert": {
+    "kind": "effect",
+    "seconds": 1.6,
+    "prompt": "Huge horned herd beast snorting and bellowing a deep warning, stamping one hoof"
+  },
+  "beast-death": {
+    "kind": "effect",
+    "seconds": 1.9,
+    "prompt": "Huge animal giving a low mournful moan, then a heavy body thud on earth"
+  },
+  "build-structure": {
+    "kind": "effect",
+    "seconds": 1.9,
+    "prompt": "Wooden shed assembled quickly, planks knocking into place, fast hammering, one satisfying final thunk"
+  },
+  "bullet-wall": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Bullet striking a concrete wall, sharp crack with a tiny spray of grit, no gunshot"
+  },
+  "car-breakdown": {
+    "kind": "effect",
+    "seconds": 3.0,
+    "prompt": "Electric hover engine sputtering, coughing and dying, descending whine, steam hiss and a final metallic clunk"
+  },
+  "car-crash": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Small vehicle crashing hard into a wall, crunching sheet metal and a clattering loose hubcap, dry, close-mic"
+  },
+  "car-crash-heavy": {
+    "kind": "effect",
+    "seconds": 2.6,
+    "prompt": "Violent high-speed car crash, huge metal crunch, shattering glass, debris scattering and settling, dry"
+  },
+  "car-crash-light": {
+    "kind": "effect",
+    "seconds": 0.9,
+    "prompt": "Small vehicle bumper lightly knocking an obstacle, dull plastic and metal thunk with a short scrape, dry, close-mic"
+  },
+  "car-door": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Solid 1980s sedan car door opening and closing once with a satisfying metal clunk, close, dry, no engine"
+  },
+  "car-repair": {
+    "kind": "effect",
+    "seconds": 2.4,
+    "prompt": "Mechanic repairing a car, ratchet wrench clicking, two hammer taps, then a bright confident engine chirp"
+  },
+  "car-start": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Old car door clunking shut, then a hover engine powering up with a rising electric hum"
+  },
+  "car-stop": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Hover engine powering down with a falling electric hum, then an old car door clunking open and shut"
+  },
+  "clear-crop": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Dry plant uprooted from the ground, roots tearing, dead leaves rustling, short"
+  },
+  "craft-item": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Workbench crafting, quick sawing, small tool taps and a cheerful finishing ding"
+  },
+  "critter-death": {
+    "kind": "effect",
+    "seconds": 0.9,
+    "prompt": "Small furry cartoon creature giving a sad falling squeak and a soft plop"
+  },
+  "denied": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Soft friendly error tone, two low muted wooden notes, game interface"
+  },
+  "dismantle": {
+    "kind": "effect",
+    "seconds": 1.9,
+    "prompt": "Wooden structure taken apart, nails creaking out, planks clattering into a pile"
+  },
+  "dry-fire": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Empty pistol trigger pull, single dry mechanical click, close-mic"
+  },
+  "explosion-blast": {
+    "kind": "effect",
+    "seconds": 2.0,
+    "prompt": "Punchy grenade explosion, deep boom with quick debris scatter, short tail, dry"
+  },
+  "harvest": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Ripe vegetable picked, leafy rustle and a crisp satisfying snap"
+  },
+  "horror-alert": {
+    "kind": "effect",
+    "seconds": 2.0,
+    "prompt": "Giant tentacled sea monster roar, deep wet bubbling bellow, slimy slaps"
+  },
+  "horror-death": {
+    "kind": "effect",
+    "seconds": 2.2,
+    "prompt": "Giant slimy monster dying, long wet falling groan and a heavy squelching flop"
+  },
+  "laser-empty": {
+    "kind": "effect",
+    "seconds": 0.6,
+    "prompt": "Energy weapon out of power, weak electric fizzle and falling blip"
+  },
+  "metal-break": {
+    "kind": "effect",
+    "seconds": 1.3,
+    "prompt": "Metal post snapping and toppling, hollow clang and a short ringing clatter on pavement"
+  },
+  "mine-block": {
+    "kind": "effect",
+    "seconds": 0.9,
+    "prompt": "Stone block breaking loose with a short energy zap, crisp crack and a few pebbles falling"
+  },
+  "moppet-alert": {
+    "kind": "effect",
+    "seconds": 0.9,
+    "prompt": "Tiny mischievous furry creature giggling and chattering, high and cute, short"
+  },
+  "mutant-alert": {
+    "kind": "effect",
+    "seconds": 1.1,
+    "prompt": "Shambling humanoid creature noticing someone, startled guttural growl, gravelly, short"
+  },
+  "mutant-death": {
+    "kind": "effect",
+    "seconds": 1.4,
+    "prompt": "Shambling humanoid creature collapsing with a long rasping groan"
+  },
+  "pickup-item": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Small object scooped into a canvas backpack, soft pop and cloth rustle, very short"
+  },
+  "pickup-metal": {
+    "kind": "effect",
+    "seconds": 0.6,
+    "prompt": "Handful of ammunition cartridges grabbed, short metallic rattle, close-mic"
+  },
+  "pickup-tech": {
+    "kind": "effect",
+    "seconds": 1.0,
+    "prompt": "Futuristic gadget acquired, warm rising three-note electronic chime with a soft hum"
+  },
+  "pickup-weapon": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Weapon picked up and readied, solid metal handling and one crisp latch click"
+  },
+  "place-block": {
+    "kind": "effect",
+    "seconds": 0.6,
+    "prompt": "Heavy stone block set firmly in place, solid chunky thud, dry, short"
+  },
+  "plant-seed": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Seeds dropped into soil and patted down softly by hand, gentle, close-mic"
+  },
+  "player-death": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Adult exhaling a weary final groan, then a body slumping softly to the ground, not gory"
+  },
+  "raider-alert": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Gruff person shouting a wordless startled \"hey\" through a gas mask, muffled, short"
+  },
+  "rat-alert": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Large rat chittering and squeaking aggressively, quick burst, close-mic"
+  },
+  "rat-death": {
+    "kind": "effect",
+    "seconds": 0.7,
+    "prompt": "Single short rat squeal fading out"
+  },
+  "refill-can": {
+    "kind": "effect",
+    "seconds": 1.5,
+    "prompt": "Metal watering can dipped into a pond and filling up, gurgling with rising pitch"
+  },
+  "robot-alert": {
+    "kind": "effect",
+    "seconds": 1.0,
+    "prompt": "Security robot target acquired, stern two-tone electronic warble with a servo whir"
+  },
+  "robot-death": {
+    "kind": "effect",
+    "seconds": 1.8,
+    "prompt": "Robot shutting down, sparks, falling power whine, then metal parts clattering"
+  },
+  "shape-earth": {
+    "kind": "effect",
+    "seconds": 1.0,
+    "prompt": "Mound of earth shifting and settling, deep soft rumble with crumbling soil, short"
+  },
+  "ship-gun": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Small spaceship pulse cannon, single soft punchy energy bolt, short"
+  },
+  "ship-hit": {
+    "kind": "effect",
+    "seconds": 1.1,
+    "prompt": "Spaceship hull struck, heard from inside the cockpit, booming metal impact and rattling panels"
+  },
+  "ship-mine": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Spaceship releasing a mine: mechanical latch clunk, short pneumatic puff, then two quiet arming beeps"
+  },
+  "ship-missile": {
+    "kind": "effect",
+    "seconds": 1.4,
+    "prompt": "Missile launching from a spaceship rail, clunk and a rushing whoosh trailing away"
+  },
+  "ship-warning": {
+    "kind": "effect",
+    "seconds": 1.0,
+    "prompt": "Cockpit warning alarm, three urgent soft electronic beeps"
+  },
+  "skulker-alert": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Stealthy creature hissing a breathy whispering rattle, sinister and quiet, short"
+  },
+  "skulker-death": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Hissing creature deflating with a dry rattling exhale"
+  },
+  "spider-death": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Giant spider screeching and curling up, chitin crackle and leg taps"
+  },
+  "thrown-impact": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Small rock hitting hard ground and bouncing once, dry clack"
+  },
+  "till-soil": {
+    "kind": "effect",
+    "seconds": 0.8,
+    "prompt": "Garden hoe chopping into moist soil and dragging back once, earthy crunch, close-mic"
+  },
+  "ui-open": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Leather satchel flap opening, soft and tactile, very short"
+  },
+  "ui-press": {
+    "kind": "effect",
+    "seconds": 0.5,
+    "prompt": "Tiny wooden button tap, warm and rounded, interface click, very short"
+  },
+  "wall-crumble": {
+    "kind": "effect",
+    "seconds": 1.7,
+    "prompt": "Concrete wall section collapsing, chunky masonry crumble, rubble tumbling and dust settling"
+  },
+  "water-plants": {
+    "kind": "effect",
+    "seconds": 1.2,
+    "prompt": "Watering can sprinkling water gently over leaves and soil, short pour"
+  },
+  "wood-break": {
+    "kind": "effect",
+    "seconds": 1.1,
+    "prompt": "Thick wood snapping and splintering, sharp crack with small splinters falling"
+  },
+  "step-dirt": {
+    "kind": "step",
+    "seconds": 0.5,
+    "prompt": "Single footstep on a dirt and gravel path, boot, close-mic, one step only"
+  },
+  "step-floor": {
+    "kind": "step",
+    "seconds": 0.5,
+    "prompt": "Single footstep on an office linoleum floor, soft boot tap in a quiet room, one step only"
+  },
+  "step-grass": {
+    "kind": "step",
+    "seconds": 0.5,
+    "prompt": "Single footstep on soft grass, boot, gentle, close-mic, one step only"
+  },
+  "step-stone": {
+    "kind": "step",
+    "seconds": 0.5,
+    "prompt": "Single footstep on concrete pavement, rubber boot sole, dry, close-mic, one step only"
+  },
+  "car-engine-loop": {
+    "kind": "loop",
+    "seconds": 8.0,
+    "prompt": "Steady retro-futuristic hover car engine hum, warm low electric drone with a soft turbine whir, constant pitch, no variation",
+    "maxTakes": 1
+  },
+  "ship-engine-loop": {
+    "kind": "loop",
+    "seconds": 8.0,
+    "prompt": "Steady spaceship thruster rumble from inside the cockpit, smooth low roar, constant",
+    "maxTakes": 1
+  },
+  "amb-cave": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Underground cave ambience, slow echoing water drips, low airy resonance",
+    "maxTakes": 1
+  },
+  "amb-day": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Peaceful overgrown town in spring morning, varied songbirds near and far, light breeze in leaves, distant wind chime, no people, no traffic",
+    "maxTakes": 1
+  },
+  "amb-hydroponics": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Indoor hydroponic greenhouse, trickling irrigation water, soft pump hum, slow drips, humid air",
+    "maxTakes": 1
+  },
+  "amb-night": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Calm warm night outdoors, soft crickets, occasional distant frog and owl, gentle breeze",
+    "maxTakes": 1
+  },
+  "amb-office": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Abandoned office interior room tone, faint fluorescent buzz, distant ventilation, occasional faraway creak",
+    "maxTakes": 1
+  },
+  "amb-space": {
+    "kind": "ambience",
+    "seconds": 30.0,
+    "prompt": "Quiet small spaceship cabin, soft life-support hum, faint instrument ticks, constant",
+    "maxTakes": 1
+  },
+  "amb-water": {
+    "kind": "ambience",
+    "seconds": 20.0,
+    "prompt": "Small stream flowing gently over stones beside a pond, soft continuous lapping water",
+    "maxTakes": 1
+  },
+  "sting-dawn": {
+    "kind": "sting",
+    "seconds": 7.0,
+    "prompt": "Short musical sting for sunrise in a game: rising kalimba and warm flute phrase in D major that resolves on a glowing soft string chord and fades to silence. Instrumental."
+  },
+  "sting-discovery": {
+    "kind": "sting",
+    "seconds": 6.0,
+    "prompt": "Short musical sting for discovering something wonderful in a game: sparkling glockenspiel and harp run up to a bright warm chord with a curious woodwind flourish, then fades to silence. D major, instrumental."
+  },
+  "sting-nightfall": {
+    "kind": "sting",
+    "seconds": 7.0,
+    "prompt": "Short musical sting for nightfall in a game: gently descending celesta and low cello phrase in D minor that settles on a hushed open chord and fades to silence. Instrumental."
+  },
+  "boss-1": {
+    "kind": "music",
+    "seconds": 120.0,
+    "prompt": "Intense boss battle music, 148 BPM, C minor. Thundering taiko and scrap-metal percussion, distorted analog bass, relentless low string ostinato, blaring low brass and a soaring heroic melody. Starts at full intensity, colossal, thrilling, instrumental."
+  },
+  "briefing": {
+    "kind": "music",
+    "seconds": 100.0,
+    "prompt": "Intimate storytelling underscore, 72 BPM, B minor resolving to D major. Felt piano plays a slow, curious motif with soft cello, a distant music box and warm tape hiss. Starts sparse and mysterious, gradually gains gentle pizzicato strings and a hopeful lift near the end. Quiet, cinematic, tender, no drums, instrumental."
+  },
+  "combat-1": {
+    "kind": "music",
+    "seconds": 120.0,
+    "prompt": "Energetic adventure battle music, 132 BPM, D minor. Driving junkyard percussion on barrels and pipes, gritty analog bass riff, staccato strings, bold brass hook and fast mandolin strumming. Starts at full energy immediately, scrappy, heroic and fun, instrumental."
+  },
+  "combat-2": {
+    "kind": "music",
+    "seconds": 120.0,
+    "prompt": "Punchy electro-swing-tinged action music, 126 BPM, A minor. Tight live drums, fuzzy synth bass, plucked strings, surf guitar twang and sharp clarinet and brass riffs. Starts immediately with the groove, urgent, playful and daring, instrumental."
+  },
+  "day-1": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Sunny acoustic game exploration music, 96 BPM, G major. Fingerpicked nylon guitar and marimba trade a playful, hummable melody over upright bass, brushed snare, handclaps and a mellow clarinet. Relaxed and optimistic, clear A and B sections, organic small-band recording, instrumental."
+  },
+  "day-2": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Gentle pastoral ambient folk, 80 BPM, D major. Kalimba arpeggios, airy wooden flute melody, warm analog pads, soft shaker and mellow upright bass. Spacious and calm with small melodic surprises, slowly unfolding, instrumental, cozy."
+  },
+  "day-3": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Quirky workshop groove, 104 BPM, A major. Bouncy pizzicato strings, toy piano, muted trumpet melody, percussion made of tapped tins, bottles and wood blocks, round bass. Industrious, cheerful, slightly off-kilter, light and airy mix, instrumental."
+  },
+  "driving-1": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Breezy road trip music, 118 BPM, E major. Jangly guitars, warm synthwave bass, crisp drums, whistled lead melody and sparkling electric piano. Carefree, propulsive, windows-down feeling, instrumental, retro-futuristic."
+  },
+  "fallen": {
+    "kind": "music",
+    "seconds": 70.0,
+    "prompt": "Gentle elegy, 60 BPM, B minor ending on D major. Solo cello and felt piano play a slow sorrowful melody that turns quietly hopeful, soft string pad beneath. Sparse, tender, no drums, instrumental."
+  },
+  "flight-1": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Wondrous space exploration music, 78 BPM, B flat major. Slow shimmering synth arpeggios, distant electric guitar swells, warm analog brass pads, soft pulse bass and a lonely theremin-like melody. Vast, hopeful, drifting, instrumental."
+  },
+  "flight-2": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Retro space western, 92 BPM, G minor. Twangy baritone guitar, spacious pedal steel, dusty shuffle drums, vintage synthesizer strings and a whistling lead. Lonesome, adventurous, wide open, instrumental."
+  },
+  "golden-hour": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Nostalgic golden hour music, 76 BPM, E major. Warm electric piano, slide guitar swells, soft brushed drums, lyrical cello melody and glowing synth pad. Tender, wistful, content, gentle rise in the middle, instrumental, vintage tape warmth."
+  },
+  "hydroponics-1": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Lush botanical electronica, 90 BPM, E minor pentatonic. Water-like plucked synths, bamboo marimba, breathy pan flute, warm sub bass and soft syncopated hand percussion. Humid, verdant, wondrous with a hint of strangeness, instrumental."
+  },
+  "hydroponics-2": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Slow dripping ambient music, 70 BPM, B minor. Glass harmonica tones, echoing kalimba drops, bowed vibraphone, low choir-like synth pad and faint mechanical pulse. Beautiful, overgrown, eerie calm, instrumental, very spacious reverb."
+  },
+  "main-theme": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Warm folk-electronica instrumental main theme for an adventure game, 92 BPM, D major. Plucked nylon guitar and kalimba carry a simple, memorable, hopeful melody over upright bass, brushed drums, felt piano and a soft analog synth pad. Begins with the solo kalimba motif, blossoms into the full small ensemble with a wistful cello countermelody, then settles gently. Handmade, organic, slightly quirky, intimate production, no vocals."
+  },
+  "night-1": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Quiet night lullaby for a game, 64 BPM, F major. Celesta and felt piano share a delicate slow melody over deep soft pads, sparse harp and a low warm cello. Lots of silence between phrases, dreamy, safe and starry, no drums, instrumental."
+  },
+  "night-2": {
+    "kind": "music",
+    "seconds": 130.0,
+    "prompt": "Late night lo-fi campfire tune, 70 BPM, C minor to E flat major. Mellow muted electric guitar, dusty electric piano chords, soft kick and rim clicks, breathy bass clarinet melody. Hushed, reflective, a touch mysterious, warm, instrumental."
+  },
+  "office-1": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Sneaky retro-futuristic corporate exploration music, 88 BPM, D minor. Vibraphone and muted upright bass in a sly ostinato, faded elevator-music electric organ, soft ticking percussion and detuned analog synth. Curious, dryly humorous and slightly uneasy, sparse, instrumental."
+  },
+  "office-2": {
+    "kind": "music",
+    "seconds": 140.0,
+    "prompt": "Minimal electronic mystery, 84 BPM, A minor. Pulsing soft analog arpeggio, bass clarinet phrases, prepared piano plucks, brushed metal textures and a deep round bass. Hypnotic, suspenseful but not scary, evolving slowly, instrumental."
+  },
+  "tension-1": {
+    "kind": "music",
+    "seconds": 110.0,
+    "prompt": "Stealthy suspense game music, 100 BPM, D minor. Plucked low strings ostinato, muted hand drums, ticking shaker, short bass clarinet stabs and a tense violin tremolo. Alert and creeping, steady momentum without a climax, instrumental."
+  }
+}

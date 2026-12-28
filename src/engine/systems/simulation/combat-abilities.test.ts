@@ -19,24 +19,9 @@ import { pushEvent } from "./sim-helpers";
 import { processEventQueue } from "./events";
 import { updateMonsterSteering } from "./ai";
 
-const GIANT_SPIDER_SOUNDS = new Set<string>([
-  SoundEffect.GIANT_SPIDER_1,
-  SoundEffect.GIANT_SPIDER_2,
-  SoundEffect.GIANT_SPIDER_3,
-  SoundEffect.GIANT_SPIDER_4,
-  SoundEffect.GIANT_SPIDER_5,
-]);
-const ICKY_LUMP_HIT_SOUNDS = new Set<string>([
-  SoundEffect.ICKY_LUMP_HIT_1,
-  SoundEffect.ICKY_LUMP_HIT_2,
-  SoundEffect.ICKY_LUMP_HIT_3,
-]);
-const ICKY_LUMP_MOVEMENT_SOUNDS = new Set<string>([
-  SoundEffect.ICKY_LUMP_MOVE_1,
-  SoundEffect.ICKY_LUMP_MOVE_2,
-  SoundEffect.ICKY_LUMP_MOVE_3,
-  SoundEffect.ICKY_LUMP_MOVE_4,
-]);
+const GIANT_SPIDER_SOUNDS = new Set<string>([SoundEffect.GIANT_SPIDER]);
+const ICKY_LUMP_HIT_SOUNDS = new Set<string>([SoundEffect.ICKY_LUMP_HIT]);
+const ICKY_LUMP_MOVEMENT_SOUNDS = new Set<string>([SoundEffect.ICKY_LUMP_MOVE]);
 
 function hasGiantSpiderSound(state: ReturnType<Game["getState"]>): boolean {
   return state.pendingSounds.some((sound) =>
@@ -173,9 +158,7 @@ describe("creature attack sounds", () => {
       processEventQueue(state);
       if (
         state.pendingSounds.some(
-          (sound) =>
-            sound.effect === SoundEffect.MOPPET_TELEPORT_1 ||
-            sound.effect === SoundEffect.MOPPET_TELEPORT_2,
+          (sound) => sound.effect === SoundEffect.MOPPET_TELEPORT,
         )
       ) {
         break;
@@ -184,9 +167,7 @@ describe("creature attack sounds", () => {
 
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.MOPPET_TELEPORT_1 ||
-          sound.effect === SoundEffect.MOPPET_TELEPORT_2,
+        (sound) => sound.effect === SoundEffect.MOPPET_TELEPORT,
       ),
     ).toBe(true);
   });
