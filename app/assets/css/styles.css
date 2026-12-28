@@ -1828,6 +1828,34 @@ body {
   opacity: 1;
 }
 
+/* Edge warning at critical health. It stays rendered while empty so that screen
+   readers announce the text when it appears. */
+.critical-health {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  z-index: 70;
+  padding: 4px 8px;
+  border-right: 4px solid #ff806d;
+  background: rgba(16, 38, 49, 0.92);
+  color: #fff4d6;
+  font-family: "Chicago_12", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.critical-health:empty {
+  padding: 0;
+  border: 0;
+}
+
+.critical-health:not(:empty)::before {
+  content: "\26a0  ";
+  content: "\26a0  " / "";
+}
+
 /* Fading messages over the lower-left corner of the world. */
 .alert-overlay {
   position: absolute;

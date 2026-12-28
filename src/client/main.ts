@@ -1213,6 +1213,8 @@ class DarkWar {
     });
 
     client.onFlightObjects((message) => {
+      if (message.clockTicks !== undefined)
+        this.game.getState().clock.ticks = message.clockTicks;
       this.flight?.updateObjects(message);
     });
 
@@ -2245,6 +2247,11 @@ class DarkWar {
     if (this.flight) {
       Sound.hoverMotor();
       this.renderer.renderFlight(this.flight, alpha);
+      // Ground placement and health do not apply to a pilot in space.
+      this.hudLayout.update(null);
+      this.ui.clearCriticalHealth();
+      // The clock stays on screen and keeps running during a flight.
+      this.ui.updateClock(this.game.getState());
       return;
     }
     const state = this.game.getState();
