@@ -4261,6 +4261,7 @@ class DarkWar {
     this.inputHandler.dispose();
     this.mouseTracker.destroy();
     this.worldMap.dispose();
+    this.hudLayout.dispose();
     this.multiplayerClient?.disconnect();
 
     if (this.gameCanvas) {

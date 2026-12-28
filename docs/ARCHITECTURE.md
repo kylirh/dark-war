@@ -241,6 +241,18 @@ queue. Narrative events retain the engine's story history and announce each
 new entry through the same alert queue. The docked slash command panel shows
 only command input and output.
 
+## Floating HUD placement
+
+`src/client/systems/hud-layout.ts` keeps the floating HUD off the local player.
+Health, inventory and clock move between the top and bottom edges as one group.
+The build palette, discovered-world map and alerts are optional panels. Each
+lists preferred anchors in `FLOATING_PANELS`, starting with its CSS home, and
+stacks clear of whatever was placed before it. Add a journal or another panel by
+adding an entry there. `hud-panel-placement.ts` holds the DOM-free geometry: a
+panel leaves within 12px of the player and only enters a spot with 20px of
+clearance, so it cannot oscillate. A panel never moves while it is pressed and
+never moves under the pointer, so clicks and aim stay where the player put them.
+
 ## Authoring boundary
 
 Aseprite sources and Tiled tilesets/maps are authoring inputs. A build-time asset
