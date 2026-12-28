@@ -41,6 +41,28 @@ const MATERIALS = {
     stripe: [204, 146, 96],
     patch: [104, 158, 139],
   },
+  regolith: {
+    cap: [73, 66, 101],
+    bevel: [142, 130, 158],
+    edge: [180, 164, 176],
+    shade: [82, 74, 112],
+    face: [121, 109, 142],
+    inset: [105, 95, 130],
+    base: [59, 53, 90],
+    stripe: [158, 143, 165],
+    patch: [102, 188, 188],
+  },
+  sandstone: {
+    cap: [178, 104, 84],
+    bevel: [222, 158, 108],
+    edge: [246, 201, 139],
+    shade: [154, 86, 83],
+    face: [201, 124, 89],
+    inset: [181, 105, 84],
+    base: [132, 74, 82],
+    stripe: [231, 166, 110],
+    patch: [146, 158, 98],
+  },
   greenhouse: {
     cap: [104, 146, 134],
     bevel: [168, 202, 172],
@@ -84,6 +106,27 @@ export function drawConnectedWall(c, material, mask, damage = 0) {
     c.rect(12, CAP_BOTTOM + 12, 11, 3, p.inset);
     c.rect(20, CAP_BOTTOM + 14, 8, 3, p.shade);
     c.rect(4, CAP_BOTTOM + 1, 7, 2, p.patch);
+  }
+
+  if (material === "regolith" && !(mask & SOUTH)) {
+    // Rough-cut rock with a vein of ore.
+    c.rect(0, CAP_BOTTOM + 3, 32, 17, p.face);
+    c.rect(3, CAP_BOTTOM + 5, 9, 3, p.stripe);
+    c.rect(18, CAP_BOTTOM + 4, 10, 2, p.stripe);
+    c.rect(9, CAP_BOTTOM + 13, 12, 4, p.inset);
+    c.rect(22, CAP_BOTTOM + 11, 7, 3, p.shade);
+    c.rect(13, CAP_BOTTOM + 8, 6, 2, p.patch);
+    c.rect(18, CAP_BOTTOM + 9, 4, 2, [70, 146, 166]);
+  }
+
+  if (material === "sandstone" && !(mask & SOUTH)) {
+    // Level strata, so neighboring cliffs read as one mesa.
+    c.rect(0, CAP_BOTTOM + 3, 32, 17, p.face);
+    c.rect(0, CAP_BOTTOM + 5, 32, 2, p.stripe);
+    c.rect(0, CAP_BOTTOM + 11, 32, 3, p.inset);
+    c.rect(0, CAP_BOTTOM + 16, 32, 1, p.shade);
+    c.rect(6, CAP_BOTTOM + 7, 2, 4, p.inset);
+    c.rect(22, CAP_BOTTOM + 14, 2, 4, p.shade);
   }
 
   if (material === "greenhouse" && !(mask & SOUTH)) drawGrowingWindow(c);

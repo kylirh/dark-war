@@ -2,24 +2,33 @@
 import { GameState, TileType } from "../types";
 import { TileSource } from "./tile-source";
 import { wrapValue } from "../utils/wrap";
+import { planeBelow } from "./area-regions";
 import {
   portalAt,
   WorldPortalDestination,
   worldAddressForDepth,
 } from "./world-space";
 
-/** Ordinary holes descend vertically; authored holes can select another plane. */
+/**
+ * Ordinary holes descend vertically; authored holes can select another plane.
+ * Returns `null` over bedrock, where there is nothing to fall into.
+ */
 export function holeDestinationFor(
   state: Pick<
     GameState,
     "worldSpaceId" | "worldPlaneId" | "depth" | "portals" | "stairsDown"
   >,
   position: readonly [number, number],
-): WorldPortalDestination {
+): WorldPortalDestination | null {
   const address = { spaceId: state.worldSpaceId, planeId: state.worldPlaneId };
   const hole = portalAt(state.portals, address, ...position, ["hole"]);
   if (hole) return hole.destination;
-  return { ...worldAddressForDepth(state.depth + 1), entry: "same" };
+  const below = planeBelow(address);
+  if (below === null) return null;
+  return {
+    ...(below ?? worldAddressForDepth(state.depth + 1)),
+    entry: "same",
+  };
 }
 
 export interface LandingWorld {

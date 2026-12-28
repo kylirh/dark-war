@@ -91,12 +91,17 @@ Two modes: `offline` (default) and `online`. In online mode, an authoritative We
 ### Current Map Generation
 
 - **Dungeon** (`src/engine/core/dungeon-generator.ts`): dungeon levels are **bounded** `128×96` maps generated **in full up front** (no streaming). `generateDungeon(width, height, depth, rng)` places varied rectangular and cellular-automata "cave" rooms, connects them with a Prim's MST plus a few extra loop edges (so the layout isn't a pure tree), carves corridors, drops doors at corridor pinch points, and seals an impenetrable border. The start is room 0's center (an up-stair) and the down-stair sits in the farthest room. Generation is deterministic from a per-level seed (`new RandomNumberGenerator(seed)`); full connectivity (stairs reachable from start) is enforced and unit-tested. `Game.createDungeonLevel` calls it and `spawnLevelEntities` scatters monsters/items scaled to floor area.
-- **Floor themes** (`src/engine/content/facility-floor-defs.ts`): each MegaCorp
-  depth resolves to a theme that picks its layout, wall and floor art, monster
-  weights and extra loot. Floors 1–3 are offices. From floor 4 down they are
-  hydroponics decks (`hydroponics-generator.ts`): greenhouse bays on a wide aisle
-  grid, split by a canal concourse. Generators return a tile map plus `dressing`
-  for semantics a `TileType` cannot carry, such as planting beds.
+- **Area themes** (`src/engine/content/area-theme-defs.ts`): `areaThemeFor(region,
+level)` picks a level's layout, wall and floor art, monster weights and extra
+  loot. MegaCorp floors 1–3 are offices; from floor 4 down they are hydroponics
+  decks (`hydroponics-generator.ts`). The park cave, Xennon mine and wasteland
+  have their own generators beside it. Generators share `LevelCanvas`
+  (`level-canvas.ts`) and return a tile map plus `dressing` for semantics a
+  `TileType` cannot carry, and `prefabs` whose markers place loot and creatures.
+- **Areas outside MegaCorp** (`src/engine/core/area-regions.ts`, `area-levels.ts`):
+  the address, danger, neighbors and floor below of each 96×72 themed level. Add a
+  region there and in the theme data. A plane with nothing below it is bedrock,
+  whose floor never breaks into a hole.
 - **Outside** (`src/engine/core/outside-level.ts`): Procedural exterior level. Size `OUTSIDE_MAP_WIDTH × OUTSIDE_MAP_HEIGHT` (128×72). The outside world (`levelKind === "outside"`, depth 0) is **toroidal**: walking off any edge wraps to the opposite side so it feels infinite. Its outer ring of tiles is kept walkable so the seam is never blocked. Dungeon levels are bounded and sealed, so the player never reaches a seam — the same wrap code runs for both, gated by `levelKind`.
 
 ### Rendering & Camera

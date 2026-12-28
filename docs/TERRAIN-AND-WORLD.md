@@ -65,6 +65,16 @@ surface, MegaCorp floors, and `caves/park-grotto` are independently generated
 planes. The grotto cave mouth is the first non-depth portal and proves reversible
 offline and multiplayer travel without adding a global z-axis.
 
+Themed areas outside MegaCorp use the same addresses and portals:
+
+- The grotto's rest stop has a tunnel to `caves/deep-grotto`, whose far exit
+  comes out at `wasteland/red-flats`.
+- The mine entrance on `xennon/surface` leads to `xennon-mine/upper-gallery` and
+  then `xennon-mine/lower-gallery`.
+
+`core/area-regions.ts` lists each area's region, level and danger, and the plane
+below it. Seeds come from the region and level, never from visit order.
+
 ### Transition and landing policy
 
 The progression stack shares one persisted world seed. Each floor's downstairs
@@ -78,7 +88,8 @@ portals may select another plane, but do not teleport a falling player to its
 stairs. If the landing cell is solid, `core/vertical-layout.ts` excavates it and
 connects it to the entry's accessible region; it does not move the player to a
 nearby floor cell. A hole at the landing coordinate remains a hole and continues
-the fall. Ordinary non-fall portal transitions retain metadata-based safe landing.
+the fall. The deep grotto, lower mine gallery and wasteland sit on bedrock: their
+floors never break, and a hole there leads nowhere. Ordinary non-fall portal transitions retain metadata-based safe landing.
 
 `Player.fallDistance` persists the number of floors crossed in an unbroken fall.
 No damage is taken in the open shaft. On solid ground, impact deals

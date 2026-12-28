@@ -1,3 +1,11 @@
+import {
+  AREA_GROUND_TILES,
+  areaArtFor,
+  areaGroundKey,
+  caveMouthKey,
+  WALL_LIGHTS,
+  wallFittingFor,
+} from "./area-art";
 import { WRECKS } from "../../engine/core/salvage-yard";
 import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
@@ -46,6 +54,7 @@ import {
   fenceAutotileCoordinate,
   holeAutotileCoordinate,
   basinCurbCoordinate,
+  mineRailCoordinate,
   shoreCoordinate,
   pathCoordinate,
   terraceCoordinate,
@@ -848,7 +857,8 @@ export class Renderer {
   }
 
   private floorCoordinate(state: GameState): SpriteCoordinate {
-    if (state.worldSpaceId === "caves") return SPRITE_COORDS.cave_floor;
+    const art = areaArtFor(state.wallSet);
+    if (art) return SPRITE_COORDS[art.floor];
     if (state.worldSpaceId === "settlement")
       return SPRITE_COORDS.workshop_floor;
     return FLOOR_VARIANTS[state.floorVariant] ?? SPRITE_COORDS[TileType.FLOOR];
@@ -865,13 +875,9 @@ export class Renderer {
     damage: number,
   ): { key: string | TileType; coord: SpriteCoordinate } {
     const material: WallMaterial =
-      state.worldSpaceId === "caves"
-        ? "stone"
-        : state.worldSpaceId === "megacorp"
-          ? state.wallSet === "greenhouse"
-            ? "greenhouse"
-            : "concrete"
-          : state.wallSet;
+      state.worldSpaceId === "megacorp" && state.wallSet !== "greenhouse"
+        ? "concrete"
+        : state.wallSet;
     const mask = state.worldPlane.visuals?.layers.wallMask[tileIndex] ?? 0;
     if (tile !== TileType.WALL) {
       return { key: tile, coord: doorAutotileCoordinate(tile, material, mask) };
@@ -887,7 +893,8 @@ export class Renderer {
         : family === "wall"
           ? TileType.WALL
           : family;
-    const key = family === "wall_stone" ? family : textureKey;
+    // Damage changes the artwork, never the frame, so one key covers a family.
+    const key = family === "wall" ? TileType.WALL : family;
     return { key, coord: wallAutotileCoordinate(textureKey, mask) };
   }
 
@@ -903,6 +910,7 @@ export class Renderer {
     alpha: number,
   ): void {
     const floorCoord = this.floorCoordinate(state);
+    const art = areaArtFor(state.wallSet);
     const damage = getStateDamageAtIndex(state, tileIndex);
     const fixture = state.worldPlane.layers.fixture[tileIndex] as FixtureType;
     const structure = state.worldPlane.layers.structure[
@@ -955,7 +963,7 @@ export class Renderer {
       );
       tileCoord =
         fixture === FixtureType.CAVE_MOUTH
-          ? SPRITE_COORDS.prototype_cave_mouth
+          ? SPRITE_COORDS[caveMouthKey(state)]
           : structure === StructureType.WORKSHOP_FOOTPRINT
             ? null
             : state.levelKind === "outside" && tileType === TileType.STAIRS_DOWN
@@ -990,6 +998,19 @@ export class Renderer {
     } else if (tileType === TileType.FENCE) {
       const mask = state.worldPlane.visuals?.layers.fenceMask[tileIndex] ?? 0;
       tileCoord = fenceAutotileCoordinate(mask);
+    } else if (art && AREA_GROUND_TILES.has(tileType)) {
+      const ground = state.worldPlane.layers.ground[tileIndex] as GroundType;
+      const hash =
+        state.worldPlane.visuals?.layers.coordinateHash[tileIndex] ?? 0;
+      baseCoord = SPRITE_COORDS[areaGroundKey(art, ground, hash)];
+      if (art.rails && ground === GroundType.ASPHALT)
+        overlayCoord = mineRailCoordinate(
+          state.worldPlane.visuals?.layers.groundMask[tileIndex] ?? 0,
+        );
+    } else if (tileType === TileType.RUBBLE && art?.rubble) {
+      baseCoord = floorCoord;
+      tileCoord = SPRITE_COORDS[art.rubble];
+      frameKey = art.rubble;
     } else if (tileType !== TileType.FLOOR && tileType !== TileType.HOLE) {
       tileCoord = SPRITE_COORDS[tileType];
     }
@@ -1034,7 +1055,7 @@ export class Renderer {
         (structure === StructureType.WORKSHOP
           ? "prototype_workshop"
           : fixture === FixtureType.CAVE_MOUTH
-            ? "prototype_cave_mouth"
+            ? caveMouthKey(state)
             : state.levelKind === "outside" && tileType === TileType.STAIRS_DOWN
               ? "megacorp_entrance"
               : tileType);
@@ -1668,6 +1689,7 @@ export class Renderer {
     const endRow =
       Math.floor((camTop + viewH) / CELL_CONFIG.h) + LEGACY_TILE_PADDING.bottom;
 
+    const areaArt = areaArtFor(state.wallSet);
     const floorCoord = this.floorCoordinate(state);
     const worldVisualLayers = state.worldPlane.visuals?.layers;
 
@@ -1772,26 +1794,17 @@ export class Renderer {
           }
         };
 
-        const renderHydroponicsGround = (): void => {
+        const areaGround = areaArt
+          ? areaGroundKey(areaArt, productionGround, coordinateHash)
+          : undefined;
+        const renderAreaGround = (): void => {
           // Dressed cells resolve to FLOOR, so read the ground layer itself.
-          if (productionGround === GroundType.GRASS) {
-            renderGround(TileType.GRASS);
-            return;
-          }
-          if (productionGround === GroundType.DIRT) {
+          renderGround(areaGround ?? TileType.FLOOR);
+          if (areaArt?.rails && productionGround === GroundType.ASPHALT)
             renderGround(
-              coordinateHash % 3 ? "prototype_dirt" : "prototype_dirt_alt",
+              "mine_rail",
+              mineRailCoordinate(worldVisualLayers?.groundMask[tileIndex] ?? 0),
             );
-            return;
-          }
-          const detail = mixWorldVisualHash(coordinateHash, 29) % 23;
-          renderGround(
-            detail === 0
-              ? "hydroponics_floor_drain"
-              : detail < 3
-                ? "hydroponics_floor_moss"
-                : "hydroponics_floor",
-          );
         };
 
         const renderDepthTile = (
@@ -1810,8 +1823,7 @@ export class Renderer {
               glow.color,
               tileBaselineX,
               tileBaselineY -
-                frame.renderHeight *
-                  (key === "wall_lamp" || key === "grow_lamp" ? 0.16 : 0.55),
+                frame.renderHeight * (WALL_LIGHTS.has(key) ? 0.16 : 0.55),
               sortY,
               glow.scale,
             );
@@ -2026,12 +2038,12 @@ export class Renderer {
             else if (shoreMask !== 255)
               renderGround("shore", shoreCoordinate(shoreMask));
           }
+        } else if (areaGround && AREA_GROUND_TILES.has(tileType)) {
+          renderAreaGround();
+          if (damage >= FLOOR_DAMAGE_THRESHOLDS[0])
+            renderGround("floor_damaged");
         } else if (tileType === TileType.FLOOR) {
-          if (state.wallSet === "greenhouse") {
-            renderHydroponicsGround();
-          } else {
-            renderGround(TileType.FLOOR, floorCoord);
-          }
+          renderGround(TileType.FLOOR, floorCoord);
           if (damage >= FLOOR_DAMAGE_THRESHOLDS[0]) {
             renderGround("floor_damaged");
           }
@@ -2105,7 +2117,7 @@ export class Renderer {
             renderGround(TileType.FLOOR, floorCoord);
           }
           if (productionFixture === FixtureType.CAVE_MOUTH) {
-            renderDepthTile("prototype_cave_mouth");
+            renderDepthTile(caveMouthKey(state));
           } else if (productionStructure === StructureType.WORKSHOP_FOOTPRINT) {
             // The workshop billboard already contains its visible doorway.
           } else if (
@@ -2135,7 +2147,7 @@ export class Renderer {
           renderGround(TileType.GRASS);
         } else if (tileType === TileType.WALL) {
           const wall = this.partitionFrame(state, tileType, tileIndex, damage);
-          if (state.wallSet === "greenhouse") {
+          if (areaArt) {
             // A doorway to the south rises over this cell, so its opening needs
             // floor behind it. Dark office floors hide the gap.
             const below = tileAtWindow(tileX, tileY + 1);
@@ -2148,28 +2160,15 @@ export class Renderer {
           }
           renderDepthTile(wall.key, wall.coord);
           if (
-            state.worldSpaceId === "megacorp" &&
             damage === 0 &&
             ((worldVisualLayers?.wallMask[tileIndex] ?? 0) & AUTOTILE_SOUTH) ===
               0
           ) {
-            const fitting = mixWorldVisualHash(coordinateHash, 27) % 11;
-            if (state.wallSet === "greenhouse") {
-              // Grow lamps are frequent and violet, the deck's signature light.
-              if (fitting < 3) {
-                renderDecoration("grow_lamp", 0.1, {
-                  color: "rgba(214, 140, 255, 0.3)",
-                  scale: 1,
-                });
-              }
-            } else if (fitting === 0) {
-              renderDecoration("wall_lamp", 0.1, {
-                color: "rgba(255, 193, 107, 0.22)",
-                scale: 0.86,
-              });
-            } else if (fitting === 1) {
-              renderDecoration("wall_vent", 0.1);
-            }
+            const fitting = wallFittingFor(
+              state,
+              mixWorldVisualHash(coordinateHash, 27),
+            );
+            if (fitting) renderDecoration(fitting.key, 0.1, fitting.glow);
           }
         } else if (tileType === TileType.HOLOWALL) {
           renderGround(TileType.FLOOR, floorCoord);
@@ -2202,9 +2201,16 @@ export class Renderer {
             if (tileType === TileType.TREE || state.levelKind === "outside") {
               renderGround(TileType.GRASS);
             } else {
-              renderGround(TileType.FLOOR, floorCoord);
+              renderGround(
+                areaGround ?? TileType.FLOOR,
+                areaGround ? undefined : floorCoord,
+              );
             }
-            renderDepthTile(tileType);
+            renderDepthTile(
+              tileType === TileType.RUBBLE && areaArt?.rubble
+                ? areaArt.rubble
+                : tileType,
+            );
           }
         } else {
           renderGround(tileType);
@@ -2217,7 +2223,12 @@ export class Renderer {
         } else if (productionFixture === FixtureType.CRATE) {
           renderDepthTile("crate");
         } else if (productionFixture === FixtureType.FLOWERS) {
-          renderDepthTile("prototype_flowers");
+          renderDepthTile(
+            areaArt?.flowers?.key ?? "prototype_flowers",
+            undefined,
+            0,
+            areaArt?.flowers?.glow,
+          );
         }
 
         const plot = state.worldPlane.plots.get(tileIndex);
