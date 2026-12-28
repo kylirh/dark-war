@@ -3,7 +3,7 @@ import { playerArmor } from "../../utils/player-stats";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Game } from "../../core/game";
 import { ItemEntity } from "../../entities/item-entity";
-import { ItemType, EventType } from "../../types";
+import { ItemType, EventType, type Player } from "../../types";
 import { RNG } from "../../utils/rng";
 import { enqueueCommand } from "./commands";
 import { processEventQueue } from "./events";
@@ -358,4 +358,90 @@ describe("picking up new items lands them in the inventory", () => {
     processEventQueue(state);
     expect(hpBefore - player.hp).toBeCloseTo(4.5);
   });
+});
+
+describe("two players reaching for the same medkit in one tick", () => {
+  beforeEach(() => RNG.reseed(42));
+
+  /** Two living players standing together with a single medkit at their feet. */
+  function sharedMedkit() {
+    const game = new Game({ mode: "online" });
+    game.reset(1);
+    const state = game.getState();
+    const ada = game.addNetworkPlayer("ada");
+    const ben = game.addNetworkPlayer("ben");
+    ben.worldX = ada.worldX;
+    ben.worldY = ada.worldY;
+    const medkit = new ItemEntity(ada.gridX, ada.gridY, ItemType.MEDKIT);
+    medkit.worldX = ada.worldX;
+    medkit.worldY = ada.worldY;
+    // Walking over an item also collects it. Turn that off so only the two
+    // commands compete for the kit.
+    medkit.manualPickup = true;
+    state.entityManager.spawn(medkit);
+    return { state, players: { ada, ben }, medkit };
+  }
+
+  function grabInOrder(
+    { state, medkit }: ReturnType<typeof sharedMedkit>,
+    actorIds: readonly string[],
+  ) {
+    for (const actorId of actorIds) {
+      enqueueCommand(state, {
+        tick: state.sim.nowTick,
+        actorId,
+        type: CommandType.PICKUP,
+        data: { type: "PICKUP", itemId: medkit.id },
+        priority: 0,
+        source: "PLAYER",
+      });
+    }
+    stepSimulationTick(state);
+  }
+
+  const kits = (player: Player) => ({
+    count: player.itemCounts[ItemType.MEDKIT] ?? 0,
+    slots: player.inventorySlots.filter((s) => s.type === ItemType.MEDKIT)
+      .length,
+  });
+
+  // Commands of equal priority resolve by actor id, not arrival order, so that
+  // every run of a tick agrees. "ada" therefore always reaches the kit first.
+  it.each([
+    ["ada", "ben"],
+    ["ben", "ada"],
+  ])("awards exactly one kit when %s asks before %s", (...arrival) => {
+    const scene = sharedMedkit();
+    const { ada, ben } = scene.players;
+    expect(ada.hp).toBeGreaterThan(0);
+    expect(ben.hp).toBeGreaterThan(0);
+
+    grabInOrder(scene, arrival);
+
+    expect(kits(ada)).toEqual({ count: 1, slots: 1 });
+    expect(kits(ben)).toEqual({ count: 0, slots: 0 });
+    expect(scene.state.entityManager.getById(scene.medkit.id)).toBeUndefined();
+  });
+
+  it.each([
+    ["ada", "ben"],
+    ["ben", "ada"],
+  ] as const)(
+    "a carry limit on %s does not stop %s from taking it",
+    (cappedId, eligibleId) => {
+      const scene = sharedMedkit();
+      const capped = scene.players[cappedId];
+      capped.itemCounts[ItemType.MEDKIT] = 2;
+      capped.inventorySlots[0] = { type: ItemType.MEDKIT };
+      const cappedBefore = kits(capped);
+
+      grabInOrder(scene, [cappedId, eligibleId]);
+
+      expect(kits(capped)).toEqual(cappedBefore);
+      expect(kits(scene.players[eligibleId])).toEqual({ count: 1, slots: 1 });
+      expect(
+        scene.state.entityManager.getById(scene.medkit.id),
+      ).toBeUndefined();
+    },
+  );
 });

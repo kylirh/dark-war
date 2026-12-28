@@ -1788,11 +1788,15 @@ class DarkWar {
     const target = { gridX: tileX, gridY: tileY };
 
     if (npc) {
-      this.approachInteraction(state, { ...target, kind: "npc", id: npc.id });
+      this.approachClickedTarget(state, { ...target, kind: "npc", id: npc.id });
       return;
     }
     if (sign) {
-      this.approachInteraction(state, { ...target, kind: "sign", id: sign.id });
+      this.approachClickedTarget(state, {
+        ...target,
+        kind: "sign",
+        id: sign.id,
+      });
       return;
     }
 
@@ -1802,7 +1806,7 @@ class DarkWar {
       tileType === TileType.DOOR_OPEN ||
       tileType === TileType.DOOR_LOCKED;
     if (isDoor || (item && item.type === ItemType.VENDING_MACHINE)) {
-      this.approachInteraction(state, { ...target, kind: "fixture" });
+      this.approachClickedTarget(state, { ...target, kind: "fixture" });
       return;
     }
 
@@ -1832,7 +1836,7 @@ class DarkWar {
     }
 
     if (item && !isHole && !stairs && !hasCrop) {
-      this.approachInteraction(state, {
+      this.approachClickedTarget(state, {
         ...target,
         kind: "pickup",
         id: item.id,
@@ -1853,7 +1857,7 @@ class DarkWar {
       !memorialYieldsToTile(tileType) &&
       state.memorials.some((stone) => stone.x === tileX && stone.y === tileY)
     ) {
-      this.approachInteraction(state, { ...target, kind: "memorial" });
+      this.approachClickedTarget(state, { ...target, kind: "memorial" });
       return;
     }
     const path = findPathToClosestReachable(
@@ -1873,10 +1877,31 @@ class DarkWar {
     if (stairs) this.autoMoveStairsTarget = { ...target, direction: stairs };
   }
 
-  private approachInteraction(
+  /**
+   * Start a clicked interaction, or say so when there is no way to it. Later
+   * re-routes call `approachInteraction` directly, so one click never alerts
+   * more than once.
+   */
+  private approachClickedTarget(
     state: GameState,
     target: ClickInteraction,
   ): void {
+    if (this.approachInteraction(state, target)) return;
+    // Doors are matched before any sight check. Stay quiet about cells the
+    // player has not discovered, so the alert cannot give one away.
+    const index = idxFor(target.gridX, target.gridY, state.mapWidth);
+    const known =
+      !state.options.fov ||
+      state.visible.has(index) ||
+      state.explored.has(index);
+    if (known) this.ui.showAlert("You can't find a way to reach that.");
+  }
+
+  /** Interact now if in reach, else walk there. False when no route exists. */
+  private approachInteraction(
+    state: GameState,
+    target: ClickInteraction,
+  ): boolean {
     const { player, tiles, mapWidth, mapHeight } = state;
     const { gridX, gridY, kind, id } = target;
     const wraps = state.levelKind === "outside";
@@ -1898,7 +1923,7 @@ class DarkWar {
         findReadableMemorials(state, player, gridX, gridY).length > 0)
     ) {
       this.handleInteractAt(gridX, gridY, id);
-      return;
+      return true;
     }
 
     let path: [number, number][] | null = null;
@@ -1935,9 +1960,10 @@ class DarkWar {
       )
         path = route;
     }
-    if (!path) return;
+    if (!path) return false;
     this.autoMoveInteraction = target;
     this.startAutoMove(state, path);
+    return true;
   }
 
   private startAutoMove(state: GameState, path: [number, number][]): void {
