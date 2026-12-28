@@ -344,7 +344,7 @@ files without coordination. Before starting:
 | World clock | `main`         | #72: [shared date, day and night](WORLD-CLOCK.md) for every plane, saves and LAN                 | implemented | Protocol 35. City lighting, streetlights and clock display       |
 | Settlers    | `main`         | Issues #79/#81: needs, daily routines, interruption, retries and mutual help                     | implemented | Protocol 37. Seeded day, reload and shared-room tests            |
 | Next        | unassigned     | Ordinary game content and product expansion                                                      | open        | Build on the completed foundations                               |
-| World       | `main`         | Issue #60: hydroponics decks, deep grotto, two-level Xennon mine and wasteland                   | implemented | Protocol 38. Multi-seed, loop, save and LAN reconnect tests      |
+| World       | `main`         | Issue #60: hydroponics decks, deep grotto, two-level Xennon mine and wasteland                   | implemented | Protocol 39. Multi-seed, loop, save and LAN reconnect tests      |
 
 ## Repository maintenance — 2026-11-21
 
