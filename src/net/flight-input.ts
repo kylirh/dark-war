@@ -22,6 +22,8 @@ export interface FlightObjects {
   type: "flight_objects";
   epoch: number;
   tick: number;
+  /** Shared world time. Pilots receive no ground state while flying. */
+  clockTicks?: number;
   reset?: boolean;
   upserts: FlightProjectile[];
   removed: number[];
@@ -41,6 +43,8 @@ export const FLIGHT_SUBSTEPS = 3;
 export const FLIGHT_INPUT_LEAD = 8;
 export const FLIGHT_INPUT_WINDOW = 16;
 export const FLIGHT_INPUT_HOLD = 9;
+/** World ticks between clock updates to a pilot, about a second apart. */
+export const FLIGHT_CLOCK_INTERVAL = 20;
 
 export function isFlightInput(sample: unknown): sample is FlightInputSample {
   if (!sample || typeof sample !== "object") return false;

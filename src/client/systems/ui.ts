@@ -1,3 +1,4 @@
+/** Gameplay HUD, status indicators and transient messages. */
 import { getWorldTime } from "../../engine/core/world-clock";
 import { GameState, Player } from "../../engine/types";
 import { AlertManager } from "./alert-manager";
@@ -13,6 +14,7 @@ export class UI {
   private readonly clockTimeElement: HTMLElement;
   private readonly clockDateElement: HTMLElement;
   private clockKey?: string;
+  private readonly criticalHealthElement: HTMLElement;
   private readonly alertManager: AlertManager;
 
   constructor() {
@@ -24,6 +26,7 @@ export class UI {
     this.clockPhaseElement = this.getElement("world-clock-phase");
     this.clockTimeElement = this.getElement("world-clock-time");
     this.clockDateElement = this.getElement("world-clock-date");
+    this.criticalHealthElement = this.getElement("critical-health");
     this.alertManager = new AlertManager(this.getElement("alert-overlay"));
   }
 
@@ -35,12 +38,27 @@ export class UI {
     return element;
   }
 
+  /** Skip repeated writes, which a live region would announce again. */
+  private showCriticalHealth(critical: boolean): void {
+    const message = critical ? "Critical health" : "";
+    if (this.criticalHealthElement.textContent !== message)
+      this.criticalHealthElement.textContent = message;
+  }
+
+  /** Remove the warning while the player's own health is not in play. */
+  public clearCriticalHealth(): void {
+    this.showCriticalHealth(false);
+  }
+
+  /** Refresh health, rest and score, announcing only changes in critical status. */
   public updateStats(player: Player): void {
     this.hpElement.textContent = `${player.hp}/${player.hpMax}`;
     this.restingStatusElement.textContent = player.resting ? "RESTING" : "";
     this.gameOverScoreElement.textContent = `Score: ${player.score}`;
 
-    const hpPercent = Math.max(0, Math.min(1, player.hp / player.hpMax));
+    const hpPercent =
+      player.hpMax > 0 ? Math.max(0, Math.min(1, player.hp / player.hpMax)) : 0;
+    this.showCriticalHealth(hpPercent > 0 && hpPercent <= 0.25);
     this.hpBarElement.style.setProperty("--hp-width", `${hpPercent * 100}%`);
   }
 
@@ -64,11 +82,13 @@ export class UI {
 
   /** Clear transient alerts when starting a fresh game context. */
   public clearAlerts(): void {
+    this.clearCriticalHealth();
     this.alertManager.clear();
   }
 
   /** Dispose of transient HUD elements and their timers. */
   public dispose(): void {
+    this.clearCriticalHealth();
     this.alertManager.dispose();
   }
 }

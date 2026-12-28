@@ -40,6 +40,7 @@ import {
 import { atFlightPort } from "../src/engine/flight/pilot-progress";
 import { encodeFlightFrame, flightFrame } from "../src/net/flight-snapshot";
 import {
+  FLIGHT_CLOCK_INTERVAL,
   FLIGHT_INPUT_HOLD,
   FLIGHT_INPUT_WINDOW,
   FLIGHT_SUBSTEPS,
@@ -166,6 +167,8 @@ interface RoomClient {
   flightRockRevision: number;
   knownRockIds: Set<number>;
   lastFlightStatus: string;
+  /** World time last sent to this pilot. */
+  lastFlightClock: number;
   lastFlightKeyframeAt: number;
   flightNeedsKeyframe: boolean;
   flightStalledSince?: number;
@@ -879,6 +882,9 @@ export class RoomSession {
             ),
           )
         : client.knownRockIds;
+    const clockTicks = this.clock.ticks;
+    const clockDue =
+      reset || clockTicks - client.lastFlightClock >= FLIGHT_CLOCK_INTERVAL;
     const objects: FlightObjects = {
       type: "flight_objects",
       epoch: client.flightEpoch,
@@ -896,10 +902,12 @@ export class RoomSession {
         rockRemovals: [...client.knownRockIds].filter((id) => !rockIds.has(id)),
       }),
       ...((reset || changed) && { salvage, status }),
+      ...(clockDue && { clockTicks }),
     };
     if (
       reset ||
       changed ||
+      clockDue ||
       rocksChanged ||
       objects.upserts.length ||
       objects.removed.length
@@ -909,6 +917,7 @@ export class RoomSession {
     client.flightRockRevision = rockRevision;
     client.knownRockIds = rockIds;
     client.lastFlightStatus = signature;
+    if (clockDue) client.lastFlightClock = clockTicks;
   }
 
   /** Move a player to another depth, carrying their stats and forcing a keyframe. */
@@ -1028,6 +1037,7 @@ export class RoomSession {
       flightRockRevision: -1,
       knownRockIds: new Set(),
       lastFlightStatus: "",
+      lastFlightClock: 0,
       lastFlightKeyframeAt: -Infinity,
       flightNeedsKeyframe: false,
       flightInputs: new Map(),
