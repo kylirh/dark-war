@@ -10,6 +10,9 @@ const APP = join(ROOT, "app");
 /** Build output for tools and tests; the game never loads it. */
 const NOT_LOADED_AT_RUNTIME = ["assets/data/visual-manifest.json"];
 
+/** The one computed path. `SoundEffect` lists every value it can take. */
+const SOUND_TEMPLATE = "assets/sounds/${effect}.ogg";
+
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => !entry.name.startsWith("."))
@@ -19,24 +22,25 @@ function filesUnder(directory: string): string[] {
     });
 }
 
-/** Asset paths named in source text, with each `${...}` turned into `*`. */
+/**
+ * Asset paths named in source text. A path containing `${...}` is returned as
+ * written, so it matches no file and is reported: list the files instead.
+ */
 function pathsInSource(source: string): string[] {
-  const names = source.matchAll(/assets\/(?:[\w./-]|\$\{[^}]*\})+\.\w+/g);
-  return [...names].map((match) => match[0].replace(/\$\{[^}]*\}/g, "*"));
+  const paths = source.matchAll(/assets\/(?:[\w./-]|\$\{[^}]*\})+\.\w+/g);
+  return [...paths].map((match) => match[0]);
 }
 
-/** App-relative paths of the files a stylesheet loads with a `../` URL. */
-function pathsInStylesheet(stylesheet: string, css: string): string[] {
+/** Local `url(...)` targets in a stylesheet, without any query or fragment. */
+function urlsInStylesheet(css: string): string[] {
   return [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)]
     .map((match) => match[1])
-    .filter((url) => url.startsWith("../"))
-    .map((url) => posix.join(posix.dirname(stylesheet), url));
+    .filter((url) => !/^(?:data|https?):/.test(url))
+    .map((url) => url.replace(/[?#].*$/, ""));
 }
 
-function names(reference: string, file: string): boolean {
-  const [head, tail] = reference.split("*");
-  if (tail === undefined) return reference === file;
-  return file.startsWith(head) && file.endsWith(tail);
+function fromStylesheet(stylesheet: string, url: string): string {
+  return posix.join(posix.dirname(stylesheet), url);
 }
 
 /** References with no file, and files with no reference. */
@@ -45,12 +49,8 @@ function drift(
   files: readonly string[],
 ): { missing: string[]; orphaned: string[] } {
   return {
-    missing: [...new Set(references)].filter(
-      (reference) => !files.some((file) => names(reference, file)),
-    ),
-    orphaned: files.filter(
-      (file) => !references.some((reference) => names(reference, file)),
-    ),
+    missing: [...new Set(references)].filter((path) => !files.includes(path)),
+    orphaned: files.filter((path) => !references.includes(path)),
   };
 }
 
@@ -60,30 +60,29 @@ describe("asset references", () => {
       relative(APP, path).split(sep).join("/"),
     );
     const sources = [
-      ...filesUnder(join(ROOT, "src")).filter(
-        (path) => path.endsWith(".ts") && !path.endsWith(".test.ts"),
-      ),
+      ...filesUnder(join(ROOT, "src")),
+      ...filesUnder(join(ROOT, "electron")),
       join(APP, "index.html"),
-    ];
+    ]
+      .filter((path) => /\.(?:ts|js|html)$/.test(path))
+      .filter((path) => !path.endsWith(".test.ts"))
+      .map((path) => readFileSync(path, "utf8"));
     const references = [
       ...sources
-        .flatMap((path) => {
-          const source = readFileSync(path, "utf8");
-          return [
-            ...pathsInSource(source),
-            // Scripts hand `url(...)` values to rules in the main stylesheet.
-            ...pathsInStylesheet("assets/css/styles.css", source),
-          ];
-        })
-        // The sound loader's template would match every file in the directory.
-        .filter((reference) => reference !== "assets/sounds/*.ogg"),
-      ...Object.values(SoundEffect).map(
-        (effect) => `assets/sounds/${effect}.ogg`,
-      ),
+        .flatMap(pathsInSource)
+        .filter((path) => path !== SOUND_TEMPLATE),
+      ...Object.values(SoundEffect).map((id) => `assets/sounds/${id}.ogg`),
+      // Scripts pass `url("../...")` in custom properties that styles.css uses.
+      ...sources
+        .flatMap(urlsInStylesheet)
+        .filter((url) => url.startsWith("../"))
+        .map((url) => fromStylesheet("assets/css/styles.css", url)),
       ...files
         .filter((file) => file.endsWith(".css"))
         .flatMap((file) =>
-          pathsInStylesheet(file, readFileSync(join(APP, file), "utf8")),
+          urlsInStylesheet(readFileSync(join(APP, file), "utf8")).map((url) =>
+            fromStylesheet(file, url),
+          ),
         ),
       ...NOT_LOADED_AT_RUNTIME,
     ];
@@ -91,20 +90,27 @@ describe("asset references", () => {
     expect(drift(references, files)).toEqual({ missing: [], orphaned: [] });
   });
 
-  it("reports both a missing file and an orphaned one", () => {
+  it("reports missing files, orphaned files and computed paths", () => {
+    const css = `
+      a { src: url("../fonts/typo.woff"); mask: url(data:x); }
+      b { src: url(sibling.svg#shape); }
+    `;
     const references = [
-      ...pathsInSource("<img src=`assets/img/title-${num}.webp` />"),
-      ...pathsInStylesheet(
-        "assets/css/a.css",
-        'a { src: url("../fonts/typo.woff"); mask: url(data:x); }',
+      ...pathsInSource('"assets/img/kept.png" `assets/img/title-${n}.webp`'),
+      ...urlsInStylesheet(css).map((url) =>
+        fromStylesheet("assets/css/a.css", url),
       ),
     ];
 
     expect(
-      drift(references, ["assets/img/title-1.webp", "assets/img/old.png"]),
+      drift(references, [
+        "assets/img/kept.png",
+        "assets/img/title-1.webp",
+        "assets/css/sibling.svg",
+      ]),
     ).toEqual({
-      missing: ["assets/fonts/typo.woff"],
-      orphaned: ["assets/img/old.png"],
+      missing: ["assets/img/title-${n}.webp", "assets/fonts/typo.woff"],
+      orphaned: ["assets/img/title-1.webp"],
     });
   });
 });

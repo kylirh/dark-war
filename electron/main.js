@@ -22,14 +22,7 @@ const {
 } = require("./window-state");
 
 const APP_NAME = packageJson.productName || "Dark War";
-const APP_ICON = path.join(
-  __dirname,
-  "..",
-  "app",
-  "assets",
-  "img",
-  "app-icon.png",
-);
+const APP_ICON = path.join(__dirname, "..", "app", "assets/img/app-icon.png");
 
 process.title = APP_NAME;
 app.setName(APP_NAME);

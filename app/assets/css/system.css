@@ -14,17 +14,14 @@
   --secondary: var(--sys-color-black);
 }
 
-/* Keep bundled WOFF fonts; browsers and Electron support this format. */
 @font-face {
   font-family: Chicago;
-  src: url("../fonts/chicago-flf.woff") format("woff");
   src: url("../fonts/chicago-flf.woff2") format("woff2");
 }
 
 /* Fonts below are recreations by Giles Booth */
 @font-face {
   font-family: Chicago_12;
-  src: url("../fonts/chikarego2.woff") format("woff");
   src: url("../fonts/chikarego2.woff2") format("woff2");
 }
 ::-webkit-scrollbar {
@@ -181,9 +178,6 @@ select {
   width: 10rem;
   font-family: Chicago_12;
   font-size: 18px;
-  background-image: url("../icons/select-button.svg");
-  background-position: top 2px right 2px;
-  background-repeat: no-repeat;
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -192,14 +186,4 @@ select {
   -webkit-box-shadow: 2px 8px 0 0px var(--secondary);
   -moz-box-shadow: 2px 8px 0 0px var(--secondary);
   box-shadow: 2px 2px 0 -1px var(--secondary);
-}
-
-/* menu-bar */
-ul[role] {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  cursor: pointer;
-  font-family: Chicago_12;
-  font-size: 1em;
 }

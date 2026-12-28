@@ -337,7 +337,7 @@ describe("computeStateDelta / applyStateDelta", () => {
     const next = baseState();
     next.sounds = [
       {
-        effect: "mutant-eat",
+        effect: "dog-eat-1",
         worldX: 320,
         worldY: 640,
         maxDistancePx: 480,

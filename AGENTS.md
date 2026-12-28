@@ -454,8 +454,6 @@ RNG.chance(probability)               // Returns true with given probability
 // Walls and repair
 applyWallDamageAt(state, x, y, damage)    // Damage/destroy wall tile
 applyRepairAt(state, x, y)               // Repair damaged wall or fill hole
-findNearestRepairTarget(state, x, y)     // BFS for nearest repairable tile
-hasAnyRepairTarget(state)                // Quick check if repairs needed
 ```
 
 ---
