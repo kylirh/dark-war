@@ -61,7 +61,6 @@ function probe() {
     work: [],
     recording: false,
     audio: [],
-    playRejections: 0,
   });
   addEventListener(
     "error",
@@ -83,12 +82,6 @@ function probe() {
         data.audio.push(this);
       }
     };
-  const play = HTMLMediaElement.prototype.play;
-  HTMLMediaElement.prototype.play = function () {
-    const result = play.call(this);
-    result?.catch(() => data.playRejections++);
-    return result;
-  };
   // Time spent inside animation callbacks is comparable across machines whose
   // compositors run at different rates.
   const request = window.requestAnimationFrame.bind(window);
@@ -230,6 +223,8 @@ function run(command, commandArgs, options = {}) {
 
 /** Minimal W3C WebDriver session. */
 class Browser {
+  errors = [];
+
   static async open() {
     const port = await freePort();
     const driver = {
@@ -304,8 +299,14 @@ class Browser {
     return value;
   }
 
-  go(url) {
-    return this.call("POST", "/url", { url });
+  async go(url) {
+    await this.collectErrors();
+    await this.call("POST", "/url", { url });
+  }
+  /** Keep the errors of the current page, which navigating would discard. */
+  async collectErrors() {
+    const errors = await this.eval("() => window.__probe?.errors ?? []");
+    this.errors.push(...errors);
   }
   eval(source, ...values) {
     return this.call("POST", "/execute/sync", {
@@ -654,6 +655,22 @@ async function soloChecks(site) {
     return `${drawn.colors} colors`;
   });
 
+  await check("saves from the old storage carry over", async () => {
+    const outcome = await browser.eval(`async () => {
+      const request = indexedDB.deleteDatabase("dark-war");
+      await new Promise((resolve) => (request.onsuccess = resolve));
+      localStorage.setItem("dark-war:save:3", "old save");
+      const { data } = await native.saveReadSlot(3);
+      const left = localStorage.getItem("dark-war:save:3");
+      await native.saveDeleteSlot(3);
+      return { data, left };
+    }`);
+    expect(
+      outcome.data === "old save" && outcome.left === null,
+      JSON.stringify(outcome),
+    );
+  });
+
   await check("save, reload and restore", async () => {
     await place(50, 40);
     await sleep(300);
@@ -718,12 +735,15 @@ async function soloChecks(site) {
       IDBObjectStore.prototype.put = () => {
         throw new DOMException("full", "QuotaExceededError");
       };
-      const ok = await darkWarApp.saveGameToSlot(0);
+      await darkWarApp.saveSlotDialog.open("save");
+      document.querySelector('[data-save-slot="1"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 500));
       IDBObjectStore.prototype.put = put;
-      return { ok, intact: (await native.saveReadSlot(0)).data === before,
-        message: document.getElementById("alert-overlay").textContent };
+      const message = document.getElementById("save-slot-status").textContent;
+      darkWarApp.saveSlotDialog.close();
+      return { intact: (await native.saveReadSlot(0)).data === before, message };
     }`);
-    expect(!outcome.ok && outcome.intact, "the old save was lost");
+    expect(outcome.intact, "the old save was lost");
     expect(/storage is full/.test(outcome.message), outcome.message);
   });
 
@@ -775,187 +795,195 @@ async function multiplayerChecks(site, tls) {
   const link = await relay(port, tls);
   const address = `${tls ? "wss" : "ws"}://localhost:${link.port}`;
   let partner;
-  await sleep(1500);
-  const soloSave = () =>
-    browser.eval("() => native.saveReadSlot(0).then(({ data }) => data)");
-  const solo = await soloSave();
-  const joinByAddress = async (value) => {
-    await browser.go(`${site.origin}/?skipTitle=1&showMenu=1`);
-    await browser.waitFor(
-      "() => !!document.getElementById('mp-join-btn')",
-      "the menu",
-    );
-    // The panels are nested menus; open the last one, then use the real form.
-    await browser.eval(
-      `() => document.querySelector('[data-mp-action="join-ip"]').click()`,
-    );
-    await browser.waitFor(
-      "() => document.getElementById('mp-join-btn').getClientRects().length > 0",
-      "the join form",
-    );
-    await browser.type("#mp-join-name", "Tester");
-    await browser.type("#mp-join-address", value);
-    await browser.click("#mp-join-btn");
-  };
-  const status = () =>
-    browser.eval(
-      `() => [...document.querySelectorAll("#mp-join-status, #mp-lobby-status")]
+  try {
+    await sleep(1500);
+    const soloSave = () =>
+      browser.eval("() => native.saveReadSlot(0).then(({ data }) => data)");
+    const solo = await soloSave();
+    const joinByAddress = async (value) => {
+      await browser.go(`${site.origin}/?skipTitle=1&showMenu=1`);
+      await browser.waitFor(
+        "() => !!document.getElementById('mp-join-btn')",
+        "the menu",
+      );
+      // The panels are nested menus; open the last one, then use the real form.
+      await browser.eval(
+        `() => document.querySelector('[data-mp-action="join-ip"]').click()`,
+      );
+      await browser.waitFor(
+        "() => document.getElementById('mp-join-btn').getClientRects().length > 0",
+        "the join form",
+      );
+      await browser.type("#mp-join-name", "Tester");
+      await browser.type("#mp-join-address", value);
+      await browser.click("#mp-join-btn");
+    };
+    const status = () =>
+      browser.eval(
+        `() => [...document.querySelectorAll("#mp-join-status, #mp-lobby-status")]
         .map((item) => item.textContent.trim()).join(" ")`,
-    );
+      );
 
-  await check("bad and refused addresses explain themselves", async () => {
-    await joinByAddress("http://example");
-    await sleep(200);
-    const invalid = await status();
-    expect(/ws:\/\//.test(invalid), `said "${invalid}"`);
-    const closed = await freePort();
-    await joinByAddress(`${tls ? "wss" : "ws"}://localhost:${closed}`);
-    await sleep(2500);
-    const refused = await status();
-    expect(/could not reach/i.test(refused), `said "${refused}"`);
-    return refused;
-  });
-
-  await check("an outdated server explains itself", async () => {
-    const { WebSocketServer } = await import("ws");
-    const stale = new WebSocketServer({ port: 0, host: "127.0.0.1" });
-    stale.on("connection", (socket) =>
-      socket.send(
-        JSON.stringify({
-          type: "welcome",
-          playerId: "x",
-          roomId: "default",
-          isHost: true,
-          protocolVersion: 1,
-        }),
-      ),
-    );
-    await new Promise((resolve) => stale.on("listening", resolve));
-    const front = await relay(stale.address().port, tls);
-    try {
-      await joinByAddress(`${tls ? "wss" : "ws"}://localhost:${front.port}`);
-      await sleep(1000);
-      const message = await status();
-      expect(/Incompatible server/.test(message), `said "${message}"`);
-    } finally {
-      front.cut();
-      front.server.close();
-      stale.close();
-    }
-  });
-
-  if (tls)
-    await check("mixed content is explained", async () => {
-      await joinByAddress("ws://192.168.1.20");
+    await check("bad and refused addresses explain themselves", async () => {
+      await joinByAddress("http://example");
       await sleep(200);
-      const message = await status();
-      expect(/secure/i.test(message), `said "${message}"`);
+      const invalid = await status();
+      expect(/ws:\/\//.test(invalid), `said "${invalid}"`);
+      const closed = await freePort();
+      await joinByAddress(`${tls ? "wss" : "ws"}://localhost:${closed}`);
+      return browser.waitFor(
+        `() => {
+        const text = document.getElementById("mp-join-status").textContent;
+        return /could not reach/i.test(text) && text;
+      }`,
+        "the refusal to be explained",
+      );
     });
 
-  await check("two players join and see each other", async () => {
-    await joinByAddress(address);
-    await browser.waitFor(
-      "() => /Tester/.test(document.getElementById('mp-lobby-players').textContent)",
-      "the lobby",
-    );
-    partner = new Partner(port);
-    await partner.until((p) => p.players?.length === 2, "the lobby");
-    await browser.waitFor(
-      "() => /Partner/.test(document.getElementById('mp-lobby-players').textContent)",
-      "the partner",
-    );
-    link.cut();
-    await browser.waitFor(
-      "() => /Disconnected/.test(document.getElementById('mp-lobby-status').textContent)",
-      "the lobby to report the drop",
-    );
-    link.restore();
-    await browser.waitFor(
-      "() => /connected$/.test(document.getElementById('mp-lobby-status').textContent)" +
-        " || /Waiting/.test(document.getElementById('mp-lobby-status').textContent)",
-      "the lobby to reconnect",
-    );
-    // Losing the connection hands the host role to the partner.
-    await partner.until((p) => p.players?.length === 2, "the lobby again");
-    partner.send({ type: "start_game" });
-    await browser.waitFor(
-      "() => !!window.darkWarApp?.hasOnlineSnapshot",
-      "the shared world",
-    );
-    await sleep(1000);
-    const seen = `(id) => {
+    await check("an outdated server explains itself", async () => {
+      const { WebSocketServer } = await import("ws");
+      const stale = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+      stale.on("connection", (socket) =>
+        socket.send(
+          JSON.stringify({
+            type: "welcome",
+            playerId: "x",
+            roomId: "default",
+            isHost: true,
+            protocolVersion: 1,
+          }),
+        ),
+      );
+      await new Promise((resolve) => stale.on("listening", resolve));
+      const front = await relay(stale.address().port, tls);
+      try {
+        await joinByAddress(`${tls ? "wss" : "ws"}://localhost:${front.port}`);
+        await sleep(1000);
+        const message = await status();
+        expect(/Incompatible server/.test(message), `said "${message}"`);
+      } finally {
+        front.cut();
+        front.server.close();
+        stale.close();
+      }
+    });
+
+    if (tls)
+      await check("mixed content is explained", async () => {
+        await joinByAddress("ws://192.168.1.20");
+        await sleep(200);
+        const message = await status();
+        expect(/secure/i.test(message), `said "${message}"`);
+      });
+
+    await check("two players join and see each other", async () => {
+      await joinByAddress(address);
+      await browser.waitFor(
+        "() => /Tester/.test(document.getElementById('mp-lobby-players').textContent)",
+        "the lobby",
+      );
+      partner = new Partner(port);
+      await partner.until((p) => p.players?.length === 2, "the lobby");
+      await browser.waitFor(
+        "() => /Partner/.test(document.getElementById('mp-lobby-players').textContent)",
+        "the partner",
+      );
+      link.cut();
+      await browser.waitFor(
+        "() => /Disconnected/.test(document.getElementById('mp-lobby-status').textContent)",
+        "the lobby to report the drop",
+      );
+      link.restore();
+      await browser.waitFor(
+        "() => /connected$/.test(document.getElementById('mp-lobby-status').textContent)" +
+          " || /Waiting/.test(document.getElementById('mp-lobby-status').textContent)",
+        "the lobby to reconnect",
+      );
+      // Losing the connection hands the host role to the partner.
+      await partner.until((p) => p.players?.length === 2, "the lobby again");
+      partner.send({ type: "start_game" });
+      await browser.waitFor(
+        "() => !!window.darkWarApp?.hasOnlineSnapshot",
+        "the shared world",
+      );
+      await sleep(1000);
+      const seen = `(id) => {
       const other = darkWarApp.game.getState().entities.find((e) => e.id === id);
       return other && [other.worldX, other.worldY];
     }`;
-    const from = await browser.eval(seen, partner.id);
-    expect(from, "the partner is not visible");
-    let moved = 0;
-    for (const [vx, vy] of [
-      [160, 0],
-      [-160, 0],
-      [0, 160],
-      [0, -160],
-    ]) {
-      const before = await browser.eval(seen, partner.id);
-      partner.send({ type: "velocity", vx, vy, seq: 1 });
-      await sleep(600);
-      partner.send({ type: "velocity", vx: 0, vy: 0, seq: 2 });
-      const after = await browser.eval(seen, partner.id);
-      moved = Math.max(
-        moved,
-        Math.hypot(after[0] - before[0], after[1] - before[1]),
+      const from = await browser.eval(seen, partner.id);
+      expect(from, "the partner is not visible");
+      let moved = 0;
+      for (const [vx, vy] of [
+        [160, 0],
+        [-160, 0],
+        [0, 160],
+        [0, -160],
+      ]) {
+        const before = await browser.eval(seen, partner.id);
+        partner.send({ type: "velocity", vx, vy, seq: 1 });
+        await sleep(600);
+        partner.send({ type: "velocity", vx: 0, vy: 0, seq: 2 });
+        const after = await browser.eval(seen, partner.id);
+        moved = Math.max(
+          moved,
+          Math.hypot(after[0] - before[0], after[1] - before[1]),
+        );
+      }
+      expect(moved > 16, `partner moved ${moved.toFixed(0)}px`);
+      await browser.screenshot("two-players");
+      return `partner moved ${moved.toFixed(0)}px`;
+    });
+
+    await check("own input reaches the server", async () => {
+      const before = await player();
+      let best = 0;
+      for (const key of ["d", "a", "s", "w"]) {
+        const from = await player();
+        await browser.hold([key], 500);
+        await sleep(400);
+        const to = await player();
+        best = Math.max(best, Math.hypot(to.x - from.x, to.y - from.y));
+      }
+      expect(best > 16, `moved ${best.toFixed(0)}px`);
+      const ack = await browser.eval(
+        "() => darkWarApp.multiplayerClient.getLastAckedSeq()",
       );
-    }
-    expect(moved > 16, `partner moved ${moved.toFixed(0)}px`);
-    await browser.screenshot("two-players");
-    return `partner moved ${moved.toFixed(0)}px`;
-  });
+      expect(ack > 0, "no input was acknowledged");
+      return `player ${before.id.slice(0, 8)}, ${ack} inputs acknowledged`;
+    });
 
-  await check("own input reaches the server", async () => {
-    const before = await player();
-    let best = 0;
-    for (const key of ["d", "a", "s", "w"]) {
-      const from = await player();
-      await browser.hold([key], 500);
-      await sleep(400);
-      const to = await player();
-      best = Math.max(best, Math.hypot(to.x - from.x, to.y - from.y));
-    }
-    expect(best > 16, `moved ${best.toFixed(0)}px`);
-    const ack = await browser.eval(
-      "() => darkWarApp.multiplayerClient.getLastAckedSeq()",
+    await check(
+      "a dropped connection recovers as the same player",
+      async () => {
+        const before = await player();
+        link.cut();
+        await browser.waitFor("() => !darkWarApp.onlineConnected", "the drop");
+        const message = await alerts();
+        await sleep(1500);
+        link.restore();
+        await browser.waitFor(
+          "() => darkWarApp.onlineConnected && darkWarApp.hasOnlineSnapshot",
+          "the reconnect",
+          20000,
+        );
+        const after = await player();
+        expect(after.id === before.id, "came back as a different player");
+        const drift = Math.hypot(after.x - before.x, after.y - before.y);
+        expect(drift < 128, `came back ${drift.toFixed(0)}px away`);
+        return message.slice(-80);
+      },
     );
-    expect(ack > 0, "no input was acknowledged");
-    return `player ${before.id.slice(0, 8)}, ${ack} inputs acknowledged`;
-  });
 
-  await check("a dropped connection recovers as the same player", async () => {
-    const before = await player();
+    await check("solo saves survive multiplayer", async () => {
+      expect(solo && (await soloSave()) === solo, "the solo save changed");
+    });
+  } finally {
+    partner?.socket.close();
     link.cut();
-    await browser.waitFor("() => !darkWarApp.onlineConnected", "the drop");
-    const message = await alerts();
-    await sleep(1500);
-    link.restore();
-    await browser.waitFor(
-      "() => darkWarApp.onlineConnected && darkWarApp.hasOnlineSnapshot",
-      "the reconnect",
-      20000,
-    );
-    const after = await player();
-    expect(after.id === before.id, "came back as a different player");
-    const drift = Math.hypot(after.x - before.x, after.y - before.y);
-    expect(drift < 128, `came back ${drift.toFixed(0)}px away`);
-    return message.slice(-80);
-  });
-
-  await check("solo saves survive multiplayer", async () => {
-    expect(solo && (await soloSave()) === solo, "the solo save changed");
-  });
-
-  partner?.socket.close();
-  link.cut();
-  link.server.close();
-  rmSync(saves, { recursive: true, force: true });
+    link.server.close();
+    rmSync(saves, { recursive: true, force: true });
+  }
 }
 
 const quantile = (values, q) =>
@@ -1074,10 +1102,11 @@ async function main() {
     key: readFileSync(args.key),
   };
   const site = await serveSite(tls);
-  browser = await Browser.open();
-  console.log(`${browserName} ${browser.version} on ${browser.platform}`);
-  const report = { browser: browserName, version: browser.version };
+  const report = { browser: browserName };
   try {
+    browser = await Browser.open();
+    report.version = browser.version;
+    console.log(`${browserName} ${browser.version} on ${browser.platform}`);
     report.viewport = await browser.resize(viewWidth, viewHeight);
     report.startup = await measureStartup(site);
     console.log(`  startup ${JSON.stringify(report.startup)}`);
@@ -1087,7 +1116,8 @@ async function main() {
       await soloChecks(site);
       await multiplayerChecks(site, tls);
     }
-    report.pageErrors = await browser.eval("() => __probe.errors");
+    await browser.collectErrors();
+    report.pageErrors = browser.errors;
     if (report.pageErrors.length)
       console.log(`  page errors: ${report.pageErrors.join(" | ")}`);
   } finally {
@@ -1096,8 +1126,9 @@ async function main() {
       join(outDir, "report.json"),
       `${JSON.stringify(report, null, 2)}\n`,
     );
-    await browser.close();
+    await browser?.close();
     site.server.close();
+    site.server.closeAllConnections();
     for (const child of children) child.kill();
   }
   console.log(`Report: ${join(outDir, "report.json")}`);

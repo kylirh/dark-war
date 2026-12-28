@@ -30,21 +30,27 @@
   const openDatabase = () =>
     (database ??= new Promise((resolve, reject) => {
       const request = indexedDB.open("dark-war", 1);
+      const migrated = [];
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore("saves");
         // Carry over saves made before they moved out of localStorage.
         for (let slot = 0; slot < SLOT_COUNT; slot++) {
-          const data = localStorage.getItem(OLD_SAVE_PREFIX + slot);
-          if (data) store.put(data, slot);
+          const key = OLD_SAVE_PREFIX + slot;
+          const data = localStorage.getItem(key);
+          if (!data) continue;
+          store.put(data, slot);
+          migrated.push(key);
         }
       };
       request.onsuccess = () => {
-        for (let slot = 0; slot < SLOT_COUNT; slot++)
-          localStorage.removeItem(OLD_SAVE_PREFIX + slot);
+        for (const key of migrated) localStorage.removeItem(key);
+        const forget = () => (database = undefined);
+        // Clearing site data or suspending the tab can close the connection.
+        request.result.onclose = forget;
         // Let another tab upgrade or clear the database.
         request.result.onversionchange = () => {
           request.result.close();
-          database = undefined;
+          forget();
         };
         resolve(request.result);
       };

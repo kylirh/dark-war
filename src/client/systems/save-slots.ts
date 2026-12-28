@@ -128,6 +128,7 @@ export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
       }
       return Array.from(summaries.values());
     }
+    throw new Error(result.error ?? "Unable to read saved games.");
   }
 
   for (let slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
@@ -502,11 +503,16 @@ export class SaveSlotDialog {
 
     this.isBusy = true;
     this.setStatus(`Saving to slot ${slot + 1}...`);
-    const didSave = await (this.options.onSaveSlot?.(slot) ??
-      Promise.resolve(false));
-    this.isBusy = false;
-    if (didSave) this.close();
-    else this.setStatus("Unable to save the game.");
+    try {
+      const didSave = await this.options.onSaveSlot?.(slot);
+      if (didSave) this.close();
+      else this.setStatus("Unable to save the game.");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      this.setStatus(`Unable to save the game. ${reason}`.trim());
+    } finally {
+      this.isBusy = false;
+    }
   }
 
   private async deleteSlot(slot: number): Promise<void> {

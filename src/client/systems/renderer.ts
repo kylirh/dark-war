@@ -495,6 +495,7 @@ export class Renderer {
    * (window resize, panel toggles). Cheap no-op when nothing moved.
    */
   private resizeToViewport(): void {
+    if (!this.ready) return;
     const { width, height } = this.computeViewportPixels();
     if (this.pixi.width === width && this.pixi.height === height) {
       return;

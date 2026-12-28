@@ -4143,11 +4143,8 @@ class DarkWar {
       return true;
     } catch (error) {
       console.error("Failed to save game:", error);
-      this.ui.showAlert(
-        `Save failed. ${error instanceof Error ? error.message : ""}`.trim(),
-      );
-      this.render();
-      return false;
+      // The save dialog is still open over the alerts, so it shows the reason.
+      throw error;
     }
   }
 
