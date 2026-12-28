@@ -59,12 +59,24 @@ export function prepareFallLanding(
       nearest = [cx, cy];
       distance = d;
     }
-    queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+    for (const next of [
+      [cx + 1, cy],
+      [cx - 1, cy],
+      [cx, cy + 1],
+      [cx, cy - 1],
+    ] as [number, number][])
+      if (plane.canTraverse(cx, cy, ...next)) queue.push(next);
   }
+  if (distance === 0) return true;
+  // Every cell on the way is cut off, so a sunken one is also raised to meet
+  // the reachable ground.
+  const elevation = plane.layers.elevation[plane.indexFor(...nearest)];
   const clear = (cx: number, cy: number): void => {
     const tile = plane.getTile(cx, cy);
     if (!plane.passable(cx, cy) || tile === TileType.HOLE)
       plane.setTile(cx, cy, TileType.FLOOR);
+    if (plane.layers.elevation[plane.indexFor(cx, cy)] !== elevation)
+      plane.editCell(cx, cy, { elevation });
   };
   let cx = x,
     cy = y;

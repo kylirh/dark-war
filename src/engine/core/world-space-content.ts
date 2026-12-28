@@ -1,6 +1,6 @@
 /** Small deterministic world planes reached through semantic portals. */
 
-import { SignPlacement, TileType, WallSet } from "../types";
+import { Entity, SignPlacement, TileType, WallSet } from "../types";
 import { setTileFor } from "../utils/helpers";
 import { WorldPlane } from "./world-plane";
 import {
@@ -9,14 +9,22 @@ import {
   GroundType,
   StructureType,
 } from "./world-semantics";
+import { DEEP_GROTTO_ADDRESS, PARK_GROTTO_ADDRESS } from "./area-regions";
+import { spawnPrefabMarkers } from "./prefab-spawns";
 import { WorldAddress, WorldPortal } from "./world-space";
 import { OUTSIDE_CAVE_MOUTH, parkWorkshopDoor } from "./outside-level";
 import { semanticPrefab, stampSemanticPrefab } from "./semantic-prefab";
 
-export const CAVE_ENTRY_ADDRESS: WorldAddress = {
-  spaceId: "caves",
-  planeId: "park-grotto",
-};
+const REST_STOP_ORIGIN = [24, 10] as const;
+
+/** The way down is authored as a portal marker inside the rest-stop prefab. */
+export const GROTTO_TUNNEL: readonly [number, number] = (() => {
+  const marker = semanticPrefab("cave.rest-stop").markers.find(
+    ({ kind }) => kind === "portal",
+  );
+  if (!marker) throw new Error("The rest stop has no tunnel marker");
+  return [REST_STOP_ORIGIN[0] + marker.x, REST_STOP_ORIGIN[1] + marker.y];
+})();
 
 export const WORKSHOP_INTERIOR_ADDRESS: WorldAddress = {
   spaceId: "settlement",
@@ -36,6 +44,7 @@ export interface AuthoredWorldPlaneData {
   readonly worldPlane: WorldPlane;
   readonly portals: WorldPortal[];
   readonly signs: SignPlacement[];
+  readonly entities?: Entity[];
 }
 
 /** Build the first cave as an independent, bounded 2D plane. */
@@ -69,28 +78,44 @@ export function createParkGrotto(): AuthoredWorldPlaneData {
   const worldPlane = createWorldPlaneFromTiles(map, width, height, undefined, {
     variantSeed: 0xca7e,
   });
-  stampSemanticPrefab(worldPlane, semanticPrefab("cave.rest-stop"), 24, 10);
+  const restStop = stampSemanticPrefab(
+    worldPlane,
+    semanticPrefab("cave.rest-stop"),
+    ...REST_STOP_ORIGIN,
+  );
+  worldPlane.setTile(...GROTTO_TUNNEL, TileType.STAIRS_DOWN);
   const outsideAddress: WorldAddress = {
     spaceId: "outside",
     planeId: "surface",
   };
   return {
-    address: CAVE_ENTRY_ADDRESS,
+    address: PARK_GROTTO_ADDRESS,
     depth: 0,
     width,
     height,
     floorVariant: 1,
-    wallSet: "concrete",
+    wallSet: "stone",
     start,
-    stairsDown: start,
+    stairsDown: [...GROTTO_TUNNEL],
     stairsUp: start,
     worldPlane,
     signs: [],
+    entities: spawnPrefabMarkers(restStop.markers, 0),
     portals: [
+      {
+        id: "caves/park-grotto:tunnel",
+        kind: "cave-mouth",
+        source: {
+          ...PARK_GROTTO_ADDRESS,
+          x: GROTTO_TUNNEL[0],
+          y: GROTTO_TUNNEL[1],
+        },
+        destination: { ...DEEP_GROTTO_ADDRESS, entry: "stairs-up" },
+      },
       {
         id: "caves/park-grotto:exit",
         kind: "cave-mouth",
-        source: { ...CAVE_ENTRY_ADDRESS, x: start[0], y: start[1] },
+        source: { ...PARK_GROTTO_ADDRESS, x: start[0], y: start[1] },
         destination: {
           ...outsideAddress,
           entry: "start",

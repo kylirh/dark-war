@@ -7,7 +7,7 @@ import {
   TriCorneBehavior,
 } from "../types";
 import { GameEntity } from "./game-entity";
-import { RNG } from "../utils/rng";
+import { RandomNumberGenerator, RNG } from "../utils/rng";
 import {
   MONSTER_DEFS,
   monsterHpAt,
@@ -109,7 +109,13 @@ export class MonsterEntity extends GameEntity {
     currentGoal: "idle",
   };
 
-  constructor(gridX: number, gridY: number, type: MonsterType, depth: number) {
+  constructor(
+    gridX: number,
+    gridY: number,
+    type: MonsterType,
+    depth: number,
+    rng: RandomNumberGenerator = RNG,
+  ) {
     super(gridX, gridY);
 
     this.type = type;
@@ -142,11 +148,11 @@ export class MonsterEntity extends GameEntity {
     if (!def.flags?.cannotCarryItems) {
       if (def.behavior === "ranged") {
         const [lo, hi] = def.flags?.rangedBullets ?? [3, 8];
-        this.bullets = lo + RNG.int(Math.max(1, hi - lo + 1));
-        this.grenades = RNG.chance(0.45) ? 1 : 0;
+        this.bullets = lo + rng.int(Math.max(1, hi - lo + 1));
+        this.grenades = rng.chance(0.45) ? 1 : 0;
       } else if (def.behavior === "melee") {
-        this.grenades = RNG.chance(0.12) ? 1 : 0;
-        this.landMines = this.grenades === 0 && RNG.chance(0.08) ? 1 : 0;
+        this.grenades = rng.chance(0.12) ? 1 : 0;
+        this.landMines = this.grenades === 0 && rng.chance(0.08) ? 1 : 0;
       }
     }
 

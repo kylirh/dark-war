@@ -1797,11 +1797,8 @@ export class RoomSession {
       )
         continue;
       processed.add(playerId);
-      this.migratePlayer(
-        playerId,
-        holeDestinationFor(state, [player.gridX, player.gridY]),
-        "hole",
-      );
+      const below = holeDestinationFor(state, [player.gridX, player.gridY]);
+      if (below) this.migratePlayer(playerId, below, "hole");
     }
   }
 

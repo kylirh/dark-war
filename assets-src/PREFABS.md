@@ -36,4 +36,6 @@ edits so collision and bounded visual neighborhoods repair through the same
 path as procedural generation and player terrain editing.
 
 `prefabs/cave-rest-stop.tmj` is the canonical example and is stamped into the
-procedurally carved park grotto.
+procedurally carved park grotto. `prefabs/mine-survey-camp.tmj` is stamped into
+the Xennon mine. Generated areas read `spawn` markers through
+`src/engine/core/prefab-spawns.ts`; register a new spawn key there.

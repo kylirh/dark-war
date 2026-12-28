@@ -14,8 +14,15 @@
 import { TileType, WallSet } from "../types";
 import { RandomNumberGenerator } from "../utils/rng";
 import { idxFor, inBoundsFor, passableFor } from "../utils/helpers";
-import { facilityFloorForDepth } from "../content/facility-floor-defs";
+import {
+  areaThemeFor,
+  type AreaRegion,
+  type AreaThemeId,
+} from "../content/area-theme-defs";
+import { generateCave } from "./cave-generator";
 import { generateHydroponicsDeck } from "./hydroponics-generator";
+import { generateMine } from "./mine-generator";
+import { generateWasteland } from "./wasteland-generator";
 import type { SemanticCellIds } from "./world-semantics";
 
 export interface Rect {
@@ -28,6 +35,20 @@ export interface Rect {
 /** Semantic layers laid over a tile, such as a planting bed on open floor. */
 export type CellDressing = Partial<SemanticCellIds>;
 
+/** Exact stair coordinates shared with the levels above and below. */
+export interface LevelAnchors {
+  upstairs: [number, number];
+  /** `null` on the last level of a region, which has no way further down. */
+  downstairs: [number, number] | null;
+}
+
+/** An authored prefab to stamp once the level has a world plane. */
+export interface PrefabSite {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface GeneratedDungeon {
   map: TileType[];
   /** Extra semantics by cell index, for detail a TileType cannot carry. */
@@ -37,9 +58,28 @@ export interface GeneratedDungeon {
   start: [number, number];
   stairsDown: [number, number];
   rooms: Rect[];
+  prefabs: readonly PrefabSite[];
   floorVariant: number;
   wallSet: WallSet;
 }
+
+/** Layouts that own their whole level. Offices use the room graph below. */
+const THEMED_LAYOUTS: Partial<
+  Record<
+    AreaThemeId,
+    (
+      width: number,
+      height: number,
+      rng: RandomNumberGenerator,
+      anchors?: LevelAnchors,
+    ) => Omit<GeneratedDungeon, "floorVariant" | "wallSet">
+  >
+> = {
+  hydroponics: generateHydroponicsDeck,
+  "park-cave": generateCave,
+  "xennon-mine": generateMine,
+  wasteland: generateWasteland,
+};
 
 const ROOM_PADDING = 1; // empty tiles required between rooms
 
@@ -48,20 +88,24 @@ const ROOM_PADDING = 1; // empty tiles required between rooms
  *
  * @param width  Level width in tiles.
  * @param height Level height in tiles.
- * @param depth  Selects the floor theme (see content/facility-floor-defs).
+ * @param level  Selects the region's theme (see content/area-theme-defs).
  * @param rng    Seeded generator; the same seed yields the same dungeon.
+ * @param anchors Stair coordinates fixed by the neighboring levels.
+ * @param region Which family of levels to build.
  */
 export function generateDungeon(
   width: number,
   height: number,
-  depth: number,
+  level: number,
   rng: RandomNumberGenerator,
-  anchors?: { upstairs: [number, number]; downstairs: [number, number] },
+  anchors?: LevelAnchors,
+  region: AreaRegion = "megacorp",
 ): GeneratedDungeon {
-  const theme = facilityFloorForDepth(depth);
-  if (theme.id === "hydroponics") {
+  const theme = areaThemeFor(region, level);
+  const themedLayout = THEMED_LAYOUTS[theme.id];
+  if (themedLayout) {
     return {
-      ...generateHydroponicsDeck(width, height, rng, anchors),
+      ...themedLayout(width, height, rng, anchors),
       floorVariant: theme.floorVariant ?? 0,
       wallSet: theme.wallSet ?? "concrete",
     };
@@ -164,6 +208,7 @@ export function generateDungeon(
     start,
     stairsDown,
     rooms,
+    prefabs: [],
     floorVariant: rng.int(3),
     wallSet: rng.chance(0.5) ? "wood" : "concrete",
   };
@@ -247,7 +292,7 @@ function caveifyRoom(
  * "loop" edges so the dungeon isn't a strict tree — loops make navigation and
  * combat far more interesting.
  */
-function connectionEdges(
+export function connectionEdges(
   centers: Array<[number, number]>,
   rng: RandomNumberGenerator,
 ): Array<[number, number]> {

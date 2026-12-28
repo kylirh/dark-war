@@ -376,6 +376,10 @@ class MusicPlayer {
     if (state.levelKind === "outside" || state.depth === 0) {
       return "outside-peaceful";
     }
+    // Caves, mines and open country are only tense when something is hunting.
+    if (state.worldSpaceId !== "megacorp" && combatIntensity <= 0.12) {
+      return "outside-peaceful";
+    }
     if (enemyCount === 0 && explorationRatio > 0.88) {
       return "megacorp-quiet";
     }

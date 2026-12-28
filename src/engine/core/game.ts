@@ -59,7 +59,7 @@ import { generateDungeon } from "./dungeon-generator";
 import { PlayerEntity } from "../entities/player-entity";
 import { MonsterEntity } from "../entities/monster-entity";
 import { MONSTER_DEFS } from "../content/monster-defs";
-import { facilityFloorForDepth } from "../content/facility-floor-defs";
+import { areaThemeFor, type AreaThemeDef } from "../content/area-theme-defs";
 import { DUNGEON_WEAPON_DENSITIES } from "../content/weapon-upgrades";
 import {
   isRankedItem,
@@ -83,14 +83,17 @@ import { WorldPlane } from "./world-plane";
 import {
   createProgressionPortals,
   depthForWorldAddress,
+  portalAt,
   WorldPortal,
   WorldPortalDestination,
+  WorldAddress,
   worldAddressForDepth,
   worldAddressKey,
 } from "./world-space";
 import { createWorldClock, WorldClock } from "./world-clock";
+import { createAreaLevel } from "./area-levels";
+import { areaLevelFor, PARK_GROTTO_ADDRESS, planeBelow } from "./area-regions";
 import {
-  CAVE_ENTRY_ADDRESS,
   createParkGrotto,
   createWorkshopInterior,
   WORKSHOP_INTERIOR_ADDRESS,
@@ -157,11 +160,43 @@ function removeFreeTileAt(pool: [number, number][], index: number): void {
 
 /** Story line for arriving on a MegaCorp floor. New themes introduce themselves. */
 function arrivalMessage(depth: number): string {
-  const theme = facilityFloorForDepth(depth);
+  const theme = areaThemeFor("megacorp", depth);
   const message = `You descend into level ${depth}.`;
-  return theme.arrival && depth === theme.minDepth
+  return theme.arrival && depth === theme.minLevel
     ? `${message} ${theme.arrival}`
     : message;
+}
+
+/** Story line for walking or falling into a plane. */
+function entryMessage(address: WorldAddress, depth: number): string {
+  if (address.spaceId === WORKSHOP_INTERIOR_ADDRESS.spaceId)
+    return "You enter the park workshop — part greenhouse, part community repair shop.";
+  const area = areaLevelFor(address);
+  if (area) {
+    const theme = areaThemeFor(area.region, area.level);
+    const message = `You reach ${area.name}.`;
+    return theme.arrival && area.level === theme.minLevel
+      ? `${message} ${theme.arrival}`
+      : message;
+  }
+  if (address.spaceId === PARK_GROTTO_ADDRESS.spaceId)
+    return "You enter the cool shelter of the park grotto.";
+  return depth === 1
+    ? "You enter the Megacorp research facility."
+    : arrivalMessage(depth);
+}
+
+/** Story line for heading back toward the surface. */
+function returnMessage(address: WorldAddress, depth: number): string {
+  const area = areaLevelFor(address);
+  if (area) return `You climb back to ${area.name}.`;
+  if (address.spaceId === PARK_GROTTO_ADDRESS.spaceId)
+    return "You climb back up to the park grotto.";
+  if (address.spaceId === "xennon")
+    return "You step back out under Xennon's black sky.";
+  return depth === 0
+    ? "You step back out into the abandoned city."
+    : `You ascend to level ${depth}.`;
 }
 
 /**
@@ -188,8 +223,8 @@ export class Game {
   private readonly ownsClock: boolean;
   /** The last sign view received by an online client. */
   private lastSignView?: SignView;
-  /** Items that fell through holes, awaiting deposit onto a deeper level. */
-  private pendingDropsByDepth = new Map<number, CarriedItem[]>();
+  /** Items that fell through holes, by the address of the plane below. */
+  private pendingDrops = new Map<string, CarriedItem[]>();
 
   /** Supply a shared world seed for deterministic generation across server planes. */
   constructor(options?: {
@@ -431,7 +466,7 @@ export class Game {
 
     // Themed floors always use the full depth-aware tables. Online rooms build
     // every plane through reset, so they get the same residents and salvage.
-    if (facilityFloorForDepth(depth).id !== "offices") {
+    if (areaThemeFor("megacorp", depth).id !== "offices") {
       this.state.entityManager.spawnAll(
         this.spawnLevelEntities(dungeon.worldPlane, dungeon.start, depth),
       );
@@ -585,6 +620,13 @@ export class Game {
       }
     }
     return tiles;
+  }
+
+  /** Open floor to scatter things on. Sunken prefab floors cannot be reached. */
+  private getLevelGroundTiles(source: WorldPlane): [number, number][] {
+    return this.getFreeTilesOptimized(source).filter(
+      ([x, y]) => source.layers.elevation[source.indexFor(x, y)] === 0,
+    );
   }
 
   /**
@@ -1138,10 +1180,13 @@ export class Game {
     const progressionDepth = depthForWorldAddress(address);
     if (progressionDepth !== null) return this.buildNewLevel(progressionDepth);
     const key = worldAddressKey(address);
+    const area = areaLevelFor(address);
+    const areaLevel = area && createAreaLevel(area, this.worldSeed);
     const isWorkshop = key === worldAddressKey(WORKSHOP_INTERIOR_ADDRESS);
     const dock = flightDockFor(address.spaceId, address.planeId);
     const plane =
-      key === worldAddressKey(CAVE_ENTRY_ADDRESS)
+      areaLevel ??
+      (key === worldAddressKey(PARK_GROTTO_ADDRESS)
         ? createParkGrotto()
         : isWorkshop
           ? createWorkshopInterior()
@@ -1149,7 +1194,7 @@ export class Game {
             ? createSpaceportTerminal()
             : dock
               ? createFlightDestination(dock)
-              : undefined;
+              : undefined);
     if (plane) {
       return {
         depth: plane.depth,
@@ -1164,7 +1209,18 @@ export class Game {
         exploredByPlayer: new Map(
           this.state.players.map((player) => [player.id, new Set<number>()]),
         ),
-        entities: [],
+        entities: [
+          ...(plane.entities ?? []),
+          ...(areaLevel
+            ? this.spawnLevelEntities(
+                areaLevel.worldPlane,
+                areaLevel.start,
+                areaLevel.depth,
+                areaLevel.theme,
+                areaLevel.spawnRng,
+              )
+            : []),
+        ],
         stairsDown: plane.stairsDown,
         stairsUp: plane.stairsUp,
         enhancedVision: false,
@@ -1189,6 +1245,8 @@ export class Game {
     this.levels.clear();
     const snapshot = this.buildWorld(address);
     this.applyLevelSnapshot(snapshot, snapshot.stairsUp ?? snapshot.stairsDown);
+    if (areaLevelFor(address))
+      this.addStory(entryMessage(address, snapshot.depth));
     this.updateFOV();
   }
 
@@ -1224,7 +1282,7 @@ export class Game {
           x: OUTSIDE_CAVE_MOUTH[0],
           y: OUTSIDE_CAVE_MOUTH[1],
         },
-        destination: { ...CAVE_ENTRY_ADDRESS, entry: "start" },
+        destination: { ...PARK_GROTTO_ADDRESS, entry: "start" },
       });
       if (workshopDoor) {
         portals.push({
@@ -1243,13 +1301,14 @@ export class Game {
   }
 
   private spawnLevelEntities(
-    source: TileSource,
+    source: WorldPlane,
     start: [number, number],
     depth: number,
+    theme: AreaThemeDef = areaThemeFor("megacorp", depth),
+    rng: RandomNumberGenerator = RNG,
   ): Entity[] {
     const entities: Entity[] = [];
-    const theme = facilityFloorForDepth(depth);
-    const freeTiles = this.getFreeTilesOptimized(source);
+    const freeTiles = this.getLevelGroundTiles(source);
     // Density scales with the amount of open floor so big levels feel populated
     // rather than empty. (~one monster per 70 floor tiles, plus a depth bump.)
     const floorTiles = freeTiles.length * theme.spawnDensity;
@@ -1274,7 +1333,7 @@ export class Game {
       );
     const totalWeight = pool.reduce((sum, [, weight]) => sum + weight, 0);
     const pickType = (): MonsterType => {
-      let r = RNG.int(Math.max(1, totalWeight));
+      let r = rng.int(Math.max(1, totalWeight));
       for (const [type, weight] of pool) {
         r -= weight;
         if (r < 0) return type;
@@ -1284,10 +1343,10 @@ export class Game {
 
     if (pool.length > 0) {
       for (let i = 0; i < monsterCount && freeTiles.length > 0; i++) {
-        const tileIndex = RNG.int(freeTiles.length);
+        const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 8) {
-          entities.push(new MonsterEntity(x, y, pickType(), depth));
+          entities.push(new MonsterEntity(x, y, pickType(), depth, rng));
           removeFreeTileAt(freeTiles, tileIndex);
         }
       }
@@ -1299,12 +1358,12 @@ export class Game {
       (typeof MONSTER_DEFS)[MonsterType],
     ][]) {
       if (!def.miniboss || depth < def.minDepth) continue;
-      if (!RNG.chance(0.5)) continue;
+      if (!rng.chance(0.5)) continue;
       for (let attempt = 0; attempt < 20 && freeTiles.length > 0; attempt++) {
-        const tileIndex = RNG.int(freeTiles.length);
+        const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 14) {
-          entities.push(new MonsterEntity(x, y, type, depth));
+          entities.push(new MonsterEntity(x, y, type, depth, rng));
           removeFreeTileAt(freeTiles, tileIndex);
           break;
         }
@@ -1318,51 +1377,52 @@ export class Game {
       amount?: number,
     ): void => {
       for (let i = 0; i < count && freeTiles.length > 0; i++) {
-        const tileIndex = RNG.int(freeTiles.length);
+        const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
-        entities.push(new ItemEntity(x, y, type, amount));
+        entities.push(new ItemEntity(x, y, type, amount, rng));
         removeFreeTileAt(freeTiles, tileIndex);
       }
     };
 
     spawnItems(per(260), ItemType.AMMO);
     spawnItems(this.medkitSpawnCount(depth), ItemType.MEDKIT);
-    spawnItems(per(900), ItemType.KEYCARD);
+    const stock = theme.facilityStock;
+    if (stock) spawnItems(per(900), ItemType.KEYCARD);
     spawnItems(per(650), ItemType.GRENADE);
-    spawnItems(per(900), ItemType.LAND_MINE);
+    if (stock) spawnItems(per(900), ItemType.LAND_MINE);
     spawnItems(2 + Math.floor(depth / 4), ItemType.POWERCELL);
 
     // New consumables / economy / clutter.
     spawnItems(per(420), ItemType.COIN);
-    spawnItems(per(800), ItemType.COOKIE);
-    spawnItems(per(1200), ItemType.TRASH);
+    if (stock) spawnItems(per(800), ItemType.COOKIE);
+    if (stock) spawnItems(per(1200), ItemType.TRASH);
     spawnItems(per(1400), ItemType.ROCK, 3);
 
     // A vending machine or two per floor (sells random items for coins).
-    spawnItems(RNG.chance(0.6) ? 1 : 0, ItemType.VENDING_MACHINE);
+    if (stock) spawnItems(rng.chance(0.6) ? 1 : 0, ItemType.VENDING_MACHINE);
 
     // Weapons and equipment found while exploring.
     for (const [type, tilesPerDrop] of DUNGEON_WEAPON_DENSITIES) {
       spawnItems(per(tilesPerDrop), type);
     }
     spawnItems(per(1400), ItemType.PICKAXE);
-    spawnItems(per(2200), ItemType.MACROMETAL_JACKET);
-    spawnItems(per(1800), ItemType.PANIC_BUTTON);
-    spawnItems(per(1500), ItemType.HOLOWALL);
+    if (stock) spawnItems(per(2200), ItemType.MACROMETAL_JACKET);
+    if (stock) spawnItems(per(1800), ItemType.PANIC_BUTTON);
+    if (stock) spawnItems(per(1500), ItemType.HOLOWALL);
 
     for (const { type, tilesPerDrop, amount } of theme.loot) {
       spawnItems(per(tilesPerDrop), type, amount);
     }
 
     // Spawn utility bots far from start: a coin flip, plus theme caretakers.
-    const botCount = theme.caretakerBots + Number(RNG.chance(0.5));
+    const botCount = theme.caretakerBots + Number(rng.chance(0.5));
     for (let bot = 0; bot < botCount; bot++) {
       for (let attempt = 0; attempt < 20 && freeTiles.length > 0; attempt++) {
-        const tileIndex = RNG.int(freeTiles.length);
+        const tileIndex = rng.int(freeTiles.length);
         const [x, y] = freeTiles[tileIndex];
         if (dist([x, y], start) > 10) {
           entities.push(
-            new MonsterEntity(x, y, MonsterType.UTILITY_BOT, depth),
+            new MonsterEntity(x, y, MonsterType.UTILITY_BOT, depth, rng),
           );
           removeFreeTileAt(freeTiles, tileIndex);
           break;
@@ -1408,18 +1468,29 @@ export class Game {
   public harvestFallenItems(): void {
     const fell = this.state.itemsFellThrough;
     if (!fell || fell.length === 0) return;
-    const targetDepth = this.state.depth + 1;
-    const list = this.pendingDropsByDepth.get(targetDepth) ?? [];
-    for (const drop of fell) list.push(drop);
-    this.pendingDropsByDepth.set(targetDepth, list);
     this.state.itemsFellThrough = [];
+    const below = planeBelow({
+      spaceId: this.state.worldSpaceId,
+      planeId: this.state.worldPlaneId,
+    });
+    if (below === null) return;
+    const key = worldAddressKey(
+      below ?? worldAddressForDepth(this.state.depth + 1),
+    );
+    const list = this.pendingDrops.get(key) ?? [];
+    for (const drop of fell) list.push(drop);
+    this.pendingDrops.set(key, list);
   }
 
   /** Scatter any pending fallen-items onto a level snapshot's open floor. */
-  private injectPendingDrops(snapshot: LevelSnapshot, depth: number): void {
-    const pending = this.pendingDropsByDepth.get(depth);
+  private injectPendingDrops(snapshot: LevelSnapshot): void {
+    const key = worldAddressKey({
+      spaceId: snapshot.worldSpaceId,
+      planeId: snapshot.worldPlaneId,
+    });
+    const pending = this.pendingDrops.get(key);
     if (!pending || pending.length === 0) return;
-    const freeTiles = this.getFreeTilesOptimized(snapshot.worldPlane);
+    const freeTiles = this.getLevelGroundTiles(snapshot.worldPlane);
     for (const drop of pending) {
       if (freeTiles.length === 0) break;
       const i = RNG.int(freeTiles.length);
@@ -1430,7 +1501,7 @@ export class Game {
       snapshot.entities.push(item);
       removeFreeTileAt(freeTiles, i);
     }
-    this.pendingDropsByDepth.delete(depth);
+    this.pendingDrops.delete(key);
   }
 
   public descend(): void {
@@ -1440,12 +1511,13 @@ export class Game {
           (candidate) => candidate.id === this.state.pendingPortalId,
         )
       : undefined;
-    const destination: WorldPortalDestination = fallPosition
+    const destination: WorldPortalDestination | null = fallPosition
       ? holeDestinationFor(this.state, fallPosition)
       : (portal?.destination ?? {
           ...worldAddressForDepth(this.state.depth + 1),
           entry: "stairs-up",
         });
+    if (!destination) return;
     const existingLevel = this.levels.get(worldAddressKey(destination));
     const snapshot = existingLevel ?? this.buildWorld(destination);
     const landingPosition = fallPosition
@@ -1460,7 +1532,7 @@ export class Game {
     if (!landingPosition) return;
     const followingBots = fallPosition ? [] : this.pluckNearbyUtilityBots();
     this.saveCurrentLevelSnapshot();
-    this.injectPendingDrops(snapshot, snapshot.depth);
+    this.injectPendingDrops(snapshot);
 
     this.applyLevelSnapshot(snapshot, landingPosition);
     this.state.pendingPortalId = undefined;
@@ -1477,35 +1549,32 @@ export class Game {
     }
 
     this.updateFOV();
-    this.addStory(
-      destination.spaceId === WORKSHOP_INTERIOR_ADDRESS.spaceId
-        ? "You enter the park workshop — part greenhouse, part community repair shop."
-        : destination.spaceId === CAVE_ENTRY_ADDRESS.spaceId
-          ? "You enter the cool shelter of the park grotto."
-          : snapshot.depth === 1
-            ? "You enter the Megacorp research facility."
-            : arrivalMessage(this.state.depth),
-    );
+    this.addStory(entryMessage(destination, snapshot.depth));
+  }
+
+  private wayUp(): WorldPortal | undefined {
+    const { stairsUp, worldSpaceId, worldPlaneId, portals } = this.state;
+    if (!stairsUp) return undefined;
+    const address = { spaceId: worldSpaceId, planeId: worldPlaneId };
+    return portalAt(portals, address, ...stairsUp) ?? undefined;
   }
 
   /**
    * Ascend to previous level (called after tick completes with ascend flag)
    */
   public ascend(): void {
+    // A panic teleport has no portal, so it leaves by this plane's own stairs.
     const portal = this.state.pendingPortalId
       ? this.state.portals.find(
           (candidate) => candidate.id === this.state.pendingPortalId,
         )
-      : undefined;
+      : this.wayUp();
     this.state.pendingPortalId = undefined;
     if (!portal && this.state.depth <= 0) return;
     const destination: WorldPortalDestination = portal?.destination ?? {
       ...worldAddressForDepth(this.state.depth - 1),
       entry: "stairs-down",
     };
-    const previousDepth =
-      depthForWorldAddress(destination) ?? Math.max(0, this.state.depth - 1);
-
     const snapshot = this.levels.get(worldAddressKey(destination));
     if (!snapshot) return;
 
@@ -1525,11 +1594,7 @@ export class Game {
       }
     }
     this.updateFOV();
-    this.addStory(
-      previousDepth === 0
-        ? "You step back out into the abandoned city."
-        : `You ascend to level ${this.state.depth}.`,
-    );
+    this.addStory(returnMessage(destination, snapshot.depth));
   }
 
   /** Land the offline actor at a validated ground destination. */

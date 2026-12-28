@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { facilityFloorForDepth } from "../content/facility-floor-defs";
+import { areaThemeFor } from "../content/area-theme-defs";
 import { EntityKind, Item, ItemType, MonsterType, TileType } from "../types";
 import { RandomNumberGenerator, RNG } from "../utils/rng";
 import { generateDungeon, GeneratedDungeon } from "./dungeon-generator";
@@ -45,12 +45,12 @@ function walkable(d: GeneratedDungeon): Set<number> {
 
 describe("hydroponics deck", () => {
   it("starts at level four and keeps the office floors above it", () => {
-    expect([1, 2, 3].map((d) => facilityFloorForDepth(d).id)).toEqual([
+    expect([1, 2, 3].map((d) => areaThemeFor("megacorp", d).id)).toEqual([
       "offices",
       "offices",
       "offices",
     ]);
-    expect([4, 5, 12].map((d) => facilityFloorForDepth(d).id)).toEqual([
+    expect([4, 5, 12].map((d) => areaThemeFor("megacorp", d).id)).toEqual([
       "hydroponics",
       "hydroponics",
       "hydroponics",
