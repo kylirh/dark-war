@@ -26,7 +26,8 @@ An online room passes one clock object to every plane. Empty planes stay frozen
 but wake to the current date. `sim.nowTick` is per plane, so code that resumes on
 wake must compare days and hours instead of counting ticks.
 
-Saves, keyframes and deltas carry `clock.ticks`.
+Saves, keyframes and deltas carry `clock.ticks`. A pilot in online flight gets no
+ground state, so `flight_objects` carries `clockTicks` about once a second.
 
 ## How it looks
 

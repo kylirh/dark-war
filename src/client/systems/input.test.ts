@@ -197,30 +197,41 @@ describe("keyboard routing", () => {
     expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
   });
 
-  function focusIn(editable: boolean): Event {
+  function focusIn(target: object): Event {
     const event = new Event("focusin");
-    Object.defineProperty(event, "target", {
-      value: new FakeElement(editable),
-    });
+    Object.defineProperty(event, "target", { value: target });
     return event;
   }
 
-  it("releases held movement and brake when an editable field gains focus", () => {
+  const contentEditable = new FakeElement();
+  contentEditable.isContentEditable = true;
+
+  it.each([
+    ["a form field", new FakeElement(true)],
+    ["editable content", contentEditable],
+  ])("releases held movement when %s gains focus", (_, target) => {
     surface.dispatchEvent(key("KeyW"));
-    surface.dispatchEvent(key("Space"));
-    expect(input.driveControls().brake).toBe(true);
-    surface.dispatchEvent(focusIn(true));
+    surface.dispatchEvent(focusIn(target));
     expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
-    expect(input.driveControls()).toEqual({
-      throttle: 0,
-      steer: 0,
-      brake: false,
-    });
+    expect(input.driveControls().throttle).toBe(0);
   });
 
-  it("keeps held movement on ordinary gameplay focus", () => {
+  it("releases a held brake without any movement key", () => {
+    surface.dispatchEvent(key("Space"));
+    expect(input.driveControls().brake).toBe(true);
+    surface.dispatchEvent(focusIn(new FakeElement(true)));
+    expect(input.driveControls().brake).toBe(false);
+  });
+
+  it("does nothing on focus when no input is held", () => {
+    surface.dispatchEvent(focusIn(new FakeElement(true)));
+    expect(callbacks.onUpdateVelocity).not.toHaveBeenCalled();
+  });
+
+  it("keeps held movement when focus moves elsewhere", () => {
     surface.dispatchEvent(key("KeyW"));
-    surface.dispatchEvent(focusIn(false));
+    for (const target of [new FakeElement(), surface])
+      surface.dispatchEvent(focusIn(target));
     expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, -225);
     expect(input.driveControls().throttle).toBe(1);
   });
@@ -228,7 +239,7 @@ describe("keyboard routing", () => {
   it("stops listening for focus after disposal", () => {
     surface.dispatchEvent(key("KeyW"));
     input.dispose();
-    surface.dispatchEvent(focusIn(true));
+    surface.dispatchEvent(focusIn(new FakeElement(true)));
     expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, -225);
   });
 

@@ -1,68 +1,103 @@
-/** Critical health warning lifecycle with no visible health overlay. */
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Player } from "../../engine/types";
+/** Critical health warning and world clock display. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createWorldClock,
+  setWorldTime,
+  WorldClock,
+} from "../../engine/core/world-clock";
+import type { GameState, Player } from "../../engine/types";
 import { UI } from "./ui";
 
-function setup() {
-  const announce = vi.fn();
-  let text = "";
-  const warning = {
-    style: { cssText: "" },
-    remove: vi.fn(),
-    setAttribute: vi.fn(),
-    get textContent(): string {
-      return text;
-    },
-    set textContent(value: string) {
-      text = value;
-      announce(value);
-    },
-  };
-  const insertAdjacentElement = vi.fn();
-  vi.stubGlobal("document", {
-    createElement: () => warning,
-    getElementById: (id: string) =>
-      id === "alert-overlay"
-        ? { insertAdjacentElement }
-        : { hidden: true, style: { setProperty: vi.fn() } },
-  });
-  const ui = new UI();
-  function update(hp: number, hpMax = 100): void {
-    ui.updateStats({ hp, hpMax, score: 0, resting: false } as Player);
+class FakeElement {
+  public readonly writes: string[] = [];
+  public readonly dataset: Record<string, string> = {};
+  public readonly hidden = true;
+  public readonly style = { setProperty: vi.fn() };
+  public readonly replaceChildren = vi.fn();
+  private text = "";
+
+  public get textContent(): string {
+    return this.text;
   }
-  return { warning, update, ui, announce, insertAdjacentElement };
+
+  public set textContent(value: string) {
+    this.text = value;
+    this.writes.push(value);
+  }
 }
 
+let elements: Map<string, FakeElement>;
+let ui: UI;
+
+function element(id: string): FakeElement {
+  let found = elements.get(id);
+  if (!found) elements.set(id, (found = new FakeElement()));
+  return found;
+}
+
+beforeEach(() => {
+  elements = new Map();
+  vi.stubGlobal("document", { getElementById: element });
+  ui = new UI();
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
 describe("critical health warning", () => {
-  afterEach(() => vi.unstubAllGlobals());
-  it("announces a critical interval once even with hidden health", () => {
-    const { warning, update, announce, insertAdjacentElement } = setup();
-    expect(insertAdjacentElement).toHaveBeenCalledWith("beforebegin", warning);
-    expect(warning.setAttribute).toHaveBeenCalledWith("role", "status");
-    expect(warning.style.cssText).toContain("pointer-events:none");
-    update(26);
-    expect(announce).not.toHaveBeenCalled();
-    update(25);
-    update(24);
-    expect(announce).toHaveBeenCalledTimes(1);
-    expect(warning.textContent).toBe("⚠ Critical health");
-    update(26);
-    expect(warning.textContent).toBe("");
+  function update(hp: number, hpMax = 100): string {
+    ui.updateStats({ hp, hpMax, score: 0, resting: false } as Player);
+    return element("critical-health").textContent;
+  }
+
+  it("announces each critical interval once, even with health hidden", () => {
+    expect(update(26)).toBe("");
+    expect(update(25)).toBe("Critical health");
+    expect(update(24)).toBe("Critical health");
+    expect(update(26)).toBe("");
+    expect(update(25)).toBe("Critical health");
+    expect(element("critical-health").writes).toEqual([
+      "Critical health",
+      "",
+      "Critical health",
+    ]);
   });
-  it("clears on death, reset and disposal and handles changed maximum health", () => {
-    const { warning, update, ui } = setup();
-    update(5, 20);
-    expect(warning.textContent).toContain("Critical");
-    update(0, 20);
-    update(20, 20);
-    expect(warning.textContent).toBe("");
-    update(1, 0);
-    expect(warning.textContent).toBe("");
-    update(1);
-    ui.clearAlerts();
-    expect(warning.textContent).toBe("");
-    update(1);
-    ui.dispose();
-    expect(warning.remove).toHaveBeenCalledOnce();
+
+  it.each([
+    ["death", 0, 20],
+    ["damage past zero", -5, 20],
+    ["recovery", 20, 20],
+    ["an invalid maximum", 1, 0],
+  ])("clears on %s", (_, hp, hpMax) => {
+    expect(update(5, 20)).toBe("Critical health");
+    expect(update(hp, hpMax)).toBe("");
+  });
+
+  it.each(["clearCriticalHealth", "clearAlerts", "dispose"] as const)(
+    "clears through %s",
+    (method) => {
+      expect(update(1)).toBe("Critical health");
+      ui[method]();
+      expect(element("critical-health").textContent).toBe("");
+    },
+  );
+});
+
+describe("world clock display", () => {
+  function show(clock: WorldClock): string[] {
+    ui.updateClock({ clock } as GameState);
+    return ["phase", "time", "date"].map(
+      (part) => element(`world-clock-${part}`).textContent,
+    );
+  }
+
+  it("follows the clock and writes only when the label changes", () => {
+    const clock = createWorldClock();
+    expect(show(clock)).toEqual(["Day", "8:00 AM", "Spring 1, Year 1"]);
+    clock.ticks++;
+    show(clock);
+    expect(element("world-clock-time").writes).toHaveLength(1);
+    setWorldTime(clock, 1, 21.5);
+    expect(show(clock)).toEqual(["Night", "9:30 PM", "Spring 2, Year 1"]);
+    expect(element("world-clock").dataset.phase).toBe("night");
   });
 });

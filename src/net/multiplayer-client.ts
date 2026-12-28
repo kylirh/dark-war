@@ -491,6 +491,9 @@ export class MultiplayerClient {
       if (
         message.epoch !== this.flightMode?.epoch ||
         !Number.isSafeInteger(message.tick) ||
+        (message.clockTicks !== undefined &&
+          (!Number.isSafeInteger(message.clockTicks) ||
+            message.clockTicks < 0)) ||
         (message.rocks !== undefined &&
           (!validFlightRocks(message.rocks) ||
             !Array.isArray(message.rockRemovals) ||

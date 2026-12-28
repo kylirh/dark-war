@@ -112,6 +112,33 @@ describe("MultiplayerClient", () => {
     expect(mockSocket.addEventListener).toHaveBeenCalled();
   });
 
+  it("forwards the world time to a flying pilot and rejects a bad one", () => {
+    const client = new MultiplayerClient("ws://localhost:8080", "r", "p");
+    const onObjects = vi.fn();
+    client.onFlightObjects(onObjects);
+    client.connect();
+    const [, receive] = mockSocket.addEventListener.mock.calls.find(
+      (call: any[]) => call[0] === "message",
+    );
+    const send = (message: object): void =>
+      receive({ data: JSON.stringify({ epoch: 1, tick: 0, ...message }) });
+    const objects = { type: "flight_objects", upserts: [], removed: [] };
+
+    send({
+      type: "flight_mode",
+      actorId: "p",
+      width: 100,
+      height: 100,
+      rocks: [],
+    });
+    send({ ...objects, clockTicks: 50_000 });
+    send({ ...objects, clockTicks: -1 });
+    send({ ...objects, clockTicks: 0.5 });
+
+    expect(onObjects).toHaveBeenCalledTimes(1);
+    expect(onObjects.mock.calls[0][0].clockTicks).toBe(50_000);
+  });
+
   describe("lobby_update", () => {
     const deliver = (client: MultiplayerClient, payload: unknown): void => {
       client.connect();

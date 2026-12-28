@@ -14,7 +14,7 @@ export class UI {
   private readonly clockTimeElement: HTMLElement;
   private readonly clockDateElement: HTMLElement;
   private clockKey?: string;
-  private readonly warning = document.createElement("div");
+  private readonly criticalHealthElement: HTMLElement;
   private readonly alertManager: AlertManager;
 
   constructor() {
@@ -26,23 +26,8 @@ export class UI {
     this.clockPhaseElement = this.getElement("world-clock-phase");
     this.clockTimeElement = this.getElement("world-clock-time");
     this.clockDateElement = this.getElement("world-clock-date");
-    const alerts = this.getElement("alert-overlay");
-    this.alertManager = new AlertManager(alerts);
-    // Keep the live region mounted outside the optional health display.
-    this.warning.setAttribute("role", "status");
-    this.warning.style.cssText = [
-      "position:absolute",
-      "right:8px",
-      "top:50%",
-      "transform:translateY(-50%)",
-      "z-index:50",
-      "pointer-events:none",
-      "background:#173743",
-      "color:#fff4d6",
-      "border-right:4px solid #ff806d",
-      "font:bold 13px/1.4 monospace",
-    ].join(";");
-    alerts.insertAdjacentElement("beforebegin", this.warning);
+    this.criticalHealthElement = this.getElement("critical-health");
+    this.alertManager = new AlertManager(this.getElement("alert-overlay"));
   }
 
   private getElement(id: string): HTMLElement {
@@ -53,11 +38,16 @@ export class UI {
     return element;
   }
 
+  /** Skip repeated writes, which a live region would announce again. */
   private showCriticalHealth(critical: boolean): void {
-    const message = critical ? "⚠ Critical health" : "";
-    if (this.warning.textContent === message) return;
-    this.warning.style.padding = critical ? "4px 8px" : "0";
-    this.warning.textContent = message;
+    const message = critical ? "Critical health" : "";
+    if (this.criticalHealthElement.textContent !== message)
+      this.criticalHealthElement.textContent = message;
+  }
+
+  /** Remove the warning while the player's own health is not in play. */
+  public clearCriticalHealth(): void {
+    this.showCriticalHealth(false);
   }
 
   /** Refresh health, rest and score, announcing only changes in critical status. */
@@ -92,13 +82,13 @@ export class UI {
 
   /** Clear transient alerts when starting a fresh game context. */
   public clearAlerts(): void {
-    this.showCriticalHealth(false);
+    this.clearCriticalHealth();
     this.alertManager.clear();
   }
 
   /** Dispose of transient HUD elements and their timers. */
   public dispose(): void {
-    this.warning.remove();
+    this.clearCriticalHealth();
     this.alertManager.dispose();
   }
 }
