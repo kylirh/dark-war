@@ -9,20 +9,12 @@
  */
 (function () {
   const SAVE_PREFIX = "dark-war:save:";
-  const SLOT_COUNT = 12;
+  const SLOT_COUNT = 8;
 
   const readSlot = (slot) => localStorage.getItem(SAVE_PREFIX + slot);
 
   window.native = {
     // ── Save / Load (localStorage) ───────────────────────────────────────────
-    saveWrite: async (dataStr) => {
-      localStorage.setItem(SAVE_PREFIX + "auto", dataStr);
-      return { ok: true };
-    },
-    saveRead: async () => {
-      const data = localStorage.getItem(SAVE_PREFIX + "auto");
-      return { ok: true, data: data ?? null };
-    },
     saveList: async () => {
       const saves = [];
       for (let slot = 0; slot < SLOT_COUNT; slot++) {
@@ -53,7 +45,6 @@
     onLoadGame: () => {},
     onAboutGame: () => {},
     onSoundSettings: () => {},
-    onAbout: () => {},
 
     // ── Window control → browser Fullscreen API / no-ops ─────────────────────
     closeWindow: () => {},
@@ -85,9 +76,7 @@
         "Hosting a game isn't available in the web build — join a server by address.",
     }),
     serverStop: async () => ({ ok: true }),
-    serverStatus: async () => ({ running: false }),
     serverGetLocalIps: async () => [],
-    onServerExited: () => {},
     discoveryStartBroadcast: async () => {},
     discoveryUpdateBroadcast: async () => {},
     discoveryStopBroadcast: async () => {},

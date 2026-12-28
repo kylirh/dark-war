@@ -49,7 +49,7 @@ npm test                       # Run the Vitest unit suite once
 npm run test:watch             # Vitest watch mode
 
 # Building
-npm run build:ts               # Compile TypeScript (tsc) + bundle with Vite
+npm run build:ts               # Type-check the client + bundle with Vite
 npm run build                  # Full distributable build (macOS/Windows/Linux via electron-builder)
 ```
 
@@ -366,7 +366,7 @@ engine/                       # PURE core — no DOM/Pixi/Electron/ws/node
 │   ├── inventory.ts          # Inventory/weapon-slot helpers
 │   ├── multiplayer.ts        # Multiplayer utility helpers
 │   ├── pathfinding.ts        # A* pathfinding (click-to-move)
-│   ├── repair.ts             # applyRepairAt(), findNearestRepairTarget()
+│   ├── repair.ts             # applyRepairAt()
 │   ├── rng.ts                # Deterministic RNG (+ exported RandomNumberGenerator)
 │   ├── walls.ts              # applyWallDamageAt() for destructible walls
 │   └── wrap.ts               # Toroidal wrap helpers (wrapValue, wrapDelta, …)

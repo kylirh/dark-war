@@ -24,8 +24,6 @@ export type ItemCategory =
 export interface ItemDef {
   name: string;
   category: ItemCategory;
-  /** SPRITE_COORDS key (defaults to the ItemType value). */
-  spriteKey?: string;
   /** Can be found scattered in levels (vs. starter-only / drop-only). */
   findable?: boolean;
   /** Utility bots path to and remove these from the floor. */

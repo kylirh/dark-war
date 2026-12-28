@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ItemType, WeaponType, Player, INVENTORY_TOTAL_SLOTS } from "../types";
 import {
-  isInventoryFull,
   canAddToInventory,
   addToInventory,
   removeFromInventory,
@@ -9,9 +8,7 @@ import {
   getWeaponForSlot,
   getSlotDisplayCount,
   getSlotLabel,
-  getSlotKeyLabel,
   swapInventorySlots,
-  moveInventorySlot,
 } from "./inventory";
 
 function makePlayer(overrides: Partial<Player> = {}): Player {
@@ -29,13 +26,6 @@ function makePlayer(overrides: Partial<Player> = {}): Player {
 }
 
 describe("inventory add/remove", () => {
-  it("reports full only when every slot is occupied", () => {
-    const player = makePlayer();
-    expect(isInventoryFull(player)).toBe(false);
-    player.inventorySlots.forEach((s) => (s.type = ItemType.MEDKIT));
-    expect(isInventoryFull(player)).toBe(true);
-  });
-
   it("places a non-stackable item in the first empty slot", () => {
     const player = makePlayer();
     expect(addToInventory(player, ItemType.PISTOL)).toBe(true);
@@ -175,12 +165,9 @@ describe("slot queries", () => {
     expect(getSlotDisplayCount(player, 3)).toBeNull(); // CTDM has no count or meter
   });
 
-  it("labels items and slot keys", () => {
+  it("labels items", () => {
     expect(getSlotLabel(ItemType.LAND_MINE)).toBe("Land Mine");
     expect(getSlotLabel(null)).toBe("");
-    expect(getSlotKeyLabel(0)).toBe("1");
-    expect(getSlotKeyLabel(9)).toBe("0");
-    expect(getSlotKeyLabel(99)).toBe("");
   });
 });
 
@@ -194,27 +181,10 @@ describe("slot movement", () => {
     expect(player.inventorySlots[5].type).toBe(ItemType.PISTOL);
   });
 
-  it("moves an item into an empty slot, leaving the source empty", () => {
-    const player = makePlayer();
-    player.inventorySlots[0].type = ItemType.PISTOL;
-    moveInventorySlot(player, 0, 10);
-    expect(player.inventorySlots[0].type).toBeNull();
-    expect(player.inventorySlots[10].type).toBe(ItemType.PISTOL);
-  });
-
-  it("swaps when moving onto an occupied slot", () => {
-    const player = makePlayer();
-    player.inventorySlots[0].type = ItemType.PISTOL;
-    player.inventorySlots[1].type = ItemType.MEDKIT;
-    moveInventorySlot(player, 0, 1);
-    expect(player.inventorySlots[0].type).toBe(ItemType.MEDKIT);
-    expect(player.inventorySlots[1].type).toBe(ItemType.PISTOL);
-  });
-
   it("ignores out-of-range indices", () => {
     const player = makePlayer();
     player.inventorySlots[0].type = ItemType.PISTOL;
-    expect(() => moveInventorySlot(player, 0, 999)).not.toThrow();
+    expect(() => swapInventorySlots(player, 0, 999)).not.toThrow();
     expect(() => swapInventorySlots(player, -1, 0)).not.toThrow();
     expect(player.inventorySlots[0].type).toBe(ItemType.PISTOL);
   });

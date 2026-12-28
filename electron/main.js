@@ -410,7 +410,6 @@ ipcMain.handle("window:game-ready", async (event) => {
 // ─── Save IPC ────────────────────────────────────────────────────────────────────
 
 const SAVE_DIR = app.getPath("userData");
-const SAVE_FILE = path.join(SAVE_DIR, "darkwar-save.json");
 const SAVE_SLOT_COUNT = 8;
 const SAVE_SLOT_DIR = path.join(SAVE_DIR, "saves");
 
@@ -424,26 +423,6 @@ function saveSlotFile(slot) {
   }
   return path.join(SAVE_SLOT_DIR, `slot-${slot + 1}.json`);
 }
-
-ipcMain.handle("save:write", async (_evt, dataStr) => {
-  try {
-    await fs.promises.mkdir(SAVE_DIR, { recursive: true });
-    await fs.promises.writeFile(SAVE_FILE, dataStr, "utf8");
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-ipcMain.handle("save:read", async () => {
-  try {
-    const data = await fs.promises.readFile(SAVE_FILE, "utf8");
-    return { ok: true, data };
-  } catch (e) {
-    if (e.code === "ENOENT") return { ok: true, data: null };
-    return { ok: false, error: e.message };
-  }
-});
 
 ipcMain.handle("save:list", async () => {
   try {
@@ -524,11 +503,6 @@ ipcMain.handle(
         resume,
       );
 
-      // Notify renderer when server exits unexpectedly
-      serverManager.onExit((code) => {
-        mainWindow?.webContents.send("server:exited", { code });
-      });
-
       return { ok: true, port: actualPort };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -553,11 +527,6 @@ ipcMain.handle("server:stop", async () => {
     return { ok: false, error: e.message };
   }
 });
-
-ipcMain.handle("server:status", () => ({
-  running: serverManager.isRunning(),
-  port: serverManager.getPort(),
-}));
 
 ipcMain.handle("server:get-local-ips", () => getLocalIps());
 

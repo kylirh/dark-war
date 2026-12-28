@@ -9,7 +9,6 @@ import {
   doorAutotileCoordinate,
   holeAutotileCoordinate,
   PLAYER_IDLE_FRAMES,
-  PLAYER_WALK_FRAMES,
   SPRITE_COORDS,
   wallAutotileCoordinate,
 } from "./sprites";
@@ -55,10 +54,6 @@ describe("autotile sprite coordinates", () => {
   });
 
   it("maps each horizontal direction to its stable directional drawing", () => {
-    expect(PLAYER_WALK_FRAMES.left).toEqual([SPRITE_COORDS.player_walk_side_2]);
-    expect(PLAYER_WALK_FRAMES.right).toEqual([
-      SPRITE_COORDS.player_walk_side_1,
-    ]);
     expect(PLAYER_IDLE_FRAMES.left).toEqual(SPRITE_COORDS.player_walk_side_2);
     expect(PLAYER_IDLE_FRAMES.right).toEqual(SPRITE_COORDS.player_walk_side_1);
   });
