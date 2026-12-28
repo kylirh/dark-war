@@ -99,7 +99,7 @@ floors 1, 4 and 6 on a four-core Linux machine with software rendering.
 | Measure                                    | Budget | Measured          |
 | ------------------------------------------ | ------ | ----------------- |
 | Downloaded before the title screen settles | 3 MB   | 2.6 MB            |
-| Script, compressed                         | 400 KB | 347 KB            |
+| Script, compressed                         | 400 KB | 357 KB            |
 | Script time per frame, 95th percentile     | 8 ms   | 2 ms (worst 4.5)  |
 | Script heap at any point in the session    | 150 MB | 33–58 MB, no rise |
 | Page elements after 30 minutes             | 1,500  | 1,211             |

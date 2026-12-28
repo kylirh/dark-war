@@ -107,7 +107,7 @@
               "value": "loot.cave-rest-stop"
             }
           ],
-          "x": 192,
+          "x": 256,
           "y": 160
         },
         {
@@ -128,8 +128,8 @@
               "value": "caves"
             }
           ],
-          "x": 32,
-          "y": 160
+          "x": 64,
+          "y": 224
         },
         {
           "class": "require",

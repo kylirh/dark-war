@@ -243,15 +243,6 @@ class MusicPlayer {
   }
 
   /**
-   * Pause generation without destroying the graph.
-   */
-  public pause(): void {
-    this._playing = false;
-    this.stopScheduler();
-    this.audioContext?.suspend().catch(() => {});
-  }
-
-  /**
    * Set master music volume.
    */
   public setVolume(v: number): void {
@@ -262,14 +253,6 @@ class MusicPlayer {
       this.audioContext.currentTime,
       0.08,
     );
-  }
-
-  public getVolume(): number {
-    return this.volume;
-  }
-
-  public isPlaying(): boolean {
-    return this._playing;
   }
 
   /**
@@ -391,6 +374,10 @@ class MusicPlayer {
   ): MusicScene {
     if (state.player.hp <= 0) return "death";
     if (state.levelKind === "outside" || state.depth === 0) {
+      return "outside-peaceful";
+    }
+    // Caves, mines and open country are only tense when something is hunting.
+    if (state.worldSpaceId !== "megacorp" && combatIntensity <= 0.12) {
       return "outside-peaceful";
     }
     if (enemyCount === 0 && explorationRatio > 0.88) {
@@ -840,12 +827,6 @@ class MusicPlayer {
   private startScheduler(): void {
     if (this.schedulerId !== null) return;
     this.schedulerId = window.setInterval(() => this.scheduleAhead(), 90);
-  }
-
-  private stopScheduler(): void {
-    if (this.schedulerId === null) return;
-    window.clearInterval(this.schedulerId);
-    this.schedulerId = null;
   }
 
   private scheduleAhead(): void {

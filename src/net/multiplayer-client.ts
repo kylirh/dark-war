@@ -83,7 +83,6 @@ export class MultiplayerClient {
   private reconnectTimer: number | null = null;
   private shouldReconnect = true;
   private localPlayerId: string | null = null;
-  private isHost = false;
   // Monotonic id stamped on every input so the server can tell us which of
   // our inputs it has processed (drives client-side reconciliation).
   private inputSeq = 0;
@@ -229,7 +228,6 @@ export class MultiplayerClient {
     this.socket.addEventListener("close", (event) => {
       this.socket = null;
       this.localPlayerId = null;
-      this.isHost = false;
       if (event.code === 1008) this.shouldReconnect = false;
       this.onDisconnectedCallback?.(this.shouldReconnect);
       if (event.code === 1008) {
@@ -284,14 +282,6 @@ export class MultiplayerClient {
 
   public getLocalPlayerId(): string | null {
     return this.localPlayerId;
-  }
-
-  public getIsHost(): boolean {
-    return this.isHost;
-  }
-
-  public isConnected(): boolean {
-    return this.socket !== null && this.socket.readyState === WebSocket.OPEN;
   }
 
   // ── Callbacks ────────────────────────────────────────────────────────────────
@@ -371,10 +361,6 @@ export class MultiplayerClient {
     this.send({ type: "start_game" });
   }
 
-  public setName(name: string): void {
-    this.send({ type: "set_name", name });
-  }
-
   // ── Private ──────────────────────────────────────────────────────────────────
 
   private send(payload: unknown): void {
@@ -442,7 +428,6 @@ export class MultiplayerClient {
         return;
       }
       this.localPlayerId = message.playerId;
-      this.isHost = message.isHost;
       this.inputSeq = 0;
       this.lastAckedSeq = 0;
       this.stateBaseline = null;
@@ -492,6 +477,9 @@ export class MultiplayerClient {
       if (
         message.epoch !== this.flightMode?.epoch ||
         !Number.isSafeInteger(message.tick) ||
+        (message.clockTicks !== undefined &&
+          (!Number.isSafeInteger(message.clockTicks) ||
+            message.clockTicks < 0)) ||
         (message.rocks !== undefined &&
           (!validFlightRocks(message.rocks) ||
             !Array.isArray(message.rockRemovals) ||

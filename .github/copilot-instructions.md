@@ -163,7 +163,7 @@ npm test                       # Vitest unit suite once
 npm run test:watch
 
 # Builds
-npm run build:ts               # Build server bundle, tsc, and web/electron bundle
+npm run build:ts               # Build server bundle, type-check client, bundle with Vite
 npm run build:web              # Static browser client
 npm run build                  # Electron distributables
 

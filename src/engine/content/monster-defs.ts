@@ -49,8 +49,6 @@ export interface MonsterFlags {
 }
 
 export interface MonsterDef {
-  /** SPRITE_COORDS key (defaults to the MonsterType value). */
-  spriteKey?: string;
   behavior: MonsterBehavior;
   baseHp: number;
   hpPerDepth: number;

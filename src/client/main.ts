@@ -317,7 +317,6 @@ declare global {
       onSaveGame: (callback: () => void) => void;
       onLoadGame: (callback: () => void) => void;
       onSoundSettings: (callback: () => void) => void;
-      onAbout: (callback: () => void) => void;
       onAboutGame: (callback: () => void) => void;
       // Window control
       closeWindow: () => void;
@@ -350,11 +349,7 @@ declare global {
         resume?: boolean,
       ) => Promise<{ ok: boolean; port?: number; error?: string }>;
       serverStop: () => Promise<{ ok: boolean; error?: string }>;
-      serverStatus: () => Promise<{ running: boolean; port: number | null }>;
       serverGetLocalIps: () => Promise<string[]>;
-      onServerExited: (
-        callback: (data: { code: number | null }) => void,
-      ) => void;
       // Multiplayer: LAN discovery
       discoveryStartBroadcast: (info: {
         name: string;
@@ -949,9 +944,6 @@ class DarkWar {
     if (window.native?.onSoundSettings) {
       window.native.onSoundSettings(() => this.handleOpenInventory("settings"));
     }
-    if (window.native?.onAbout) {
-      window.native.onAbout(() => this.gameMenu.openAboutDialog());
-    }
     if (window.native?.onAboutGame) {
       window.native.onAboutGame(() => this.gameMenu.openAboutDialog());
     }
@@ -1221,6 +1213,8 @@ class DarkWar {
     });
 
     client.onFlightObjects((message) => {
+      if (message.clockTicks !== undefined)
+        this.game.getState().clock.ticks = message.clockTicks;
       this.flight?.updateObjects(message);
     });
 
@@ -2253,6 +2247,11 @@ class DarkWar {
     if (this.flight) {
       Sound.hoverMotor();
       this.renderer.renderFlight(this.flight, alpha);
+      // Ground placement and health do not apply to a pilot in space.
+      this.hudLayout.update(null);
+      this.ui.clearCriticalHealth();
+      // The clock stays on screen and keeps running during a flight.
+      this.ui.updateClock(this.game.getState());
       return;
     }
     const state = this.game.getState();
@@ -4260,6 +4259,7 @@ class DarkWar {
     this.inputHandler.dispose();
     this.mouseTracker.destroy();
     this.worldMap.dispose();
+    this.hudLayout.dispose();
     this.multiplayerClient?.disconnect();
 
     if (this.gameCanvas) {
@@ -4586,9 +4586,6 @@ class MainMenuApp implements DarkWarApplication {
     });
     window.native?.onSoundSettings?.(() => {
       if (!this.disposed) this.gameMenu.openSoundDialog();
-    });
-    window.native?.onAbout?.(() => {
-      if (!this.disposed) this.gameMenu.openAboutDialog();
     });
     window.native?.onAboutGame?.(() => {
       if (!this.disposed) this.gameMenu.openAboutDialog();

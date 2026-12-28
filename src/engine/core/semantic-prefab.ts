@@ -82,10 +82,6 @@ export function semanticPrefab(key: string): SemanticPrefab {
   return prefab;
 }
 
-export function prefabKeys(): readonly string[] {
-  return [...PREFABS.keys()].sort();
-}
-
 /** Stamp a prefab after validating bounds, transform policy, and requirements. */
 export function stampSemanticPrefab(
   plane: WorldPlane,

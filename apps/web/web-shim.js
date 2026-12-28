@@ -19,7 +19,7 @@
   };
 
   const OLD_SAVE_PREFIX = "dark-war:save:";
-  const SLOT_COUNT = 12;
+  const SLOT_COUNT = 8;
 
   /**
    * Saves grow by roughly 175 KB per visited level, so a few long games would
@@ -136,7 +136,6 @@
     onLoadGame: () => {},
     onAboutGame: () => {},
     onSoundSettings: () => {},
-    onAbout: () => {},
 
     // ── Window control → browser Fullscreen API / no-ops ─────────────────────
     closeWindow: () => {},
@@ -169,9 +168,7 @@
         "Hosting a game isn't available in the web build — join a server by address.",
     }),
     serverStop: async () => ({ ok: true }),
-    serverStatus: async () => ({ running: false }),
     serverGetLocalIps: async () => [],
-    onServerExited: () => {},
     discoveryStartBroadcast: async () => {},
     discoveryUpdateBroadcast: async () => {},
     discoveryStopBroadcast: async () => {},

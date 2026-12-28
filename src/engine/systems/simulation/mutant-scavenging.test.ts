@@ -4,7 +4,6 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { SoundEffect } from "../../content/sound-effects";
 import { Game } from "../../core/game";
 import { ItemEntity } from "../../entities/item-entity";
 import { MonsterEntity } from "../../entities/monster-entity";
@@ -50,11 +49,7 @@ describe("combat cleanup", () => {
     updateMonsterSteering(state);
 
     expect(state.entities.some((entity) => entity.id === bone.id)).toBe(true);
-    expect(
-      state.pendingSounds.some(
-        (sound) => sound.effect === SoundEffect.MUTANT_EAT,
-      ),
-    ).toBe(false);
+    expect(state.pendingSounds).toEqual([]);
   });
 
   it.each([

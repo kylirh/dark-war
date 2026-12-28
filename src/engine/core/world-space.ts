@@ -25,7 +25,6 @@ export interface WorldPortal {
   readonly kind: PortalKind;
   readonly source: WorldPortalSource;
   readonly destination: WorldPortalDestination;
-  readonly oneWay?: boolean;
 }
 
 export function portalAt(

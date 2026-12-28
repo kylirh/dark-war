@@ -157,7 +157,6 @@ export const FLIGHT_DOCKS = {
 } as const;
 
 export type FlightDockId = keyof typeof FLIGHT_DOCKS;
-export type FlightDock = (typeof FLIGHT_DOCKS)[FlightDockId];
 export const OPEN_DOCKS: readonly FlightDockId[] = [
   "baddlar",
   "lantern",

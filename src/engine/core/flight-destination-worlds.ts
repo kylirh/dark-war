@@ -2,7 +2,8 @@
 import { FLIGHT_DOCKS, FlightDockId } from "../flight/flight-content";
 import { SignPlacement, TileType } from "../types";
 import type { AuthoredWorldPlaneData } from "./world-space-content";
-import { worldAddressKey } from "./world-space";
+import { UPPER_MINE_ADDRESS } from "./area-regions";
+import { worldAddressKey, WorldPortal } from "./world-space";
 import {
   createWorldPlaneFromTiles,
   FixtureType,
@@ -11,6 +12,8 @@ import {
 } from "./world-semantics";
 
 export const JENIVICE_BRIDGE = [50, 15] as const;
+/** The mine shaft in the western crater, also the stairs of its top level. */
+export const XENNON_MINE_ENTRANCE = [11, 23] as const;
 
 export const PORT_CONSOLES: Readonly<
   Record<FlightDockId, readonly [number, number]>
@@ -151,6 +154,7 @@ export function createFlightDestination(
     });
     return { id: `${dock}:${name}`, definitionId: `spaceport.${name}`, x, y };
   };
+  const portals: WorldPortal[] = [];
   const signs = [
     addSign("concourse", consoleX, consoleY),
     addSign(`market-${dock}`, consoleX + 3, consoleY),
@@ -178,6 +182,24 @@ export function createFlightDestination(
     for (let x = 4; x <= 12; x++)
       plane.editCell(x, 14, { ground: GroundType.ASPHALT });
     signs.push(addSign("moon-tram", 8, 15), addSign("moon-relay", 47, 15));
+    const [mineX, mineY] = XENNON_MINE_ENTRANCE;
+    for (let y = mineY - 1; y <= mineY + 2; y++)
+      for (let x = 9; x <= mineX + 1; x++)
+        plane.editCell(x, y, {
+          ground: GroundType.SIDEWALK,
+          structure: StructureType.NONE,
+        });
+    plane.editCell(mineX, mineY, {
+      ground: GroundType.FLOOR,
+      fixture: FixtureType.CAVE_MOUTH,
+    });
+    signs.push(addSign("moon-mine", mineX - 2, mineY + 2));
+    portals.push({
+      id: "xennon/surface:mine",
+      kind: "cave-mouth",
+      source: { ...address, x: mineX, y: mineY },
+      destination: { ...UPPER_MINE_ADDRESS, entry: "stairs-up" },
+    });
   }
   return {
     address,
@@ -190,7 +212,7 @@ export function createFlightDestination(
     stairsUp: start,
     stairsDown: start,
     worldPlane: plane,
-    portals: [],
+    portals,
     signs,
   };
 }

@@ -6,7 +6,7 @@ import {
   stepFlight,
 } from "../src/engine/flight/flight-world";
 import { decodeFlightFrame, FlightFrame } from "../src/net/flight-snapshot";
-import type { FlightMode } from "../src/net/flight-input";
+import type { FlightMode, FlightObjects } from "../src/net/flight-input";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,6 +103,7 @@ it("uses the ordered flight stream for a boarded pilot and applies intents on se
   const room = new RoomSession("pilot", () => {}, directory);
   let mode: FlightMode | undefined;
   let frame: FlightFrame | undefined;
+  const clocks: number[] = [];
   const socket = {
     readyState: WebSocket.OPEN,
     bufferedAmount: 0,
@@ -113,6 +114,10 @@ it("uses the ordered flight stream for a boarded pilot and applies intents on se
       }
       const message = JSON.parse(raw) as { type: string };
       if (message.type === "flight_mode") mode = message as FlightMode;
+      if (message.type === "flight_objects") {
+        const { clockTicks } = message as FlightObjects;
+        if (clockTicks !== undefined) clocks.push(clockTicks);
+      }
     },
   } as WebSocket;
   const send = (message: object): void =>
@@ -172,6 +177,12 @@ it("uses the ordered flight stream for a boarded pilot and applies intents on se
     });
     vi.advanceTimersByTime(50);
     expect(frame?.ack).toBe(133);
+    // Flying pilots get no ground state, so the shared clock must reach them here.
+    expect(clocks).toHaveLength(1);
+    vi.advanceTimersByTime(5000);
+    expect(clocks.length).toBeGreaterThan(3);
+    expect(clocks.length).toBeLessThan(8);
+    expect(clocks.at(-1)! - clocks[0]).toBeGreaterThan(60);
   } finally {
     room.removeClient(socket);
     await room.checkpoint();
@@ -185,6 +196,8 @@ it("lands two pilots at independent safe cells, skipping a stalled recipient and
   const dock = FLIGHT_DOCKS.jenivice;
   const game = new Game({ mode: "online", worldSeed: 432 });
   game.resetToWorld(FLIGHT_DOCKS.baddlar.address);
+  const savedTicks = 50_000;
+  game.getState().clock.ticks = savedTicks;
   const credentials = ["c".repeat(64), "d".repeat(64)];
   const pilots = credentials.map((token, index) => {
     const player = game.addNetworkPlayer(`dock-pilot-${index}`);
@@ -211,6 +224,7 @@ it("lands two pilots at independent safe cells, skipping a stalled recipient and
       mode?: FlightMode;
       frame?: FlightFrame;
       state?: SerializedState;
+      clockTicks?: number;
     } = {};
     const transport = {
       readyState: WebSocket.OPEN,
@@ -222,6 +236,8 @@ it("lands two pilots at independent safe cells, skipping a stalled recipient and
         }
         const data = JSON.parse(raw);
         if (data.type === "flight_mode") received.mode = data;
+        if (data.type === "flight_objects")
+          received.clockTicks ??= data.clockTicks;
         if (data.type === "state_full") received.state = data.state;
       },
     };
@@ -240,6 +256,9 @@ it("lands two pilots at independent safe cells, skipping a stalled recipient and
   try {
     a.send({ type: "start_game" });
     vi.advanceTimersByTime(50);
+    // A pilot who joins mid-flight gets the time without any ground state.
+    expect(b.received.state).toBeUndefined();
+    expect(b.received.clockTicks).toBe(savedTicks);
     const baseline = b.received.frame!.seq;
     b.transport.bufferedAmount = 300 * 1024;
     vi.advanceTimersByTime(100);

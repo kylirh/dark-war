@@ -112,7 +112,6 @@ export enum SoundEffect {
   UTILITY_BOT_CLEAN_2 = "utility-bot-clean-2",
   MACRO_METAL_SWORD_1 = "macro-metal-sword-1",
   MACRO_METAL_SWORD_2 = "macro-metal-sword-2",
-  MUTANT_EAT = "mutant-eat",
   MISS = "miss",
   VIBRA_SWORD_1 = "vibra-sword-1",
   VIBRA_SWORD_2 = "vibra-sword-2",

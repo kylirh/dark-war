@@ -518,7 +518,7 @@ async function soloChecks(site) {
 
   await check("sound effects decode", async () => {
     const outcome = await browser.eval(`() => new Promise((resolve) => {
-      const names = ["reload", "laser-4", "explosion-lamb"], result = {};
+      const names = ["reload", "laser-4", "vibra-sword-1"], result = {};
       let left = names.length;
       for (const name of names) {
         const audio = new Audio("assets/sounds/" + name + ".ogg");

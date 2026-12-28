@@ -1,3 +1,4 @@
+import { planeBelow } from "../core/area-regions";
 import { protectRepairSite } from "../systems/vehicle-recovery";
 import {
   FLOOR_MAX_DAMAGE,
@@ -52,6 +53,13 @@ export function applyWallDamageAtIndex(
   const isWallLike = isWallLikeTile(tile);
 
   if (!isWallLike && !isFloor) return false;
+  // Bedrock has no plane below it, so its floor never wears through.
+  if (
+    isFloor &&
+    planeBelow({ spaceId: state.worldSpaceId, planeId: state.worldPlaneId }) ===
+      null
+  )
+    return false;
 
   const current = getStateDamageAtIndex(state, tileIndex);
   const maxDamage = isFloor ? FLOOR_MAX_DAMAGE : WALL_MAX_DAMAGE;
