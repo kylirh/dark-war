@@ -2253,6 +2253,8 @@ class DarkWar {
     if (this.flight) {
       Sound.hoverMotor();
       this.renderer.renderFlight(this.flight, alpha);
+      // The clock stays on screen and keeps running during a flight.
+      this.ui.updateClock(this.game.getState());
       return;
     }
     const state = this.game.getState();

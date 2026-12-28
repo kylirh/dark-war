@@ -30,8 +30,8 @@ Saves, keyframes and deltas carry `clock.ticks`.
 
 ## How it looks
 
-The top-right display shows the phase, time and date on every ground plane, with
-a different icon and word for each phase. `/time dawn|day|dusk|night` skips ahead
+The top-right display shows the phase, time and date on every ground plane and in
+flight, with a different icon and word for each phase. `/time dawn|day|dusk|night` skips ahead
 in solo play.
 
 `src/client/systems/daylight.ts` holds the color and lamp curves.
