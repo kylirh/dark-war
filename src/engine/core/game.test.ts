@@ -1,3 +1,4 @@
+import { queuePrivateSound } from "../utils/sound-cues";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Game } from "./game";
 import {
@@ -523,15 +524,9 @@ describe("Game multiplayer player management", () => {
       .getState()
       .pendingSounds.push(
         { effect: SoundEffect.SHOOT, sourceId: "p1" },
-        { effect: SoundEffect.LASER_SHOOT_1, sourceId: "p1" },
-        { effect: SoundEffect.LASER_SHOOT_2, sourceId: "p1" },
-        { effect: SoundEffect.LASER_SHOOT_3, sourceId: "p1" },
-        { effect: SoundEffect.LASER_SHOOT_4, sourceId: "p1" },
-        { effect: SoundEffect.SMG_SHOOT_1, sourceId: "p1" },
-        { effect: SoundEffect.SMG_SHOOT_2, sourceId: "p1" },
-        { effect: SoundEffect.SHOTGUN_BLAST_1, sourceId: "p1" },
-        { effect: SoundEffect.SHOTGUN_BLAST_2, sourceId: "p1" },
-        { effect: SoundEffect.SHOTGUN_BLAST_3, sourceId: "p1" },
+        { effect: SoundEffect.LASER_SHOOT, sourceId: "p1" },
+        { effect: SoundEffect.SMG_SHOOT, sourceId: "p1" },
+        { effect: SoundEffect.SHOTGUN_BLAST, sourceId: "p1" },
       );
 
     const effectsFor = (playerId: string): string[] =>
@@ -540,19 +535,47 @@ describe("Game multiplayer player management", () => {
       );
     const weaponSounds = [
       SoundEffect.SHOOT,
-      SoundEffect.LASER_SHOOT_1,
-      SoundEffect.LASER_SHOOT_2,
-      SoundEffect.LASER_SHOOT_3,
-      SoundEffect.LASER_SHOOT_4,
-      SoundEffect.SMG_SHOOT_1,
-      SoundEffect.SMG_SHOOT_2,
-      SoundEffect.SHOTGUN_BLAST_1,
-      SoundEffect.SHOTGUN_BLAST_2,
-      SoundEffect.SHOTGUN_BLAST_3,
+      SoundEffect.LASER_SHOOT,
+      SoundEffect.SMG_SHOOT,
+      SoundEffect.SHOTGUN_BLAST,
     ];
 
     expect(effectsFor("p1")).toEqual([]);
     expect(effectsFor("p2")).toEqual(expect.arrayContaining(weaponSounds));
+  });
+
+  it("sends the shooter cues their client did not predict", () => {
+    const game = new Game({ mode: "online" });
+    game.reset(1);
+    game.addNetworkPlayer("p1");
+    game
+      .getState()
+      .pendingSounds.push(
+        { effect: SoundEffect.THROW, sourceId: "p1" },
+        { effect: SoundEffect.DRY_FIRE, sourceId: "p1" },
+      );
+
+    const effects = (game.serializeForPlayer("p1").sounds ?? []).map(
+      (sound) => sound.effect,
+    );
+    expect(effects).toEqual(
+      expect.arrayContaining([SoundEffect.THROW, SoundEffect.DRY_FIRE]),
+    );
+  });
+
+  it("sends a private cue only to its audience, without naming it", () => {
+    const game = new Game({ mode: "online" });
+    game.reset(1);
+    game.addNetworkPlayer("p1");
+    game.addNetworkPlayer("p2");
+    queuePrivateSound(game.getState(), SoundEffect.DENIED, "p1");
+
+    const denied = (playerId: string) =>
+      (game.serializeForPlayer(playerId).sounds ?? []).filter(
+        (sound) => sound.effect === SoundEffect.DENIED,
+      );
+    expect(denied("p1")).toEqual([{ effect: SoundEffect.DENIED }]);
+    expect(denied("p2")).toEqual([]);
   });
 
   it("preserves spatial sound metadata for network clients", () => {

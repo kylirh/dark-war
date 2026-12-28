@@ -4,6 +4,7 @@ import type { HullId } from "./flight/flight-content";
 import type { PilotProgress } from "./flight/pilot-progress";
 // Type-only imports: concrete classes live in core/. Imported as types so
 // types.ts stays free of runtime dependencies.
+import type { SoundEffect } from "./content/sound-effects";
 import type { EntityManager } from "./core/entity-manager";
 import type { TileSource } from "./core/tile-source";
 
@@ -556,6 +557,8 @@ export interface Monster extends BaseEntity {
   dogVocalTargetId?: string;
   /** Simulation tick of this Wild Dog's most recent vocalization. */
   lastDogVocalTick?: number;
+  /** Last time this creature voiced noticing a player. */
+  lastAlertVoiceTick?: number;
   /** Simulation tick of this friendly dog's most recent whimper. */
   lastDogWhimperTick?: number;
   /** Simulation tick of this Snagglepuss's most recent ambient mutter. */
@@ -658,10 +661,12 @@ export type Entity =
 
 /** A sound queued by the simulation, optionally positioned in the game world. */
 export interface SoundCue {
-  effect: string;
+  effect: SoundEffect;
   worldX?: number;
   worldY?: number;
   sourceId?: string;
+  /** When set, only these players hear the cue. */
+  audiencePlayerIds?: string[];
   /** Overrides the normal 18-tile spatial-audio falloff distance. */
   maxDistancePx?: number;
   /** Volume retained at and beyond maxDistancePx, from 0 to 1. */
@@ -715,6 +720,8 @@ export const REAL_TIME_SPEED = 1.0; // 100% base speed for real-time
 export const TIME_SCALE_TRANSITION_SPEED = 0.05; // Interpolation speed per frame
 // Multiplayer runs at a fixed, slightly-relaxed real-time pace (no CTDM).
 export const ONLINE_TIME_SCALE = 0.8;
+/** Offline speed whenever the CTDM is not slowing time. */
+export const OFFLINE_TIME_SCALE = 0.85;
 
 export interface SimulationState {
   nowTick: number;

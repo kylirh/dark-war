@@ -10,28 +10,9 @@ import { stepSimulationTick } from "./tick";
 import { updateMonsterSteering } from "./ai";
 import { SoundEffect } from "../../content/sound-effects";
 
-const DOG_VOCALS = new Set<string>([
-  SoundEffect.DOG_VOCAL_1,
-  SoundEffect.DOG_VOCAL_2,
-  SoundEffect.DOG_VOCAL_3,
-  SoundEffect.DOG_VOCAL_4,
-  SoundEffect.DOG_VOCAL_5,
-  SoundEffect.DOG_VOCAL_6,
-  SoundEffect.DOG_VOCAL_7,
-  SoundEffect.DOG_VOCAL_8,
-  SoundEffect.DOG_VOCAL_9,
-  SoundEffect.DOG_VOCAL_10,
-]);
-const DOG_EATING_SOUNDS = new Set<string>([
-  SoundEffect.DOG_EAT_1,
-  SoundEffect.DOG_EAT_2,
-]);
-const DOG_WHIMPER_SOUNDS = new Set<string>([
-  SoundEffect.DOG_WIMPER_1,
-  SoundEffect.DOG_WIMPER_2,
-  SoundEffect.DOG_WIMPER_3,
-  SoundEffect.DOG_WIMPER_4,
-]);
+const DOG_VOCALS = new Set<string>([SoundEffect.DOG_VOCAL]);
+const DOG_EATING_SOUNDS = new Set<string>([SoundEffect.DOG_EAT]);
+const DOG_WHIMPER_SOUNDS = new Set<string>([SoundEffect.DOG_WIMPER]);
 
 function hasDogVocal(state: ReturnType<Game["getState"]>): boolean {
   return state.pendingSounds.some((sound) => DOG_VOCALS.has(sound.effect));

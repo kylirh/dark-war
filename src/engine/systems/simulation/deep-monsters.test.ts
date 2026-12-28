@@ -61,16 +61,7 @@ describe("dreadnaught smashes through walls", () => {
       7,
     );
     state.entityManager.spawn(dreadnaught);
-    const dreadnaughtSounds = new Set<SoundEffect>([
-      SoundEffect.DREADNAUGHT_1,
-      SoundEffect.DREADNAUGHT_2,
-      SoundEffect.DREADNAUGHT_3,
-      SoundEffect.DREADNAUGHT_4,
-      SoundEffect.DREADNAUGHT_5,
-      SoundEffect.DREADNAUGHT_6,
-      SoundEffect.DREADNAUGHT_7,
-      SoundEffect.DREADNAUGHT_8,
-    ]);
+    const dreadnaughtSounds = new Set<SoundEffect>([SoundEffect.DREADNAUGHT]);
 
     updateMonsterSteering(state);
 

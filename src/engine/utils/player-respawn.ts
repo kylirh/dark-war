@@ -15,6 +15,8 @@ import {
   STACKABLE_ITEMS_SET,
   WeaponType,
 } from "../types";
+import { SoundEffect } from "../content/sound-effects";
+import { queueWorldSound } from "./sound-cues";
 import { ItemEntity } from "../entities/item-entity";
 
 const CORE_DEVICE_TYPES = new Set<ItemType>([
@@ -68,6 +70,8 @@ export function dropPlayerInventoryOnDeath(
   player: Player,
 ): number {
   if (player.inventoryDroppedOnDeath) return 0;
+  // Settled once per death, whichever path gets here first.
+  queueWorldSound(state, SoundEffect.PLAYER_DEATH, player);
 
   const slotTypes = new Map<ItemType, number>();
   for (const slot of player.inventorySlots) {

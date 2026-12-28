@@ -31,16 +31,16 @@ Codex has since agreed to the revised plan.
 - [x] Audit the current audio and draft the plan
 - [x] First Codex plan review
 - [x] Codex confirms the revised plan (agreed, no blockers)
-- [ ] Prove Electron playback and Ogg Opus encoding
-- [ ] Generate effects, ambience and music
-- [ ] Encode, level and check every file
-- [ ] Migrate IDs, protocol 38, audience filter
-- [ ] New playback layer, footsteps, ambience, motor, UI
-- [ ] Fix the event mappings below
-- [ ] Music director and recorded score
-- [ ] Generative ensemble
-- [ ] Tests, type-check, `npm run build:ts`, real-app check
-- [ ] Codex code review and fixes
+- [x] Prove Electron playback and Ogg Opus encoding
+- [x] Generate effects, ambience and music
+- [x] Encode, level and check every file
+- [x] Migrate IDs, protocol 38, audience filter
+- [x] New playback layer, footsteps, ambience, motor, UI
+- [x] Fix the event mappings below
+- [x] Music director and recorded score
+- [x] Generative ensemble
+- [x] Tests, type-check, `npm run build:ts`, real-app check
+- [ ] Codex code review and fixes (first round fixed, second round pending)
 - [ ] Pull request, green CI, merge
 
 ## Event mappings to fix

@@ -33,7 +33,7 @@ not the default mood. Nothing here may affect the simulation.
 - World cues carry a position. Private feedback (empty clicks, inventory, own
   pickups) carries `audiencePlayerIds`, filtered per player like callouts.
   Without one of these, everyone on the plane hears a cue at full volume.
-- Per-creature alert, attack and death voices live in a content table. Creatures
+- Per-creature alert and death voices live in a content table. Creatures
   that already have a voice keep it.
 - Client-only presentation, never networked: footsteps by ground type, ambience
   beds (day birds, night insects, office hum, hydroponics, cave, space), a water
@@ -68,7 +68,7 @@ A mix of recorded and generative music, chosen by one director.
   ambience, music director, composer, instruments, score player.
 - `tools/audio/`: prompt manifest and the encoder that trims, levels and writes
   Ogg Opus. It runs in the repo's Electron, so no new dependency.
-- Budget: about 25 MB of music at 96 kbps, streamed on demand; effects preload.
+- Budget: about 28 MB of music at 96 kbps, streamed on demand; effects preload.
 
 - Prove playback first: measure real output from the Electron `file://` page for
   `fetch` + `decodeAudioData` and for a routed media element before relying on
@@ -79,6 +79,21 @@ A mix of recorded and generative music, chosen by one director.
 
 - Unit tests: every ID and variant has a file, no orphan files, take selection,
   director hysteresis and resume, composer determinism and note ranges, surface
-  mapping, corrected event-to-sound mappings.
+  mapping, corrected event-to-sound mappings, private cues.
 - Measured checks: loudness, clipping, silence and loop seams for every file.
 - The real Electron app and the web build must decode and play every file.
+
+## Adding or replacing audio
+
+1. Add the ID, kind and prompt to `tools/audio/manifest.json`.
+2. Generate takes and save each as `<id>__<anything>.mp3` in a folder outside the
+   repository.
+3. Run `npx electron tools/audio/encode-audio.cjs <folder> --only=<id>`. It trims,
+   levels, seams loops and writes `app/assets/sounds` or `app/assets/music`.
+   Run it with `--check` to measure what ships.
+4. For an effect, add the ID to `SoundEffect` and its take count to
+   `SOUND_VARIANTS`. For music, add the track to `SCENE_TRACKS`.
+
+Encoder levels: effects -12, steps -24, loops -22, ambience -28, music -18
+(K-weighted, relative to full scale). Fine balance per cue is in
+`sound-mix.ts`.

@@ -128,9 +128,7 @@ describe("using the active item", () => {
     use(game);
     expect(player.hp).toBe(16);
     expect(player.itemCounts[ItemType.COOKIE]).toBe(1);
-    expect([SoundEffect.EAT_1, SoundEffect.EAT_2]).toContain(
-      game.getState().pendingSounds.at(-1)?.effect,
-    );
+    expect(game.getState().pendingSounds.at(-1)?.effect).toBe(SoundEffect.EAT);
   });
 
   it("does not consume a cookie when the player has none", () => {
@@ -167,11 +165,7 @@ describe("using the active item", () => {
     expect(
       game
         .getState()
-        .pendingSounds.some(
-          (sound) =>
-            sound.effect === SoundEffect.HEAL_1 ||
-            sound.effect === SoundEffect.HEAL_2,
-        ),
+        .pendingSounds.some((sound) => sound.effect === SoundEffect.HEAL),
     ).toBe(true);
   });
 
@@ -424,7 +418,7 @@ describe("panic button", () => {
     use(game);
 
     expect(state.shouldAscend).toBe(false);
-    expect(state.pendingSounds.at(-1)?.effect).toBe(SoundEffect.CLICK);
+    expect(state.pendingSounds.at(-1)?.effect).toBe(SoundEffect.DENIED);
   });
 
   it("a deployed holowall shrugs off wall damage", () => {
@@ -479,11 +473,7 @@ describe("melee weapon damage tiers", () => {
     expect(robot.hp).toBe(97);
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.HIT_METAL_1 ||
-          sound.effect === SoundEffect.HIT_METAL_2 ||
-          sound.effect === SoundEffect.HIT_METAL_3 ||
-          sound.effect === SoundEffect.HIT_METAL_4,
+        (sound) => sound.effect === SoundEffect.HIT_METAL,
       ),
     ).toBe(true);
   });
@@ -508,15 +498,7 @@ describe("melee weapon damage tiers", () => {
 
     use(game);
     expect(foe.hp).toBe(93); // 100 - 7 (vibra sword)
-    const vibraSwordSounds = new Set<SoundEffect>([
-      SoundEffect.VIBRA_SWORD_1,
-      SoundEffect.VIBRA_SWORD_2,
-      SoundEffect.VIBRA_SWORD_3,
-      SoundEffect.VIBRA_SWORD_4,
-      SoundEffect.VIBRA_SWORD_5,
-      SoundEffect.VIBRA_SWORD_6,
-      SoundEffect.VIBRA_SWORD_7,
-    ]);
+    const vibraSwordSounds = new Set<SoundEffect>([SoundEffect.VIBRA_SWORD]);
     expect(
       state.pendingSounds.some((sound) =>
         vibraSwordSounds.has(sound.effect as SoundEffect),
@@ -533,9 +515,7 @@ describe("melee weapon damage tiers", () => {
     expect(foe.hp).toBe(95);
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.MACRO_METAL_SWORD_1 ||
-          sound.effect === SoundEffect.MACRO_METAL_SWORD_2,
+        (sound) => sound.effect === SoundEffect.MACRO_METAL_SWORD,
       ),
     ).toBe(true);
   });

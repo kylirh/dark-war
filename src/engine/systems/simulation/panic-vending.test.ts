@@ -67,9 +67,7 @@ describe("locked doors", () => {
     );
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.DOOR_FIDDLE_1 ||
-          sound.effect === SoundEffect.DOOR_FIDDLE_2,
+        (sound) => sound.effect === SoundEffect.DOOR_FIDDLE,
       ),
     ).toBe(false);
   });
@@ -99,9 +97,7 @@ describe("locked doors", () => {
     ).toBe(false);
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.DOOR_FIDDLE_1 ||
-          sound.effect === SoundEffect.DOOR_FIDDLE_2,
+        (sound) => sound.effect === SoundEffect.DOOR_FIDDLE,
       ),
     ).toBe(true);
   });

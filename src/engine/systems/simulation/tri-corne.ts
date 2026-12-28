@@ -1,4 +1,6 @@
 /** Individual grazing, flocking, flight and retaliation for surface tri-cornes. */
+import { CREATURE_VOICES } from "../../content/creature-voices";
+import { queueWorldSound } from "../../utils/sound-cues";
 import { TRI_CORNE_MEADOW } from "../../content/tri-cornes";
 import {
   CELL_CONFIG,
@@ -241,6 +243,8 @@ export function reactToTriCorneDamage(
     damage.attack === "melee" ||
     (damage.attack === "projectile" && monster.hp * 3 <= monster.hpMax * 2)
   ) {
+    if (monster.peaceful)
+      queueWorldSound(state, CREATURE_VOICES[monster.type].alert!, monster);
     becomeHostile(
       monster,
       damage.sourceId ?? monster.lastAttackerId,

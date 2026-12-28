@@ -27,10 +27,12 @@ import {
   deterministicChance,
   deterministicChoice,
 } from "../../utils/deterministic-roll";
+import { CREATURE_VOICES } from "../../content/creature-voices";
 import { isRangedMonster, MONSTER_DEFS } from "../../content/monster-defs";
 import { isJunk, ITEM_DEFS } from "../../content/item-defs";
 import { ItemEntity } from "../../entities/item-entity";
 import { SoundEffect } from "../../content/sound-effects";
+import { queueWorldSound } from "../../utils/sound-cues";
 import {
   emitWorldReaction,
   emitWorldTextCallout,
@@ -78,11 +80,6 @@ import {
 // ========================================
 // Utility Bot Helpers
 // ========================================
-
-const UTILITY_BOT_CLEANUP_SOUNDS = [
-  SoundEffect.UTILITY_BOT_CLEAN_1,
-  SoundEffect.UTILITY_BOT_CLEAN_2,
-];
 
 function combatTargetForMonster(
   state: GameState,
@@ -203,7 +200,7 @@ function steerUtilityBot(state: GameState, monster: Monster): void {
       if (jd <= CELL_CONFIG.w * 0.8) {
         state.entityManager.destroy(junk.id); // vacuumed up
         state.pendingSounds.push({
-          effect: RNG.choose(UTILITY_BOT_CLEANUP_SOUNDS),
+          effect: SoundEffect.UTILITY_BOT_CLEAN,
           worldX: m.worldX,
           worldY: m.worldY,
         });
@@ -276,24 +273,6 @@ const SNAGGLEPUSS_MUTTERS = [
   "Mine? Maybe mine.",
   "No tricks. Promise.",
 ];
-const DOG_VOCAL_SOUNDS = [
-  SoundEffect.DOG_VOCAL_1,
-  SoundEffect.DOG_VOCAL_2,
-  SoundEffect.DOG_VOCAL_3,
-  SoundEffect.DOG_VOCAL_4,
-  SoundEffect.DOG_VOCAL_5,
-  SoundEffect.DOG_VOCAL_6,
-  SoundEffect.DOG_VOCAL_7,
-  SoundEffect.DOG_VOCAL_8,
-  SoundEffect.DOG_VOCAL_9,
-  SoundEffect.DOG_VOCAL_10,
-];
-const DOG_WHIMPER_SOUNDS = [
-  SoundEffect.DOG_WIMPER_1,
-  SoundEffect.DOG_WIMPER_2,
-  SoundEffect.DOG_WIMPER_3,
-  SoundEffect.DOG_WIMPER_4,
-];
 
 /** Occasionally emit a spatial mutter while a Snagglepuss is within earshot. */
 function updateSnagglepussMutter(state: GameState, snagglepuss: Monster): void {
@@ -341,38 +320,26 @@ const GIANT_SPIDER_MOVING_COOLDOWN_TICKS = 80;
 const GIANT_SPIDER_IDLE_COOLDOWN_TICKS = 160;
 const GIANT_SPIDER_MOVING_CHANCE = 0.18;
 const GIANT_SPIDER_IDLE_CHANCE = 0.08;
-const GIANT_SPIDER_SOUNDS = [
-  SoundEffect.GIANT_SPIDER_1,
-  SoundEffect.GIANT_SPIDER_2,
-  SoundEffect.GIANT_SPIDER_3,
-  SoundEffect.GIANT_SPIDER_4,
-  SoundEffect.GIANT_SPIDER_5,
-];
 const DREADNAUGHT_AMBIENCE_MIN_INTERVAL_TICKS = 60;
 const DREADNAUGHT_AMBIENCE_INTERVAL_JITTER_TICKS = 61;
 const DREADNAUGHT_MINIMUM_VOLUME_SCALE = 0.65;
-const DREADNAUGHT_SOUNDS = [
-  SoundEffect.DREADNAUGHT_1,
-  SoundEffect.DREADNAUGHT_2,
-  SoundEffect.DREADNAUGHT_3,
-  SoundEffect.DREADNAUGHT_4,
-  SoundEffect.DREADNAUGHT_5,
-  SoundEffect.DREADNAUGHT_6,
-  SoundEffect.DREADNAUGHT_7,
-  SoundEffect.DREADNAUGHT_8,
-];
 const FLUTTERBANG_AMBIENCE_RANGE_PX = CELL_CONFIG.w * 18;
 const FLUTTERBANG_AMBIENCE_MIN_INTERVAL_TICKS = 30;
 const FLUTTERBANG_AMBIENCE_INTERVAL_JITTER_TICKS = 31;
 const ICKY_LUMP_MOVEMENT_RANGE_PX = CELL_CONFIG.w * 16;
 const ICKY_LUMP_MOVEMENT_COOLDOWN_TICKS = 100;
 const ICKY_LUMP_MOVEMENT_CHANCE = 0.15;
-const ICKY_LUMP_MOVEMENT_SOUNDS = [
-  SoundEffect.ICKY_LUMP_MOVE_1,
-  SoundEffect.ICKY_LUMP_MOVE_2,
-  SoundEffect.ICKY_LUMP_MOVE_3,
-  SoundEffect.ICKY_LUMP_MOVE_4,
-];
+
+const ALERT_VOICE_COOLDOWN_TICKS = 160;
+
+/** Growl, squeak or chirp when a creature first notices someone. */
+function announceAlert(state: GameState, monster: Monster): void {
+  const voice = CREATURE_VOICES[monster.type].alert;
+  const last = monster.lastAlertVoiceTick ?? -Infinity;
+  if (!voice || state.sim.nowTick - last < ALERT_VOICE_COOLDOWN_TICKS) return;
+  monster.lastAlertVoiceTick = state.sim.nowTick;
+  queueWorldSound(state, voice, monster);
+}
 
 /** Vocalize on pursuit acquisition/switch, then occasionally during the chase. */
 function updateWildDogVocal(
@@ -407,7 +374,7 @@ function updateWildDogVocal(
 
   dog.lastDogVocalTick = tick;
   state.pendingSounds.push({
-    effect: DOG_VOCAL_SOUNDS[RNG.int(DOG_VOCAL_SOUNDS.length)],
+    effect: SoundEffect.DOG_VOCAL,
     worldX: dog.worldX,
     worldY: dog.worldY,
   });
@@ -444,7 +411,7 @@ function updateFriendlyDogWhimper(
 
   dog.lastDogWhimperTick = state.sim.nowTick;
   state.pendingSounds.push({
-    effect: DOG_WHIMPER_SOUNDS[RNG.int(DOG_WHIMPER_SOUNDS.length)],
+    effect: SoundEffect.DOG_WIMPER,
     worldX: dog.worldX,
     worldY: dog.worldY,
   });
@@ -488,7 +455,7 @@ function updateGiantSpiderAmbience(state: GameState, spider: Monster): void {
 
   spider.lastSpiderAmbienceTick = state.sim.nowTick;
   state.pendingSounds.push({
-    effect: GIANT_SPIDER_SOUNDS[RNG.int(GIANT_SPIDER_SOUNDS.length)],
+    effect: SoundEffect.GIANT_SPIDER,
     worldX: spider.worldX,
     worldY: spider.worldY,
   });
@@ -512,7 +479,7 @@ function updateDreadnaughtAmbience(
     DREADNAUGHT_AMBIENCE_MIN_INTERVAL_TICKS +
     RNG.int(DREADNAUGHT_AMBIENCE_INTERVAL_JITTER_TICKS);
   state.pendingSounds.push({
-    effect: RNG.choose(DREADNAUGHT_SOUNDS),
+    effect: SoundEffect.DREADNAUGHT,
     worldX: dreadnaught.worldX,
     worldY: dreadnaught.worldY,
     maxDistancePx: Math.hypot(state.mapWidth, state.mapHeight) * CELL_CONFIG.w,
@@ -590,8 +557,7 @@ function updateIckyLumpMovementSound(state: GameState, lump: Monster): void {
 
   lump.lastIckyLumpMovementTick = state.sim.nowTick;
   state.pendingSounds.push({
-    effect:
-      ICKY_LUMP_MOVEMENT_SOUNDS[RNG.int(ICKY_LUMP_MOVEMENT_SOUNDS.length)],
+    effect: SoundEffect.ICKY_LUMP_MOVE,
     worldX: lump.worldX,
     worldY: lump.worldY,
   });
@@ -970,6 +936,7 @@ export function updateMonsterSteering(state: GameState): void {
     }
 
     // Player is visible — update alert memory
+    if (!m.alertLevel) announceAlert(state, monster);
     m.alertLevel = 100;
     m.lastKnownPlayerX = p.worldX;
     m.lastKnownPlayerY = p.worldY;

@@ -8,6 +8,8 @@ import {
 } from "../types";
 import { isWallLikeTile } from "../core/tile-source";
 import { ItemEntity } from "../entities/item-entity";
+import { SoundEffect } from "../content/sound-effects";
+import { queueTileSound } from "./sound-cues";
 import { RNG } from "./rng";
 import { idxFor, inBoundsFor } from "./helpers";
 import {
@@ -71,6 +73,7 @@ export function applyWallDamageAtIndex(
       setStateTileAtIndex(state, tileIndex, TileType.FLOOR);
     }
     setStateDamageAtIndex(state, tileIndex, 0);
+    queueTileSound(state, SoundEffect.WALL_CRUMBLE, x, y);
     if (isWallLike) {
       state.mapDirty = true;
       spawnRubble(state, x, y);

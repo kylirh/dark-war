@@ -62,13 +62,13 @@ describe("utility bot sounds", () => {
     const trash = new ItemEntity(bot.gridX, bot.gridY, itemType);
     state.entityManager.spawn(bot);
     state.entityManager.spawn(trash);
-    vi.spyOn(RNG, "choose").mockReturnValue(SoundEffect.UTILITY_BOT_CLEAN_2);
+    vi.spyOn(RNG, "choose").mockReturnValue(SoundEffect.UTILITY_BOT_CLEAN);
 
     updateMonsterSteering(state);
 
     expect(state.entities.some((entity) => entity.id === trash.id)).toBe(false);
     expect(state.pendingSounds.at(-1)).toMatchObject({
-      effect: SoundEffect.UTILITY_BOT_CLEAN_2,
+      effect: SoundEffect.UTILITY_BOT_CLEAN,
       worldX: bot.worldX,
       worldY: bot.worldY,
     });

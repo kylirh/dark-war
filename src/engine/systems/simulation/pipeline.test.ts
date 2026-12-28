@@ -95,12 +95,7 @@ describe("damage → death event pipeline", () => {
     });
     processEventQueue(state);
 
-    const deathSounds = [
-      SoundEffect.MONSTER_DEATH_1,
-      SoundEffect.MONSTER_DEATH_2,
-      SoundEffect.MONSTER_DEATH_3,
-      SoundEffect.MONSTER_DEATH_4,
-    ];
+    const deathSounds = [SoundEffect.MONSTER_DEATH];
     expect(
       state.pendingSounds.some((sound) =>
         deathSounds.some((deathSound) => sound.effect === deathSound),
@@ -108,7 +103,7 @@ describe("damage → death event pipeline", () => {
     ).toBe(false);
   });
 
-  it("still plays a death cry for an organic monster", () => {
+  it("plays the death cry of the creature that died", () => {
     const game = new Game({ mode: "offline" });
     game.reset(1);
     const state = game.getState();
@@ -128,11 +123,7 @@ describe("damage → death event pipeline", () => {
 
     expect(
       state.pendingSounds.some(
-        (sound) =>
-          sound.effect === SoundEffect.MONSTER_DEATH_1 ||
-          sound.effect === SoundEffect.MONSTER_DEATH_2 ||
-          sound.effect === SoundEffect.MONSTER_DEATH_3 ||
-          sound.effect === SoundEffect.MONSTER_DEATH_4,
+        (sound) => sound.effect === SoundEffect.MUTANT_DEATH,
       ),
     ).toBe(true);
   });

@@ -35,6 +35,22 @@ it("encodes an exact kinematic delta from the last queued view", () => {
   expect(decodeFlightFrame(encoded.slice(0, -1).buffer)).toBeUndefined();
 });
 
+it("sends a ship that only fired or was hit", () => {
+  const before = createFlightShip("pilot", "retrowflex", 3617, 7400);
+  const after = {
+    ...before,
+    vitals: { ...before.vitals, damagedAt: 77, gunShots: 255, mineShots: 1 },
+  };
+  const header = { epoch: 1, tick: 78, seq: 2, baseSeq: 1, ack: 0 };
+  const bytes = encodeFlightFrame(flightFrame([after], [before], header));
+  const frame = decodeFlightFrame(bytes.buffer as ArrayBuffer);
+  expect(frame?.upserts[0].vitals).toMatchObject({
+    damagedAt: 77,
+    gunShots: 255,
+    mineShots: 1,
+  });
+});
+
 it("round-trips the 256-ship limit and rejects every truncated prefix", () => {
   const ships = Array.from({ length: 256 }, (_, index) =>
     createFlightShip(`pilòt-${index}`, "vezrik", index, 42),

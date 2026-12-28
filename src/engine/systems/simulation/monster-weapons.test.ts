@@ -239,22 +239,11 @@ describe("adaptive monster ranged attacks", () => {
 
       const sound = state.pendingSounds.at(-1)?.effect;
       if (weaponItem === ItemType.LASER_PISTOL) {
-        expect([
-          SoundEffect.LASER_SHOOT_1,
-          SoundEffect.LASER_SHOOT_2,
-          SoundEffect.LASER_SHOOT_3,
-          SoundEffect.LASER_SHOOT_4,
-        ]).toContain(sound);
+        expect(sound).toBe(SoundEffect.LASER_SHOOT);
       } else if (weaponItem === ItemType.GYROJET_SMG) {
-        expect([SoundEffect.SMG_SHOOT_1, SoundEffect.SMG_SHOOT_2]).toContain(
-          sound,
-        );
+        expect(sound).toBe(SoundEffect.SMG_SHOOT);
       } else if (weaponItem === ItemType.GYROJET_SHOTGUN) {
-        expect([
-          SoundEffect.SHOTGUN_BLAST_1,
-          SoundEffect.SHOTGUN_BLAST_2,
-          SoundEffect.SHOTGUN_BLAST_3,
-        ]).toContain(sound);
+        expect(sound).toBe(SoundEffect.SHOTGUN_BLAST);
       } else {
         expect(sound).toBe(expectedSound);
       }
