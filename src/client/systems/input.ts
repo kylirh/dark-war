@@ -84,6 +84,7 @@ export class InputHandler {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
+    window.addEventListener("focusin", this.onFocusIn);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -206,6 +207,17 @@ export class InputHandler {
   >();
   private readonly onBlur = (): void => this.resetKeys();
 
+  /** Release held input when focus moves into a text field without a blur. */
+  private readonly onFocusIn = (e: Event): void => {
+    const target = e.target;
+    if (
+      !(target instanceof HTMLElement) ||
+      !(target.matches("input, textarea, select") || target.isContentEditable)
+    )
+      return;
+    if (this.brakeCode || this.movementCodes.size > 0) this.resetKeys();
+  };
+
   private handleKeyUp(e: KeyboardEvent): void {
     if (e.code === this.brakeCode) this.brakeCode = undefined;
     const action = this.movementCodes.get(e.code);
@@ -275,5 +287,6 @@ export class InputHandler {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("focusin", this.onFocusIn);
   }
 }

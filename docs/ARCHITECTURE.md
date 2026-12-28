@@ -245,8 +245,8 @@ only command input and output.
 
 `src/client/systems/hud-layout.ts` keeps the floating HUD off the local player.
 Health, inventory and clock move between the top and bottom edges as one group.
-The build palette, discovered-world map and alerts are optional panels. Each
-lists preferred anchors in `FLOATING_PANELS`, starting with its CSS home, and
+The critical health warning, build palette, discovered-world map and alerts are
+optional panels. Each lists preferred anchors in `FLOATING_PANELS`, starting with its CSS home, and
 stacks clear of whatever was placed before it. Add a journal or another panel by
 adding an entry there. `hud-panel-placement.ts` holds the DOM-free geometry: a
 panel leaves within 12px of the player and only enters a spot with 20px of

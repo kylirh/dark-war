@@ -22,6 +22,14 @@ interface FloatingPanel {
 /** Optional panels, placed in order so later ones make room for earlier ones. */
 const FLOATING_PANELS: readonly FloatingPanel[] = [
   {
+    id: "critical-health",
+    margin: 8,
+    anchors: [
+      { side: "right", edge: "middle" },
+      { side: "left", edge: "middle" },
+    ],
+  },
+  {
     id: "build-palette",
     margin: 8,
     anchors: [

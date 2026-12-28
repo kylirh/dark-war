@@ -208,7 +208,9 @@ class SyntheticPanel {
   }
 }
 
-function setupPanels(ids = ["build-palette", "world-map", "alert-overlay"]) {
+function setupPanels(
+  ids = ["critical-health", "build-palette", "world-map", "alert-overlay"],
+) {
   const inventory = new SyntheticPanel(470, 62, { centered: true, top: 8 });
   const elements = new Map<string, SyntheticPanel>([
     ["hp-overlay", new SyntheticPanel(130, 20, { left: 12, top: 12 })],
@@ -219,7 +221,9 @@ function setupPanels(ids = ["build-palette", "world-map", "alert-overlay"]) {
   const map = new SyntheticPanel(260, 196, { right: 12, bottom: 12 });
   // Six alert lines.
   const alerts = new SyntheticPanel(320, 128, { left: 16, bottom: 16 });
+  const critical = new SyntheticPanel(130, 26, { right: 8 });
   const optional = {
+    "critical-health": critical,
     "build-palette": palette,
     "world-map": map,
     "alert-overlay": alerts,
@@ -248,7 +252,7 @@ function setupPanels(ids = ["build-palette", "world-map", "alert-overlay"]) {
     bottom: FRAME.top + y + 32,
   });
   const visible = (): SyntheticPanel[] =>
-    [palette, map, alerts].filter(
+    [critical, palette, map, alerts].filter(
       (panel) => !panel.hidden && [...elements.values()].includes(panel),
     );
   function fire(
