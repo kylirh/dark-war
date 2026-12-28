@@ -1,7 +1,12 @@
 /** Synthetic screen geometry for the floating gameplay HUD. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HudLayout } from "./hud-layout";
-import { type ScreenRect, screenRectsOverlap } from "./hud-panel-placement";
+import {
+  choosePanelPlacement,
+  type PanelAnchor,
+  type ScreenRect,
+  screenRectsOverlap,
+} from "./hud-panel-placement";
 
 describe("HUD layout geometry", () => {
   it("detects overlap with optional clearance", () => {
@@ -36,7 +41,9 @@ function widgetAt(left: number): SyntheticWidget {
       contains: (name: string): boolean => classes.has(name),
     },
     getBoundingClientRect: (): typeof bounds =>
-      classes.has("hud-bottom") ? { ...bounds, top: 550, bottom: 590 } : bounds,
+      classes.has("hud-bottom")
+        ? { ...bounds, top: 540 + bounds.top - bounds.bottom, bottom: 540 }
+        : bounds,
   };
 }
 
@@ -137,13 +144,17 @@ describe("HudLayout placement", () => {
 });
 
 const VIEW = { width: 1280, height: 720 };
+/** The game area sits inside the window chrome. Tests use its coordinates. */
+const FRAME = { left: 18, top: 64 };
 
 /** Element whose bounds follow its inline offsets, like the real CSS does. */
 class SyntheticPanel {
   public hidden = false;
+  public visible = true;
+  public readonly classes = new Set<string>();
   public readonly classList = {
-    add: (): void => undefined,
-    remove: (): void => undefined,
+    add: (name: string): unknown => this.classes.add(name),
+    remove: (name: string): unknown => this.classes.delete(name),
   };
   public readonly style = {
     left: "",
@@ -161,10 +172,16 @@ class SyntheticPanel {
       right?: number;
       top?: number;
       bottom?: number;
+      centered?: boolean;
     },
   ) {}
 
+  public checkVisibility(): boolean {
+    return this.visible;
+  }
+
   public getBoundingClientRect(): ScreenRect {
+    const lowered = this.classes.has("hud-bottom");
     const read = (
       key: "left" | "right" | "top" | "bottom",
     ): number | undefined => {
@@ -173,22 +190,29 @@ class SyntheticPanel {
       return value === "" ? this.home[key] : Number.parseFloat(value);
     };
     const left =
-      this.style.marginInline === "auto"
+      this.style.marginInline === "auto" || this.home.centered
         ? (VIEW.width - this.width) / 2
         : (read("left") ?? VIEW.width - (read("right") ?? 0) - this.width);
-    const top =
-      read("top") ??
-      (read("bottom") === undefined
-        ? (VIEW.height - this.height) / 2
-        : VIEW.height - read("bottom")! - this.height);
-    return { left, top, right: left + this.width, bottom: top + this.height };
+    const top = lowered
+      ? VIEW.height - 8 - this.height
+      : (read("top") ??
+        (read("bottom") === undefined
+          ? (VIEW.height - this.height) / 2
+          : VIEW.height - read("bottom")! - this.height));
+    return {
+      left: FRAME.left + left,
+      top: FRAME.top + top,
+      right: FRAME.left + left + this.width,
+      bottom: FRAME.top + top + this.height,
+    };
   }
 }
 
 function setupPanels(ids = ["build-palette", "world-map", "alert-overlay"]) {
+  const inventory = new SyntheticPanel(470, 62, { centered: true, top: 8 });
   const elements = new Map<string, SyntheticPanel>([
     ["hp-overlay", new SyntheticPanel(130, 20, { left: 12, top: 12 })],
-    ["inventory-bar", new SyntheticPanel(470, 62, { left: 405, top: 8 })],
+    ["inventory-bar", inventory],
     ["world-clock", new SyntheticPanel(150, 44, { right: 12, top: 12 })],
   ]);
   const palette = new SyntheticPanel(244, 300, { left: 8 });
@@ -209,31 +233,46 @@ function setupPanels(ids = ["build-palette", "world-map", "alert-overlay"]) {
     getElementById: (id: string) => elements.get(id) ?? null,
     querySelector: () => ({
       getBoundingClientRect: (): ScreenRect => ({
-        left: 0,
-        top: 0,
-        right: VIEW.width,
-        bottom: VIEW.height,
+        left: FRAME.left,
+        top: FRAME.top,
+        right: FRAME.left + VIEW.width,
+        bottom: FRAME.top + VIEW.height,
       }),
     }),
   });
   const layout = new HudLayout();
   const playerAt = (x: number, y: number): ScreenRect => ({
-    left: x - 32,
-    top: y - 32,
-    right: x + 32,
-    bottom: y + 32,
+    left: FRAME.left + x - 32,
+    top: FRAME.top + y - 32,
+    right: FRAME.left + x + 32,
+    bottom: FRAME.top + y + 32,
   });
   const visible = (): SyntheticPanel[] =>
     [palette, map, alerts].filter(
       (panel) => !panel.hidden && [...elements.values()].includes(panel),
     );
-  function fire(type: string, x: number, y: number, path: unknown[] = []) {
-    const event = Object.assign(new Event(type), { clientX: x, clientY: y });
+  function fire(
+    type: string,
+    x: number,
+    y: number,
+    path: unknown[] = [],
+    init: object = {},
+  ) {
+    const event = Object.assign(new Event(type), {
+      clientX: FRAME.left + x,
+      clientY: FRAME.top + y,
+      pointerId: 1,
+      buttons: type === "pointerdown" ? 1 : 0,
+      relatedTarget: null,
+      ...init,
+    });
     event.composedPath = () => path as EventTarget[];
     events.dispatchEvent(event);
   }
   return {
     layout,
+    elements,
+    inventory,
     palette,
     map,
     alerts,
@@ -266,8 +305,8 @@ describe("HudLayout floating panels", () => {
           for (const panel of visible()) {
             const bounds = panel.getBoundingClientRect();
             expect(screenRectsOverlap(playerAt(x, y), bounds)).toBe(false);
-            expect(bounds.top).toBeGreaterThanOrEqual(0);
-            expect(bounds.bottom).toBeLessThanOrEqual(height);
+            expect(bounds.top).toBeGreaterThanOrEqual(FRAME.top);
+            expect(bounds.bottom).toBeLessThanOrEqual(FRAME.top + height);
           }
         }
       }
@@ -291,7 +330,7 @@ describe("HudLayout floating panels", () => {
 
   it("does not oscillate during rapid reversals near a threshold", () => {
     const { move, map } = setupPanels();
-    const edge = map.getBoundingClientRect().left - 32;
+    const edge = map.getBoundingClientRect().left - FRAME.left - 32;
     move(edge - 13, 600);
     expect(map.style.top).toBe("");
     move(edge - 11, 600);
@@ -387,5 +426,142 @@ describe("HudLayout floating panels", () => {
     fire("pointerdown", 1150, 600, [map]);
     move(1200, 650);
     expect(map.style.top).not.toBe("");
+  });
+
+  it("keeps lowered widgets and panels off each other", () => {
+    const { move, inventory, elements, visible } = setupPanels([
+      "world-map",
+      "alert-overlay",
+    ]);
+    move(640, 40);
+    expect(inventory.classes.has("hud-bottom")).toBe(true);
+    const all = [...elements.values()];
+    for (const panel of visible()) {
+      for (const other of all) {
+        if (other === panel) continue;
+        expect(
+          screenRectsOverlap(
+            panel.getBoundingClientRect(),
+            other.getBoundingClientRect(),
+          ),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("restores the shared elements when disposed", () => {
+    const { layout, move, elements, map, alerts } = setupPanels();
+    move(640, 40);
+    layout.dispose();
+    for (const element of elements.values()) {
+      expect(element.classes.size).toBe(0);
+    }
+    const next = new HudLayout();
+    next.update({ left: 1200, top: 660, right: 1264, bottom: 724 });
+    expect(map.style.top).not.toBe("");
+    next.dispose();
+    for (const panel of [map, alerts]) {
+      expect(Object.values(panel.style)).toEqual(["", "", "", "", ""]);
+    }
+  });
+
+  it("holds the widgets while an inventory item is dragged", () => {
+    const { move, inventory, fire } = setupPanels();
+    fire("pointerdown", 640, 40, [inventory]);
+    move(640, 40);
+    expect(inventory.classes.has("hud-bottom")).toBe(false);
+    // Another finger lifting does not end the drag.
+    fire("pointerup", 200, 300, [], { pointerId: 2 });
+    move(640, 40);
+    expect(inventory.classes.has("hud-bottom")).toBe(false);
+    // A release outside the window shows up as a move with no buttons.
+    fire("pointermove", 600, 300);
+    move(640, 40);
+    expect(inventory.classes.has("hud-bottom")).toBe(true);
+  });
+
+  it("does not bring the inventory back under the pointer", () => {
+    const { move, inventory, fire } = setupPanels();
+    move(640, 40);
+    fire("pointermove", 640, 40);
+    move(640, 200);
+    expect(inventory.classes.has("hud-bottom")).toBe(true);
+    // Uncovering the player still wins.
+    move(640, 680);
+    expect(inventory.classes.has("hud-bottom")).toBe(false);
+    move(640, 40);
+    move(640, 200);
+    fire("pointermove", 640, 400);
+    move(640, 200);
+    expect(inventory.classes.has("hud-bottom")).toBe(false);
+  });
+
+  it.each(["pointerout", "blur"])(
+    "forgets the pointer on %s so panels can go home",
+    (type) => {
+      const { move, map, fire } = setupPanels();
+      move(1200, 650);
+      fire("pointermove", 1150, 600);
+      move(700, 400);
+      expect(map.style.top).not.toBe("");
+      fire(type, 1150, 730);
+      move(700, 400);
+      expect(map.style.top).toBe("");
+    },
+  );
+
+  it("ignores widgets hidden by CSS", () => {
+    const { move, inventory } = setupPanels();
+    inventory.visible = false;
+    move(640, 40);
+    expect(inventory.classes.has("hud-bottom")).toBe(false);
+  });
+
+  it("does not move lowered widgets just to measure them again", () => {
+    const { move, inventory } = setupPanels();
+    move(640, 40);
+    move(640, 41);
+    const remove = vi.spyOn(inventory.classList, "remove");
+    move(640, 42);
+    expect(remove).not.toHaveBeenCalled();
+    VIEW.width = 1100;
+    move(640, 42);
+    expect(remove).toHaveBeenCalled();
+    expect(inventory.classes.has("hud-bottom")).toBe(true);
+  });
+});
+
+describe("choosePanelPlacement in a cramped window", () => {
+  const area = { left: 0, top: 0, right: 400, bottom: 300 };
+  const size = { width: 100, height: 100 };
+  const anchors: PanelAnchor[] = [
+    { side: "right", edge: "bottom" },
+    { side: "right", edge: "top" },
+    { side: "left", edge: "bottom" },
+  ];
+  const player = { left: 320, top: 220, right: 384, bottom: 284 };
+  // Another element covers everything, so no anchor fits.
+  const occupied = [area];
+
+  it("avoids the pointer before it avoids overlap", () => {
+    const place = (pointer: { x: number; y: number } | null): number =>
+      choosePanelPlacement(size, 10, anchors, 0, {
+        area,
+        player,
+        occupied,
+        pointer,
+      }).anchor;
+    expect(place(null)).toBe(1);
+    expect(place({ x: 350, y: 50 })).toBe(2);
+  });
+
+  it("uncovers the player before it avoids the pointer", () => {
+    const placement = choosePanelPlacement(size, 10, anchors.slice(0, 2), 0, {
+      area,
+      player,
+      occupied,
+      pointer: { x: 350, y: 50 },
+    });
+    expect(placement.anchor).toBe(1);
   });
 });

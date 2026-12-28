@@ -1,12 +1,12 @@
 /** Keeps the floating gameplay HUD from obscuring the local player. */
 import {
   choosePanelPlacement,
+  containsPoint,
   ENTRY_CLEARANCE,
   RETURN_CLEARANCE,
   screenRectsOverlap,
   type PanelAnchor,
   type PanelPlacement,
-  type PlacementContext,
   type ScreenPoint,
   type ScreenRect,
 } from "./hud-panel-placement";
@@ -53,6 +53,9 @@ const FLOATING_PANELS: readonly FloatingPanel[] = [
   },
 ];
 
+const WIDGET_IDS = ["hp-overlay", "inventory-bar", "world-clock"];
+const INVENTORY_INDEX = WIDGET_IDS.indexOf("inventory-bar");
+
 const HOME: PanelPlacement = { anchor: 0, offset: 0 };
 
 /** Floating HUD placement for the gameplay canvas. */
@@ -62,12 +65,14 @@ export class HudLayout {
   private readonly placements = new Map<string, PanelPlacement>();
 
   private atBottom = false;
+  private topBounds: readonly (ScreenRect | null)[] = [];
+  private topBoundsKey = "";
   private pointer: ScreenPoint | null = null;
-  /** Ancestry of the element being pressed or dragged, which must not move. */
-  private pressedPath: readonly EventTarget[] = [];
+  /** Ancestry of each pressed or dragged element, which must not move. */
+  private readonly pressedPaths = new Map<number, readonly EventTarget[]>();
 
   public constructor() {
-    this.widgets = ["hp-overlay", "inventory-bar", "world-clock"].map((id) => {
+    this.widgets = WIDGET_IDS.map((id) => {
       const element = document.getElementById(id);
       if (!element) throw new Error(`HUD element "${id}" not found`);
       return element;
@@ -88,11 +93,13 @@ export class HudLayout {
     window.addEventListener("pointercancel", this.onPointerRelease, {
       capture: true,
     });
-    window.addEventListener("blur", this.onPointerRelease);
+    window.addEventListener("pointerout", this.onPointerOut, { capture: true });
+    window.addEventListener("blur", this.onBlur);
   }
 
-  /** Remove listeners when the game is replaced. */
+  /** Restore the shared HUD elements and stop listening. */
   public dispose(): void {
+    this.update(null);
     window.removeEventListener("pointermove", this.onPointerMove, {
       capture: true,
     });
@@ -105,7 +112,10 @@ export class HudLayout {
     window.removeEventListener("pointercancel", this.onPointerRelease, {
       capture: true,
     });
-    window.removeEventListener("blur", this.onPointerRelease);
+    window.removeEventListener("pointerout", this.onPointerOut, {
+      capture: true,
+    });
+    window.removeEventListener("blur", this.onBlur);
   }
 
   /** Move whatever would cover the player. Pass null to restore the layout. */
@@ -119,51 +129,87 @@ export class HudLayout {
     if (playerRect && this.widgets.some((widget) => this.isPressed(widget))) {
       return;
     }
-    // Measure the current top layout even when the group was moved last frame.
-    if (this.atBottom) {
-      for (const widget of this.widgets) widget.classList.remove("hud-bottom");
-    }
+    const topBounds = playerRect ? this.measureTopBounds() : [];
     const clearance = this.atBottom ? RETURN_CLEARANCE : ENTRY_CLEARANCE;
-    this.atBottom =
+    const covers = (bounds: ScreenRect | null, padding: number): boolean =>
       playerRect !== null &&
-      this.widgets.some((widget) => {
-        const bounds = visibleBounds(widget);
-        return (
-          bounds !== null && screenRectsOverlap(playerRect, bounds, clearance)
-        );
-      });
+      bounds !== null &&
+      screenRectsOverlap(playerRect, bounds, padding);
 
-    if (this.atBottom) {
-      for (const widget of this.widgets) widget.classList.add("hud-bottom");
+    let atBottom = topBounds.some((bounds) => covers(bounds, clearance));
+    if (this.atBottom && !atBottom && this.pointer && playerRect) {
+      // Do not bring the clickable inventory back under the player's aim.
+      const inventory = topBounds[INVENTORY_INDEX];
+      atBottom =
+        inventory !== null &&
+        containsPoint(inventory, this.pointer) &&
+        !this.widgets.some((widget) =>
+          covers(visibleBounds(widget), ENTRY_CLEARANCE),
+        );
+    }
+    this.setAtBottom(atBottom);
+  }
+
+  /**
+   * Bounds the widgets have, or would have, at the top edge. While they sit at
+   * the bottom, the last measurement is reused until a size changes, because
+   * moving them to measure forces a layout.
+   */
+  private measureTopBounds(): readonly (ScreenRect | null)[] {
+    if (!this.atBottom) return this.widgets.map(visibleBounds);
+
+    const area = this.gameArea.getBoundingClientRect();
+    const key = [area, ...this.widgets.map(visibleBounds)]
+      .map((bounds) =>
+        bounds
+          ? [bounds.left, bounds.right, bounds.bottom - bounds.top].join()
+          : "",
+      )
+      .concat(String(area.top))
+      .join("|");
+    if (key !== this.topBoundsKey) {
+      this.setAtBottom(false);
+      this.topBounds = this.widgets.map(visibleBounds);
+      this.setAtBottom(true);
+      this.topBoundsKey = key;
+    }
+    return this.topBounds;
+  }
+
+  private setAtBottom(atBottom: boolean): void {
+    if (this.atBottom === atBottom) return;
+    this.atBottom = atBottom;
+    for (const widget of this.widgets) {
+      if (atBottom) widget.classList.add("hud-bottom");
+      else widget.classList.remove("hud-bottom");
     }
   }
 
   private updatePanels(playerRect: ScreenRect | null): void {
-    const occupied = this.widgets
-      .map(visibleBounds)
-      .filter((bounds) => bounds !== null);
+    if (!playerRect) {
+      for (const panel of FLOATING_PANELS) this.applyPlacement(panel, HOME);
+      return;
+    }
+
+    const measured = FLOATING_PANELS.flatMap((panel) => {
+      const element = document.getElementById(panel.id);
+      const bounds = element && visibleBounds(element);
+      if (!element || !bounds) {
+        this.applyPlacement(panel, HOME);
+        return [];
+      }
+      return [{ panel, bounds, pressed: this.isPressed(element) }];
+    });
+    // Pressed panels hold still, so every other panel works around them.
+    const occupied = [
+      ...this.widgets.map(visibleBounds),
+      ...measured.map(({ pressed, bounds }) => (pressed ? bounds : null)),
+    ].filter((bounds) => bounds !== null);
     const area = this.gameArea.getBoundingClientRect();
 
-    for (const panel of FLOATING_PANELS) {
-      const element = document.getElementById(panel.id);
-      if (!element) continue;
-      const bounds = visibleBounds(element);
-      if (!playerRect || !bounds) {
-        this.applyPlacement(element, panel, HOME);
-        continue;
-      }
-      if (this.isPressed(element)) {
-        occupied.push(bounds);
-        continue;
-      }
-
-      const context: PlacementContext = {
-        area,
-        player: playerRect,
-        occupied,
-        pointer: this.pointer,
-      };
-      const placement = choosePanelPlacement(
+    for (const { panel, bounds, pressed } of measured) {
+      if (pressed) continue;
+      const { rect, ...placement } = choosePanelPlacement(
         {
           width: bounds.right - bounds.left,
           height: bounds.bottom - bounds.top,
@@ -171,17 +217,15 @@ export class HudLayout {
         panel.margin,
         panel.anchors,
         this.placements.get(panel.id)?.anchor ?? 0,
-        context,
+        { area, player: playerRect, occupied, pointer: this.pointer },
       );
-      this.applyPlacement(element, panel, placement);
-      // Read the real position back, so later panels stack against the DOM.
-      occupied.push(element.getBoundingClientRect());
+      this.applyPlacement(panel, placement);
+      occupied.push(rect);
     }
   }
 
   /** Write inline offsets only when they change. Home falls back to CSS. */
   private applyPlacement(
-    element: HTMLElement,
     panel: FloatingPanel,
     placement: PanelPlacement,
   ): void {
@@ -193,6 +237,8 @@ export class HudLayout {
       return;
     }
     this.placements.set(panel.id, placement);
+    const element = document.getElementById(panel.id);
+    if (!element) return;
 
     const { side, edge } = panel.anchors[placement.anchor];
     const atHomeOffset =
@@ -208,28 +254,41 @@ export class HudLayout {
     style.right = side === "left" ? "auto" : margin;
     // Equal insets with auto margins center a panel of known width.
     style.marginInline = side === "center" ? "auto" : "";
-    if (edge === "middle") return;
-    const offset = `${placement.offset}px`;
-    style.top = edge === "top" ? offset : "auto";
-    style.bottom = edge === "bottom" ? offset : "auto";
+    const offset = edge === "middle" ? "" : `${placement.offset}px`;
+    style.top = edge === "bottom" ? "auto" : offset;
+    style.bottom = edge === "top" ? "auto" : offset;
   }
 
   private isPressed(element: HTMLElement): boolean {
-    return this.pressedPath.includes(element);
+    return [...this.pressedPaths.values()].some((path) =>
+      path.includes(element),
+    );
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
     this.pointer = { x: event.clientX, y: event.clientY };
+    // The button was released where the page could not see it.
+    if (event.buttons === 0) this.pressedPaths.delete(event.pointerId);
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.pointer = { x: event.clientX, y: event.clientY };
     // Keep the path, because a panel may replace its children mid-press.
-    this.pressedPath = event.composedPath();
+    this.pressedPaths.set(event.pointerId, event.composedPath());
   };
 
-  private readonly onPointerRelease = (): void => {
-    this.pressedPath = [];
+  private readonly onPointerRelease = (event: PointerEvent): void => {
+    this.pressedPaths.delete(event.pointerId);
+  };
+
+  private readonly onPointerOut = (event: PointerEvent): void => {
+    // No related target means the pointer left the page.
+    if (event.relatedTarget === null) this.pointer = null;
+  };
+
+  private readonly onBlur = (): void => {
+    this.pointer = null;
+    this.pressedPaths.clear();
   };
 }
 

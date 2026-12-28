@@ -2254,25 +2254,6 @@ body {
   flex-shrink: 0;
 }
 
-/* Share the row instead of running past the window edges. */
-@media (max-width: 600px) {
-  .inventory-bar {
-    width: calc(100% - 16px);
-    box-sizing: border-box;
-  }
-
-  .inv-slot {
-    flex: 0 1 42px;
-    min-width: 0;
-  }
-
-  .inv-slot-icon {
-    max-width: 100%;
-    height: auto;
-    flex-shrink: 1;
-  }
-}
-
 .inv-slot:hover {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.28);
@@ -2323,6 +2304,25 @@ body {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   flex-shrink: 0;
+}
+
+/* Share the row instead of running past the window edges. */
+@media (max-width: 600px) {
+  .inventory-bar {
+    width: calc(100% - 16px);
+    box-sizing: border-box;
+  }
+
+  .inv-slot {
+    flex: 0 1 42px;
+    min-width: 0;
+  }
+
+  .inv-slot-icon {
+    max-width: 100%;
+    height: auto;
+    flex-shrink: 1;
+  }
 }
 
 .inv-slot-count {

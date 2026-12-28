@@ -67,36 +67,40 @@ export function choosePanelPlacement(
   anchors: readonly PanelAnchor[],
   current: number,
   context: PlacementContext,
-): PanelPlacement {
+): PanelPlacement & { rect: ScreenRect } {
   const { player, pointer } = context;
   const candidates = anchors.map((anchor) =>
     placeAtAnchor(size, margin, anchor, context),
   );
-  const isClear = (index: number, clearance: number): boolean =>
-    !screenRectsOverlap(player, candidates[index].rect, clearance);
+  const isClear = (index: number): boolean =>
+    !screenRectsOverlap(
+      player,
+      candidates[index].rect,
+      index === current ? ENTRY_CLEARANCE : RETURN_CLEARANCE,
+    );
+  const avoidsPointer = (index: number): boolean =>
+    index === current ||
+    pointer === null ||
+    !containsPoint(candidates[index].rect, pointer);
   // Go home when possible, otherwise stay put before trying anywhere new.
-  const order = [...new Set([0, current, ...anchors.keys()])];
+  const homeFirst = [...new Set([0, current, ...anchors.keys()])];
   const stayFirst = [...new Set([current, ...anchors.keys()])];
 
+  // In a cramped window, uncovering the player matters most, then the
+  // player's aim, then keeping HUD elements off each other.
   const best =
-    order.find(
+    homeFirst.find(
       (index) =>
-        candidates[index].fits &&
-        isClear(
-          index,
-          index === current ? ENTRY_CLEARANCE : RETURN_CLEARANCE,
-        ) &&
-        (index === current ||
-          pointer === null ||
-          !containsPoint(candidates[index].rect, pointer)),
+        candidates[index].fits && isClear(index) && avoidsPointer(index),
     ) ??
-    // In a cramped window, uncovering the player matters more than overlap.
-    stayFirst.find((index) =>
-      isClear(index, index === current ? ENTRY_CLEARANCE : RETURN_CLEARANCE),
+    stayFirst.find((index) => isClear(index) && avoidsPointer(index)) ??
+    stayFirst.find(isClear) ??
+    stayFirst.find(
+      (index) => !screenRectsOverlap(player, candidates[index].rect),
     ) ??
-    stayFirst.find((index) => isClear(index, 0)) ??
     current;
-  return { anchor: best, offset: candidates[best].offset };
+  const { rect, offset } = candidates[best];
+  return { anchor: best, offset, rect };
 }
 
 /** Stack a panel inward from its edge until it clears the other elements. */
@@ -119,8 +123,12 @@ function placeAtAnchor(
   });
 
   if (anchor.edge === "middle") {
-    const middle = (area.top + area.bottom - size.height) / 2;
-    return { rect: rectAt(middle), offset: 0, fits: true };
+    const rect = rectAt((area.top + area.bottom - size.height) / 2);
+    const fits =
+      rect.top >= area.top &&
+      rect.bottom <= area.bottom &&
+      !occupied.some((other) => screenRectsOverlap(rect, other));
+    return { rect, offset: 0, fits };
   }
 
   const fromTop = anchor.edge === "top";
@@ -145,7 +153,7 @@ function placeAtAnchor(
   return { rect: rectAt(topFor(margin)), offset: margin, fits };
 }
 
-function containsPoint(rect: ScreenRect, point: ScreenPoint): boolean {
+export function containsPoint(rect: ScreenRect, point: ScreenPoint): boolean {
   return (
     point.x >= rect.left &&
     point.x <= rect.right &&
