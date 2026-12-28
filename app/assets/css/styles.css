@@ -1440,6 +1440,17 @@ body {
   position: relative; /* anchor for floating inventory bar */
 }
 
+.graphics-unavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  background: var(--modal-bg-soft);
+  color: var(--modal-text);
+  text-align: center;
+}
+
 .game-over-overlay {
   position: absolute;
   inset: 0;

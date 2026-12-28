@@ -131,6 +131,12 @@ describe("slot validation", () => {
 });
 
 describe("listSaveSlots", () => {
+  it("reports storage failures instead of showing every slot as empty", async () => {
+    const saveList = async () => ({ ok: false, saves: [], error: "Denied" });
+    vi.stubGlobal("window", { native: { saveList } });
+    await expect(listSaveSlots()).rejects.toThrow("Denied");
+  });
+
   it("always reports every slot, empty ones included", async () => {
     const slots = await listSaveSlots();
     expect(slots).toHaveLength(SAVE_SLOT_COUNT);

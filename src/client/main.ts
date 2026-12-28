@@ -4142,9 +4142,8 @@ class DarkWar {
       return true;
     } catch (error) {
       console.error("Failed to save game:", error);
-      this.ui.showAlert("Save failed.");
-      this.render();
-      return false;
+      // The save dialog is still open over the alerts, so it shows the reason.
+      throw error;
     }
   }
 
@@ -4500,12 +4499,15 @@ class MainMenuApp implements DarkWarApplication {
     }
 
     const client = new MultiplayerClient(serverUrl, roomId, playerName);
+    let reached = false;
+    let lastError = "Disconnected from server.";
 
     client.onConnected((_playerId, _roomId, isHost) => {
       if (this.disposed) {
         client.disconnect();
         return;
       }
+      reached = true;
       this.gameMenu.setMultiplayerConnectionState("lobby");
       this.gameMenu.setPlayerName(playerName);
       void isHost;
@@ -4534,18 +4536,25 @@ class MainMenuApp implements DarkWarApplication {
       }
     });
 
-    client.onDisconnected(() => {
+    client.onDisconnected((retrying) => {
       if (this.disposed) return;
       // Keep the reference: the client retries on its own, and only a tracked
       // client can be cancelled by leaving or by joining another address.
       if (this.mpClient === client) {
         this.gameMenu.setMultiplayerConnectionState("disconnected");
-        this.gameMenu.setMultiplayerStatusMessage("Disconnected from server.");
+        this.gameMenu.setMultiplayerStatusMessage(
+          !retrying
+            ? lastError
+            : reached
+              ? "Disconnected from server. Reconnecting..."
+              : `Could not reach ${serverUrl}. Still trying...`,
+        );
       }
     });
 
     client.onError((message) => {
       if (this.disposed) return;
+      lastError = message;
       this.gameMenu.setMultiplayerStatusMessage(message);
     });
 

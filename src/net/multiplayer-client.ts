@@ -168,7 +168,7 @@ export class MultiplayerClient {
     roomId: string,
     isHost: boolean,
   ) => void;
-  private onDisconnectedCallback?: () => void;
+  private onDisconnectedCallback?: (retrying: boolean) => void;
   private onErrorCallback?: (message: string) => void;
   private onLobbyUpdateCallback?: (update: LobbyUpdate) => void;
 
@@ -228,9 +228,9 @@ export class MultiplayerClient {
     this.socket.addEventListener("close", (event) => {
       this.socket = null;
       this.localPlayerId = null;
-      this.onDisconnectedCallback?.();
+      if (event.code === 1008) this.shouldReconnect = false;
+      this.onDisconnectedCallback?.(this.shouldReconnect);
       if (event.code === 1008) {
-        this.shouldReconnect = false;
         this.onErrorCallback?.(
           event.reason || "This pilot connection was rejected.",
         );
@@ -298,7 +298,8 @@ export class MultiplayerClient {
     this.onConnectedCallback = callback;
   }
 
-  public onDisconnected(callback: () => void): void {
+  /** Called on every lost or refused connection, saying if a retry follows. */
+  public onDisconnected(callback: (retrying: boolean) => void): void {
     this.onDisconnectedCallback = callback;
   }
 

@@ -371,14 +371,28 @@ export class Renderer {
       this.computeViewportPixels();
 
     // Initialize the renderer
-    await this.pixi.init({
-      canvas,
-      width: canvasWidth,
-      height: canvasHeight,
-      backgroundColor: 0x14202d,
-      antialias: false, // Disable antialiasing for sharp pixels
-      roundPixels: true, // Ensure pixel-perfect rendering
-    });
+    try {
+      await this.pixi.init({
+        canvas,
+        width: canvasWidth,
+        height: canvasHeight,
+        backgroundColor: 0x14202d,
+        antialias: false, // Disable antialiasing for sharp pixels
+        roundPixels: true, // Ensure pixel-perfect rendering
+      });
+    } catch (error) {
+      console.error("Failed to start WebGL:", error);
+      if (document.querySelector(".graphics-unavailable")) return;
+      const notice = document.createElement("div");
+      notice.className = "graphics-unavailable";
+      notice.setAttribute("role", "alert");
+      notice.textContent =
+        "Dark War needs WebGL to draw the world, and this browser has it " +
+        "turned off. Turn on graphics acceleration in the browser's settings, " +
+        "or try another browser.";
+      canvas.after(notice);
+      return;
+    }
 
     // Scale the stage to render at configured scale
     this.stage.scale.set(this.scale);
@@ -490,6 +504,7 @@ export class Renderer {
    * (window resize, panel toggles). Cheap no-op when nothing moved.
    */
   private resizeToViewport(): void {
+    if (!this.ready) return;
     const { width, height } = this.computeViewportPixels();
     if (this.pixi.width === width && this.pixi.height === height) {
       return;
