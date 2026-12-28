@@ -174,6 +174,108 @@ describe("MultiplayerClient", () => {
     });
   });
 
+  describe("reconnect scheduling", () => {
+    let constructed: number;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      constructed = 0;
+      vi.stubGlobal("window", {
+        setTimeout: (handler: () => void, ms: number) =>
+          globalThis.setTimeout(handler, ms),
+        clearTimeout: (id: number) => globalThis.clearTimeout(id),
+      });
+      (globalThis as any).WebSocket = class {
+        constructor() {
+          constructed += 1;
+          return mockSocket;
+        }
+      };
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const listener = (type: string): ((event?: unknown) => void) => {
+      const calls = mockSocket.addEventListener.mock.calls.filter(
+        (call: any[]) => call[0] === type,
+      );
+      expect(calls.length).toBeGreaterThan(0);
+      return calls[calls.length - 1][1];
+    };
+
+    const connected = (): MultiplayerClient => {
+      const client = new MultiplayerClient("ws://localhost:8080", "r", "p");
+      client.connect();
+      return client;
+    };
+
+    it("schedules exactly one reconnect after a transient close", () => {
+      const client = connected();
+      expect(constructed).toBe(1);
+
+      const close = listener("close");
+      close({ code: 1006 });
+      close({ code: 1006 });
+      expect(constructed).toBe(1);
+
+      vi.advanceTimersByTime(60_000);
+      expect(constructed).toBe(2);
+      expect(vi.getTimerCount()).toBe(0);
+      client.disconnect();
+    });
+
+    it("cancels a pending retry on manual disconnect", () => {
+      const client = connected();
+      listener("close")({ code: 1006 });
+      expect(vi.getTimerCount()).toBe(1);
+
+      client.disconnect();
+      expect(vi.getTimerCount()).toBe(0);
+
+      vi.advanceTimersByTime(60_000);
+      expect(constructed).toBe(1);
+    });
+
+    it("never reconnects after a 1008 rejection", () => {
+      const client = connected();
+      const onError = vi.fn();
+      client.onError(onError);
+
+      listener("close")({ code: 1008, reason: "Rejected" });
+
+      expect(onError).toHaveBeenCalledWith("Rejected");
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(60_000);
+      expect(constructed).toBe(1);
+    });
+
+    it("never reconnects after a welcome protocol mismatch", () => {
+      const client = connected();
+      const onError = vi.fn();
+      client.onError(onError);
+
+      listener("message")({
+        data: JSON.stringify({
+          type: "welcome",
+          playerId: "a",
+          roomId: "r",
+          isHost: true,
+          protocolVersion: 999_999,
+        }),
+      });
+      expect(onError).toHaveBeenCalledWith(
+        expect.stringContaining("Incompatible server"),
+      );
+
+      listener("close")({ code: 1006 });
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(60_000);
+      expect(constructed).toBe(1);
+    });
+  });
+
   it("silently drops invalid JSON messages", () => {
     const client = new MultiplayerClient(
       "ws://localhost:8080",
