@@ -1,3 +1,4 @@
+import { areaLevelFor } from "../../engine/core/area-regions";
 import { matchesBinding } from "./preferences";
 /**
  * Slot-based saved game storage and picker UI.
@@ -88,6 +89,11 @@ function parseSaveRecord(
 function getSaveRegionName(state: SerializedState): string {
   if (state.offlineFlight?.actorId) return "Baddlar System · In flight";
   if (state.worldSpaceId === "baddlar-spaceport") return "Baddlar Spaceport";
+  const area = areaLevelFor({
+    spaceId: state.worldSpaceId,
+    planeId: state.worldPlaneId,
+  });
+  if (area) return area.name;
   if (state.levelKind === "outside" || state.depth <= 0) {
     return "Megacorp Exterior";
   }

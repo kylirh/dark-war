@@ -12,6 +12,23 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { decodePNG, encodePNG } from "./png.mjs";
 import {
+  drawBoulder,
+  drawCaveGround,
+  drawDesertBloom,
+  drawGlowcaps,
+  drawMineBrace,
+  drawMineEntrance,
+  drawMineGround,
+  drawMineLamp,
+  drawMineRail,
+  drawMoss,
+  drawOre,
+  drawStalagmite,
+  drawWallCrystal,
+  drawWasteGround,
+  drawWasteRoad,
+} from "./area-art.mjs";
+import {
   drawBasinCurb,
   drawConnectedDoor,
   drawConnectedWall,
@@ -1333,6 +1350,53 @@ for (let variant = 0; variant < 3; variant++) {
   drawHydroponicsFloor(frame(8 + variant, 103), variant);
 }
 drawGrowLamp(frame(11, 103));
+
+// Mine and wasteland walls fill the free columns beside older wall blocks.
+for (const [material, row] of [
+  ["regolith", 24],
+  ["sandstone", 79],
+]) {
+  for (let mask = 0; mask < 16; mask++)
+    for (let damage = 0; damage < 3; damage++)
+      drawConnectedWall(
+        frame(
+          8 + (mask % 8),
+          row + damage * 4 + Math.floor(mask / 8) * 2,
+          1,
+          2,
+        ),
+        material,
+        mask,
+        damage,
+      );
+}
+// Loose cave, mine and wasteland tiles, beside the greenhouse walls.
+drawCaveGround(frame(8, 104), "pebbles");
+drawMoss(frame(9, 104), false);
+drawMoss(frame(10, 104), true);
+drawMineGround(frame(11, 104), "plain");
+drawMineGround(frame(12, 104), "grit");
+drawMineGround(frame(13, 104), "seam");
+drawMineGround(frame(14, 104), "stone");
+drawCaveGround(frame(15, 104), "flagstone");
+for (let mask = 0; mask < 16; mask++)
+  drawMineRail(frame(8 + (mask % 8), 105 + Math.floor(mask / 8)), mask);
+drawWasteGround(frame(8, 107), "plain");
+drawWasteGround(frame(9, 107), "cracked");
+drawWasteGround(frame(10, 107), "ripple");
+drawWasteGround(frame(11, 107), "scrub");
+drawWasteGround(frame(12, 107), "dense");
+drawWasteRoad(frame(13, 107), false);
+drawWasteRoad(frame(14, 107), true);
+drawGlowcaps(frame(8, 108));
+drawStalagmite(frame(9, 108));
+drawWallCrystal(frame(10, 108));
+drawOre(frame(11, 108));
+drawMineLamp(frame(12, 108));
+drawMineBrace(frame(13, 108));
+drawBoulder(frame(14, 108));
+drawDesertBloom(frame(15, 108));
+drawMineEntrance(frame(8, 109, 2, 2));
 
 for (let mask = 0; mask < 16; mask++) {
   drawFence(frame(mask, 97, 1, 2), mask);

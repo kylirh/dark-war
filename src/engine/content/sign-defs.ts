@@ -93,6 +93,11 @@ export const SIGN_DEFS: Readonly<Record<string, SignDefinition>> = {
     artKey: "workshop-notice",
     activity: "flight-services",
   },
+  "spaceport.moon-mine": {
+    title: "Xennon Mine",
+    text: "Upper and lower galleries, open to all. The survey camp keeps a spare pickaxe. Follow the ore rails and they will bring you back around.",
+    artKey: "park-wayfinding",
+  },
   "spaceport.moon-relay": {
     title: "Xennon Signal Relay",
     text: "A clear line of sight to Baddlar keeps the mining outpost in touch with home.",

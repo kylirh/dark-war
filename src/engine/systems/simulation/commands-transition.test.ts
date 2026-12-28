@@ -1,4 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import {
+  PARK_GROTTO_ADDRESS,
+  UPPER_MINE_ADDRESS,
+  XENNON_SURFACE_ADDRESS,
+} from "../../core/area-regions";
 import { Game } from "../../core/game";
 import { CommandType } from "../../types";
 import { RNG } from "../../utils/rng";
@@ -161,5 +166,43 @@ describe("transition commands (getTransitionPortal)", () => {
         expect(fresh.pendingPortalId).toBe(portal.id);
       }
     }
+  });
+
+  it.each([
+    [XENNON_SURFACE_ADDRESS, "xennon/surface:mine", CommandType.DESCEND],
+    [PARK_GROTTO_ADDRESS, "caves/park-grotto:tunnel", CommandType.DESCEND],
+    [
+      UPPER_MINE_ADDRESS,
+      "xennon-mine/upper-gallery:stairs-down",
+      CommandType.DESCEND,
+    ],
+    [
+      UPPER_MINE_ADDRESS,
+      "xennon-mine/upper-gallery:stairs-up",
+      CommandType.ASCEND,
+    ],
+  ])("only uses themed area stairs their own way: %o %s", (at, id, way) => {
+    const game = new Game({ mode: "offline" });
+    game.resetToWorld(at);
+    const state = game.getState();
+    const portal = state.portals.find((candidate) => candidate.id === id)!;
+    setPositionFromGrid(state.player, portal.source.x, portal.source.y);
+    const press = (type: CommandType): void =>
+      resolveCommand(state, {
+        id: `area-${type}`,
+        type,
+        tick: state.sim.nowTick,
+        source: "PLAYER",
+        actorId: state.player.id,
+        priority: 0,
+        data: { type } as never,
+      });
+
+    press(
+      way === CommandType.DESCEND ? CommandType.ASCEND : CommandType.DESCEND,
+    );
+    expect(state.pendingPortalId).toBeUndefined();
+    press(way);
+    expect(state.pendingPortalId).toBe(id);
   });
 });
