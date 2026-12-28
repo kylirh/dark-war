@@ -67,17 +67,18 @@ describe("findInteractionRoute", () => {
     ).toEqual([[1, 2]]);
   });
 
-  it("approaches a door from the side, not a corner", () => {
-    const rows = ["#######", "#..#..#", "#@.+..#", "#..#..#", "#######"];
+  it("does not count a door's corner as a way to it", () => {
+    // Only the cell diagonally up and left of the door can be reached.
+    const rows = ["#######", "#@.#..#", "###+..#", "#..#..#", "#######"];
+    const target = { gridX: 3, gridY: 2 };
     expect(
-      findInteractionRoute(scene(rows), {
-        kind: "fixture",
-        gridX: 3,
-        gridY: 2,
-      }),
+      findInteractionRoute(scene(rows), { ...target, kind: "fixture" }),
+    ).toBeNull();
+    expect(
+      findInteractionRoute(scene(rows), { ...target, kind: "npc" }),
     ).toEqual([
-      [1, 2],
-      [2, 2],
+      [1, 1],
+      [2, 1],
     ]);
   });
 
