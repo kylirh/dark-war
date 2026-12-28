@@ -197,6 +197,41 @@ describe("keyboard routing", () => {
     expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
   });
 
+  function focusIn(editable: boolean): Event {
+    const event = new Event("focusin");
+    Object.defineProperty(event, "target", {
+      value: new FakeElement(editable),
+    });
+    return event;
+  }
+
+  it("releases held movement and brake when an editable field gains focus", () => {
+    surface.dispatchEvent(key("KeyW"));
+    surface.dispatchEvent(key("Space"));
+    expect(input.driveControls().brake).toBe(true);
+    surface.dispatchEvent(focusIn(true));
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+  });
+
+  it("keeps held movement on ordinary gameplay focus", () => {
+    surface.dispatchEvent(key("KeyW"));
+    surface.dispatchEvent(focusIn(false));
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, -225);
+    expect(input.driveControls().throttle).toBe(1);
+  });
+
+  it("stops listening for focus after disposal", () => {
+    surface.dispatchEvent(key("KeyW"));
+    input.dispose();
+    surface.dispatchEvent(focusIn(true));
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, -225);
+  });
+
   it("ignores world shortcuts while typing or while another surface owns input", () => {
     const event = key("KeyH");
     Object.defineProperty(event, "target", { value: new FakeElement(true) });
