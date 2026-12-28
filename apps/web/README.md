@@ -39,7 +39,7 @@ One-time setup, if it ever has to be redone:
 - Reuses the **same client bundle** the Electron app ships (`app/game.js`) — the
   client already guards every Electron call with `window.native?.`, so it runs
   fine without a preload.
-- `web-shim.js` provides a browser `window.native`: saves go to **localStorage**;
+- `web-shim.js` provides a browser `window.native`: saves go to **IndexedDB**;
   window controls use the **Fullscreen API**; hosting/LAN-discovery are no-ops.
 - `scripts/build-web-static.mjs` builds the bundle and assembles the static site.
 
@@ -53,4 +53,56 @@ One-time setup, if it ever has to be redone:
 - For a public deployment, serve over **HTTPS** and point multiplayer at a
   **`wss://`** server (browsers block mixed `ws://` content on `https://` pages).
   Players enter the full `wss://host` under **Multiplayer → Join by Address**.
-- Verified loading + starting a new game in a headless browser.
+- Browsers never let an `https://` page open a `ws://` address on another
+  computer. To join a LAN server from a browser, serve this build over plain
+  `http://` on the same network.
+
+## Supported browsers
+
+| Browser | Checked version | Result                                                      |
+| ------- | --------------- | ----------------------------------------------------------- |
+| Chrome  | 159             | Every check passes over `http`/`ws` and `https`/`wss`       |
+| Firefox | 162             | Every check passes over `http`/`ws` and `https`/`wss`       |
+| Safari  | not yet checked | `check:browser` supports it; expected to work, not promised |
+
+Limitations:
+
+- The game needs WebGL and a keyboard and mouse. Without WebGL it says so.
+- Sound starts after the first click or key press.
+- The browser may reserve shortcuts such as `F11`, `Ctrl/Cmd+N` and
+  `Ctrl/Cmd+S`. Rebind them, or use the on-screen buttons and menus.
+- Clearing site data deletes saves. Safari also deletes them after seven days of
+  Safari use without a visit to the site.
+- A browser gives a hidden tab no frames, so a solo game pauses there.
+
+## Checking a browser
+
+```bash
+npm run build:server && npm run build:web
+npm run check:browser -- --browser=chrome    # or firefox, safari
+npm run check:browser -- --browser=chrome --soak=30
+```
+
+This plays the built client through WebDriver. It covers movement, the camera,
+world wrap, pointer, resizing, fullscreen, audio, saving, joining a real server
+and recovering from a dropped connection. It needs `chromedriver` or
+`geckodriver` on the path (or `--driver=PATH`). Safari needs **Allow remote
+automation** in its Developer settings. `--secure` with `--cert` and `--key`
+repeats it over `https://` and `wss://`.
+
+## Performance budgets
+
+Investigate a change that crosses one of these. The measured column is a
+30-minute Chrome 159 soak on 2026-12-28 at 1280×800, touring the outside and
+floors 1, 4 and 6 on a four-core Linux machine with software rendering.
+
+| Measure                                    | Budget | Measured          |
+| ------------------------------------------ | ------ | ----------------- |
+| Downloaded before the title screen settles | 3 MB   | 2.6 MB            |
+| Script, compressed                         | 400 KB | 347 KB            |
+| Script time per frame, 95th percentile     | 8 ms   | 2 ms (worst 4.5)  |
+| Script heap at any point in the session    | 150 MB | 33–58 MB, no rise |
+| Page elements after 30 minutes             | 1,500  | 1,211             |
+
+Frame rate depends on the graphics card, so it has no budget here. Of the
+download, 2.0 MB is sound effects, which load in the background.

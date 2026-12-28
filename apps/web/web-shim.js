@@ -33,17 +33,21 @@
       const migrated = [];
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore("saves");
-        // Carry over saves made before they moved out of localStorage.
-        for (let slot = 0; slot < SLOT_COUNT; slot++) {
-          const key = OLD_SAVE_PREFIX + slot;
-          const data = localStorage.getItem(key);
-          if (!data) continue;
-          store.put(data, slot);
-          migrated.push(key);
+        // Carry over saves made before they moved out of localStorage. A
+        // browser may block that storage alone, which must not block this one.
+        try {
+          for (let slot = 0; slot < SLOT_COUNT; slot++) {
+            const key = OLD_SAVE_PREFIX + slot;
+            const data = localStorage.getItem(key);
+            if (!data) continue;
+            store.put(data, slot);
+            migrated.push(key);
+          }
+        } catch {
+          // No old saves can be read.
         }
       };
       request.onsuccess = () => {
-        for (const key of migrated) localStorage.removeItem(key);
         const forget = () => (database = undefined);
         // Clearing site data or suspending the tab can close the connection.
         request.result.onclose = forget;
@@ -53,6 +57,7 @@
           forget();
         };
         resolve(request.result);
+        for (const key of migrated) localStorage.removeItem(key);
       };
       request.onerror = () => {
         database = undefined;
