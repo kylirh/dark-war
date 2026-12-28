@@ -21,7 +21,7 @@ npm run multiplayer:server  # Start the WebSocket multiplayer server (tsx)
 npm run server:start     # Alias for the headless server
 npm run online:client    # Launch an additional client without rebuilding
 npm run watch            # Vite watch mode (run `npx electron .` separately)
-npm run build:ts         # Compile TypeScript (tsc) + bundle with Vite
+npm run build:ts         # Type-check the client + bundle with Vite
 npm run build:web        # Build the static web client
 npm run build            # Full distributable build (macOS/Windows/Linux via electron-builder)
 npm run type-check       # Type-check both client and server without emitting
@@ -155,7 +155,7 @@ mechanical move.
 - `src/engine/utils/helpers.ts`: `idxFor()`, `inBoundsFor()`, `passableFor()`, `tileAtFor()`, `setTileFor()`, `dist()`, `setPositionFromGrid()`
   - The tile helpers take explicit `width`/`height` (the `For` suffix) — there are no global-width variants; always pass the level's `mapWidth`/`mapHeight`
 - `src/engine/utils/walls.ts`: `applyWallDamageAt()` for destructible walls
-- `src/engine/utils/repair.ts`: `applyRepairAt()`, `findNearestRepairTarget()`, `hasAnyRepairTarget()` — used by utility bot
+- `src/engine/utils/repair.ts`: `applyRepairAt()`, used by the utility bot
 - `src/engine/utils/rng.ts`: Deterministic RNG — `RNG.int(n)`, `RNG.choose(arr)`, `RNG.chance(p)`. The `RandomNumberGenerator` class is exported for independent seeded instances (e.g. per-level dungeon generation).
 - `src/engine/utils/pathfinding.ts`: A\* pathfinding for click-to-move
 

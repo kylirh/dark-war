@@ -148,7 +148,6 @@ type IncomingMessage2 =
   | { type: "inventory_swap"; from: number; to: number }
   | { type: "new_game" }
   | { type: "start_game" }
-  | { type: "set_name"; name: string }
   | { type: "request_respawn" }
   | { type: "request_keyframe" }
   | { type: "flight_board"; hull: HullId }
@@ -253,7 +252,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isIncomingMessage(value: unknown): value is IncomingMessage2 {
   if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (value.type === "set_name") return typeof value.name === "string";
   if (value.type === "flight_board")
     return (
       typeof value.hull === "string" &&
@@ -1181,14 +1179,6 @@ export class RoomSession {
       return;
     }
     const message = parsed;
-
-    if (message.type === "set_name") {
-      const cleaned = sanitizePlayerName(message.name);
-      if (cleaned) client.name = cleaned;
-      this.syncDisplayName(client);
-      this.broadcastLobbyUpdate();
-      return;
-    }
 
     if (message.type === "start_game") {
       if (client.playerId === this.hostPlayerId && this.phase === "lobby") {

@@ -117,10 +117,6 @@ export class CalloutComposer {
     this.options.onClose?.();
   }
 
-  public isOpen(): boolean {
-    return !this.element.hidden;
-  }
-
   /** Announces the local player's accepted callout to assistive technology. */
   public announce(kind: PlayerCalloutKind, text: string): void {
     this.liveRegion.textContent = `${kind === "thought" ? "You think" : "You say"}: ${text}`;

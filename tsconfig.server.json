@@ -5,8 +5,7 @@
     "types": ["node"],
     "module": "CommonJS",
     "moduleResolution": "node",
-    "rootDir": ".",
-    "noEmit": true
+    "rootDir": "."
   },
   "include": ["server/**/*.ts", "src/**/*.ts"],
   "exclude": ["node_modules", "dist", "app", "electron"]

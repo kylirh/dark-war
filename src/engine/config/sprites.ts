@@ -822,13 +822,6 @@ export const EXPLOSION_FRAMES: SpriteCoordinate[] = [
   SPRITE_COORDS.explosion_3,
 ];
 
-export const PLAYER_WALK_FRAMES: Record<FacingDirection, SpriteCoordinate[]> = {
-  down: [SPRITE_COORDS.player_walk_down_1, SPRITE_COORDS.player_walk_down_2],
-  up: [SPRITE_COORDS.player_walk_up_1, SPRITE_COORDS.player_walk_up_2],
-  left: [SPRITE_COORDS.player_walk_side_2],
-  right: [SPRITE_COORDS.player_walk_side_1],
-};
-
 export const PLAYER_IDLE_FRAMES: Record<FacingDirection, SpriteCoordinate> = {
   down: SPRITE_COORDS.player_walk_down_1,
   up: SPRITE_COORDS.player_walk_up_1,

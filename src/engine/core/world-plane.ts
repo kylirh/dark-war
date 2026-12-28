@@ -20,7 +20,6 @@ export interface WorldCellSemantics {
   readonly tile: TileType;
   readonly passable: boolean;
   readonly opaque: boolean;
-  readonly destructible: boolean;
 }
 
 export type WorldCellResolver = (
@@ -54,7 +53,6 @@ export type WorldTraversalResolver = (
 
 const CELL_PASSABLE = 1 << 0;
 const CELL_OPAQUE = 1 << 1;
-const CELL_DESTRUCTIBLE = 1 << 2;
 
 /** Allocate aligned typed arrays for a fixed-size plane. */
 export function createWorldPlaneLayers(
@@ -216,13 +214,6 @@ export class WorldPlane implements TileSource {
     );
   }
 
-  destructible(x: number, y: number): boolean {
-    return (
-      this.inBounds(x, y) &&
-      (this.resolvedFlagCache[this.indexFor(x, y)] & CELL_DESTRUCTIBLE) !== 0
-    );
-  }
-
   /** Refresh one presentation tile after a direct semantic-layer edit. */
   refreshResolvedTile(index: number): void {
     if (index < 0 || index >= this.resolvedTileCache.length) return;
@@ -232,8 +223,7 @@ export class WorldPlane implements TileSource {
     this.resolvedTileCache[index] = semantics.tile;
     this.resolvedFlagCache[index] =
       (semantics.passable ? CELL_PASSABLE : 0) |
-      (semantics.opaque ? CELL_OPAQUE : 0) |
-      (semantics.destructible ? CELL_DESTRUCTIBLE : 0);
+      (semantics.opaque ? CELL_OPAQUE : 0);
     this.semanticRevisionValue += 1;
   }
 

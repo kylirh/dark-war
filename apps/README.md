@@ -13,8 +13,8 @@ All visual clients share the cheerful rebuilding direction in
 [`../docs/ART-DIRECTION.md`](../docs/ART-DIRECTION.md). Variant-specific scaling
 or controls must not introduce a separate palette, asset identity, or mood.
 
-- **`electron/`** — Variant 1. **Shipping.** Installable desktop app: BrowserWindow
-  shell, embedded-server child process, UDP LAN discovery. Code: `../electron` +
+- **Electron** — Variant 1. **Shipping.** Installable desktop app: BrowserWindow
+  shell, embedded-server child process, UDP LAN discovery. Its code lives in `../electron` +
   `../app/index.html`; build with `npm run build`.
 - **`server/`** — Variant 2. **Shipping.** Dedicated headless server. Code:
   `../server/multiplayer-server.ts`; run with `npm run server:start`. See

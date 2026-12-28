@@ -49,7 +49,7 @@ npm test                       # Run the Vitest unit suite once
 npm run test:watch             # Vitest watch mode
 
 # Building
-npm run build:ts               # Compile TypeScript (tsc) + bundle with Vite
+npm run build:ts               # Type-check the client + bundle with Vite
 npm run build                  # Full distributable build (macOS/Windows/Linux via electron-builder)
 ```
 
@@ -366,7 +366,7 @@ engine/                       # PURE core — no DOM/Pixi/Electron/ws/node
 │   ├── inventory.ts          # Inventory/weapon-slot helpers
 │   ├── multiplayer.ts        # Multiplayer utility helpers
 │   ├── pathfinding.ts        # A* pathfinding (click-to-move)
-│   ├── repair.ts             # applyRepairAt(), findNearestRepairTarget()
+│   ├── repair.ts             # applyRepairAt()
 │   ├── rng.ts                # Deterministic RNG (+ exported RandomNumberGenerator)
 │   ├── walls.ts              # applyWallDamageAt() for destructible walls
 │   └── wrap.ts               # Toroidal wrap helpers (wrapValue, wrapDelta, …)
@@ -454,8 +454,6 @@ RNG.chance(probability)               // Returns true with given probability
 // Walls and repair
 applyWallDamageAt(state, x, y, damage)    // Damage/destroy wall tile
 applyRepairAt(state, x, y)               // Repair damaged wall or fill hole
-findNearestRepairTarget(state, x, y)     // BFS for nearest repairable tile
-hasAnyRepairTarget(state)                // Quick check if repairs needed
 ```
 
 ---
