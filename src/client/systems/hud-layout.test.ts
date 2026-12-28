@@ -162,6 +162,7 @@ class SyntheticPanel {
     top: "",
     bottom: "",
     marginInline: "",
+    transform: "",
   };
 
   public constructor(
@@ -277,6 +278,7 @@ function setupPanels(
     layout,
     elements,
     inventory,
+    critical,
     palette,
     map,
     alerts,
@@ -384,7 +386,7 @@ describe("HudLayout floating panels", () => {
     move(1200, 650);
     layout.update(null);
     for (const panel of visible()) {
-      expect(Object.values(panel.style)).toEqual(["", "", "", "", ""]);
+      expect(Object.values(panel.style)).toEqual(["", "", "", "", "", ""]);
     }
   });
 
@@ -453,6 +455,20 @@ describe("HudLayout floating panels", () => {
     }
   });
 
+  it("moves the health warning off an open palette", () => {
+    const { move, critical, palette } = setupPanels();
+    // The palette flips to the right, where the warning normally sits.
+    move(60, 360);
+    expect(palette.style.right).toBe("8px");
+    expect(critical.style.transform).toBe("none");
+    expect(
+      screenRectsOverlap(
+        critical.getBoundingClientRect(),
+        palette.getBoundingClientRect(),
+      ),
+    ).toBe(false);
+  });
+
   it("restores the shared elements when disposed", () => {
     const { layout, move, elements, map, alerts } = setupPanels();
     move(640, 40);
@@ -465,7 +481,7 @@ describe("HudLayout floating panels", () => {
     expect(map.style.top).not.toBe("");
     next.dispose();
     for (const panel of [map, alerts]) {
-      expect(Object.values(panel.style)).toEqual(["", "", "", "", ""]);
+      expect(Object.values(panel.style)).toEqual(["", "", "", "", "", ""]);
     }
   });
 

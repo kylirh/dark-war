@@ -22,14 +22,6 @@ interface FloatingPanel {
 /** Optional panels, placed in order so later ones make room for earlier ones. */
 const FLOATING_PANELS: readonly FloatingPanel[] = [
   {
-    id: "critical-health",
-    margin: 8,
-    anchors: [
-      { side: "right", edge: "middle" },
-      { side: "left", edge: "middle" },
-    ],
-  },
-  {
     id: "build-palette",
     margin: 8,
     anchors: [
@@ -45,6 +37,16 @@ const FLOATING_PANELS: readonly FloatingPanel[] = [
       { side: "right", edge: "top" },
       { side: "left", edge: "bottom" },
       { side: "left", edge: "top" },
+    ],
+  },
+  {
+    id: "critical-health",
+    margin: 8,
+    anchors: [
+      { side: "right", edge: "middle" },
+      { side: "left", edge: "middle" },
+      { side: "center", edge: "top" },
+      { side: "center", edge: "bottom" },
     ],
   },
   {
@@ -254,7 +256,7 @@ export class HudLayout {
     const { style } = element;
     if (placement.anchor === 0 && atHomeOffset) {
       style.left = style.right = style.top = style.bottom = "";
-      style.marginInline = "";
+      style.marginInline = style.transform = "";
       return;
     }
     const margin = `${panel.margin}px`;
@@ -262,6 +264,8 @@ export class HudLayout {
     style.right = side === "left" ? "auto" : margin;
     // Equal insets with auto margins center a panel of known width.
     style.marginInline = side === "center" ? "auto" : "";
+    // Centered panels use a CSS transform that would shift them at an edge.
+    style.transform = edge === "middle" ? "" : "none";
     const offset = edge === "middle" ? "" : `${placement.offset}px`;
     style.top = edge === "bottom" ? "auto" : offset;
     style.bottom = edge === "top" ? "auto" : offset;

@@ -1949,6 +1949,8 @@ body {
    readers announce the text when it appears. */
 .critical-health {
   position: absolute;
+  /* Keeps its size when HudLayout centers it. */
+  width: fit-content;
   top: 50%;
   right: 8px;
   z-index: 70;
