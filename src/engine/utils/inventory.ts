@@ -1,5 +1,4 @@
 import {
-  INVENTORY_BAR_SIZE,
   INVENTORY_TOTAL_SLOTS,
   InventorySlot,
   ItemType,
@@ -34,10 +33,6 @@ export function weaponTypeForItem(itemType: ItemType | null): WeaponType {
     default:
       return WeaponType.MELEE;
   }
-}
-
-export function isInventoryFull(player: Player): boolean {
-  return player.inventorySlots.every((s) => s.type !== null);
 }
 
 export function canAddToInventory(player: Player, itemType: ItemType): boolean {
@@ -225,33 +220,10 @@ export function getSlotActions(
   }
 }
 
-/** Returns 0–11 hot-bar key label for a slot index */
-export function getSlotKeyLabel(slotIndex: number): string {
-  const labels = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="];
-  return labels[slotIndex] ?? "";
-}
-
 export function swapInventorySlots(player: Player, a: number, b: number): void {
   if (a < 0 || a >= INVENTORY_TOTAL_SLOTS) return;
   if (b < 0 || b >= INVENTORY_TOTAL_SLOTS) return;
   const tmp = player.inventorySlots[a];
   player.inventorySlots[a] = player.inventorySlots[b];
   player.inventorySlots[b] = tmp;
-}
-
-export function moveInventorySlot(
-  player: Player,
-  fromIndex: number,
-  toIndex: number,
-): void {
-  if (fromIndex < 0 || fromIndex >= INVENTORY_TOTAL_SLOTS) return;
-  if (toIndex < 0 || toIndex >= INVENTORY_TOTAL_SLOTS) return;
-  const fromSlot = player.inventorySlots[fromIndex];
-  if (fromSlot.type === null) return;
-  swapInventorySlots(player, fromIndex, toIndex);
-
-  // If the selected bar slot was involved, keep weapon in sync
-  if (fromIndex < INVENTORY_BAR_SIZE || toIndex < INVENTORY_BAR_SIZE) {
-    // Caller is responsible for updating player.weapon after this
-  }
 }

@@ -560,7 +560,7 @@ describe("Game multiplayer player management", () => {
     game.reset(1);
     game.addNetworkPlayer("p1");
     game.getState().pendingSounds.push({
-      effect: SoundEffect.MUTANT_EAT,
+      effect: SoundEffect.DOG_EAT_1,
       worldX: 320,
       worldY: 640,
       maxDistancePx: 480,
@@ -569,7 +569,7 @@ describe("Game multiplayer player management", () => {
     });
 
     expect(game.serializeForPlayer("p1").sounds).toContainEqual({
-      effect: SoundEffect.MUTANT_EAT,
+      effect: SoundEffect.DOG_EAT_1,
       worldX: 320,
       worldY: 640,
       maxDistancePx: 480,

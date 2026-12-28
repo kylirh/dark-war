@@ -1,10 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { GameState, TileType } from "../types";
-import {
-  applyRepairAt,
-  findNearestRepairTarget,
-  hasAnyRepairTarget,
-} from "./repair";
+import { applyRepairAt } from "./repair";
 import { idxFor } from "./helpers";
 import { createWorldPlaneFromTiles } from "../core/world-semantics";
 import {
@@ -63,29 +59,5 @@ describe("applyRepairAt", () => {
     const state = fakeState();
     expect(applyRepairAt(state, 3, 3)).toBe(false); // floor, no damage
     expect(applyRepairAt(state, -1, 3)).toBe(false);
-  });
-});
-
-describe("findNearestRepairTarget / hasAnyRepairTarget", () => {
-  it("returns null and false when nothing needs repair", () => {
-    const state = fakeState();
-    expect(findNearestRepairTarget(state, 3, 3, 3)).toBeNull();
-    expect(hasAnyRepairTarget(state)).toBe(false);
-  });
-
-  it("finds the nearest of several repairable tiles within radius", () => {
-    const state = fakeState();
-    setStateTileAtIndex(state, idxFor(5, 3, W), TileType.HOLE); // distance 2
-    setStateTileAtIndex(state, idxFor(4, 3, W), TileType.WALL); // distance 1
-    setStateDamageAtIndex(state, idxFor(4, 3, W), 4);
-    expect(findNearestRepairTarget(state, 3, 3, 4)).toEqual([4, 3]);
-    expect(hasAnyRepairTarget(state)).toBe(true);
-  });
-
-  it("respects the search radius", () => {
-    const state = fakeState();
-    setStateTileAtIndex(state, idxFor(6, 6, W), TileType.HOLE);
-    expect(findNearestRepairTarget(state, 0, 0, 2)).toBeNull();
-    expect(hasAnyRepairTarget(state)).toBe(true); // full scan still finds it
   });
 });

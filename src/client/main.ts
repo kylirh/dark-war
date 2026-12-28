@@ -317,7 +317,6 @@ declare global {
       onSaveGame: (callback: () => void) => void;
       onLoadGame: (callback: () => void) => void;
       onSoundSettings: (callback: () => void) => void;
-      onAbout: (callback: () => void) => void;
       onAboutGame: (callback: () => void) => void;
       // Window control
       closeWindow: () => void;
@@ -350,11 +349,7 @@ declare global {
         resume?: boolean,
       ) => Promise<{ ok: boolean; port?: number; error?: string }>;
       serverStop: () => Promise<{ ok: boolean; error?: string }>;
-      serverStatus: () => Promise<{ running: boolean; port: number | null }>;
       serverGetLocalIps: () => Promise<string[]>;
-      onServerExited: (
-        callback: (data: { code: number | null }) => void,
-      ) => void;
       // Multiplayer: LAN discovery
       discoveryStartBroadcast: (info: {
         name: string;
@@ -948,9 +943,6 @@ class DarkWar {
     }
     if (window.native?.onSoundSettings) {
       window.native.onSoundSettings(() => this.handleOpenInventory("settings"));
-    }
-    if (window.native?.onAbout) {
-      window.native.onAbout(() => this.gameMenu.openAboutDialog());
     }
     if (window.native?.onAboutGame) {
       window.native.onAboutGame(() => this.gameMenu.openAboutDialog());
@@ -4585,9 +4577,6 @@ class MainMenuApp implements DarkWarApplication {
     });
     window.native?.onSoundSettings?.(() => {
       if (!this.disposed) this.gameMenu.openSoundDialog();
-    });
-    window.native?.onAbout?.(() => {
-      if (!this.disposed) this.gameMenu.openAboutDialog();
     });
     window.native?.onAboutGame?.(() => {
       if (!this.disposed) this.gameMenu.openAboutDialog();

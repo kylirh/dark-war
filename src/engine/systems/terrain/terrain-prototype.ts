@@ -443,10 +443,6 @@ export function createTerrainPrototypePlane(): TerrainPrototypePlane {
       tile: blocked ? TileType.WALL : TileType.FLOOR,
       passable: !blocked,
       opaque: border || blockingStructure || hasNorthCliff,
-      destructible:
-        cellStructure === PrototypeStructure.TREE ||
-        cellStructure === PrototypeStructure.WORKSHOP ||
-        cellStructure === PrototypeStructure.WORKSHOP_FOOTPRINT,
     };
   };
   const world = new WorldPlane(
