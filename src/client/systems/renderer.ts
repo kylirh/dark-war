@@ -83,7 +83,7 @@ import {
 } from "../../engine/systems/terrain/elevation-resolver";
 import { WorldCalloutView } from "./world-callout-manager";
 import { AnchoredWorldCallout, WorldCalloutLayer } from "./world-callout-layer";
-import type { ScreenRect } from "./hud-layout";
+import type { ScreenRect } from "./hud-panel-placement";
 import {
   DUAL_GRID_NORTH_EAST,
   DUAL_GRID_NORTH_WEST,
