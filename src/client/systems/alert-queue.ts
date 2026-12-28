@@ -63,17 +63,6 @@ export class AlertQueue {
     return this.messages.splice(index, 1)[0];
   }
 
-  /** Remove and return all alerts whose wall-clock duration has elapsed. */
-  public expire(nowMs: number): AlertMessage[] {
-    const expired: AlertMessage[] = [];
-    for (let i = this.messages.length - 1; i >= 0; i--) {
-      const message = this.messages[i];
-      if (nowMs < message.startedAtMs + message.durationMs) continue;
-      expired.unshift(...this.messages.splice(i, 1));
-    }
-    return expired;
-  }
-
   /** Remove and return every currently active alert. */
   public clear(): AlertMessage[] {
     return this.messages.splice(0, this.messages.length);

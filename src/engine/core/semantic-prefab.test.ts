@@ -3,11 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { TileType } from "../types";
 import { createWorldPlaneFromTiles, GroundType } from "./world-semantics";
-import {
-  prefabKeys,
-  semanticPrefab,
-  stampSemanticPrefab,
-} from "./semantic-prefab";
+import { semanticPrefab, stampSemanticPrefab } from "./semantic-prefab";
 
 function floorPlane(width = 32, height = 24) {
   return createWorldPlaneFromTiles(
@@ -19,8 +15,9 @@ function floorPlane(width = 32, height = 24) {
 
 describe("semantic prefabs", () => {
   it("loads the Tiled-authored prefab and preserves its markers", () => {
-    expect(prefabKeys()).toContain("cave.rest-stop");
-    expect(prefabKeys()).toContain("settlement.workshop-garden");
+    expect(semanticPrefab("settlement.workshop-garden").key).toBe(
+      "settlement.workshop-garden",
+    );
     const prefab = semanticPrefab("cave.rest-stop");
     expect(prefab.markers.map((marker) => marker.kind)).toEqual([
       "socket",

@@ -243,15 +243,6 @@ class MusicPlayer {
   }
 
   /**
-   * Pause generation without destroying the graph.
-   */
-  public pause(): void {
-    this._playing = false;
-    this.stopScheduler();
-    this.audioContext?.suspend().catch(() => {});
-  }
-
-  /**
    * Set master music volume.
    */
   public setVolume(v: number): void {
@@ -262,14 +253,6 @@ class MusicPlayer {
       this.audioContext.currentTime,
       0.08,
     );
-  }
-
-  public getVolume(): number {
-    return this.volume;
-  }
-
-  public isPlaying(): boolean {
-    return this._playing;
   }
 
   /**
@@ -844,12 +827,6 @@ class MusicPlayer {
   private startScheduler(): void {
     if (this.schedulerId !== null) return;
     this.schedulerId = window.setInterval(() => this.scheduleAhead(), 90);
-  }
-
-  private stopScheduler(): void {
-    if (this.schedulerId === null) return;
-    window.clearInterval(this.schedulerId);
-    this.schedulerId = null;
   }
 
   private scheduleAhead(): void {

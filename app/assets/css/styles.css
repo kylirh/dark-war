@@ -965,7 +965,6 @@ body.imb-modal-open #retro-window-chrome {
 }
 
 .imb-pause-view.hidden,
-.imb-dev-tools-panel.hidden,
 .imb-keybinding-row.hidden {
   display: none;
 }
@@ -1074,63 +1073,6 @@ body.imb-modal-open #retro-window-chrome {
 
 .imb-back-btn {
   min-width: 58px;
-}
-
-.imb-checkbox-row {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--modal-accent);
-  font-size: 13px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.imb-checkbox-input {
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.imb-checkbox-box {
-  position: relative;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  background: var(--modal-bg);
-  border: 2px solid var(--modal-border);
-  box-sizing: border-box;
-  box-shadow:
-    inset 2px 2px 0 var(--chrome-lowlight),
-    inset -2px -2px 0 var(--chrome-highlight);
-}
-
-.imb-checkbox-input:checked + .imb-checkbox-box::after {
-  content: "";
-  position: absolute;
-  left: 3px;
-  top: 0;
-  width: 7px;
-  height: 12px;
-  border-right: 3px solid var(--modal-text);
-  border-bottom: 3px solid var(--modal-text);
-  transform: rotate(45deg);
-}
-
-.imb-checkbox-row:hover .imb-checkbox-box,
-.imb-checkbox-input:focus-visible + .imb-checkbox-box {
-  outline: 2px solid var(--modal-accent);
-  outline-offset: 3px;
-}
-
-.imb-dev-tools-panel {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
 }
 
 .imb-keybinding-list {
@@ -1336,7 +1278,6 @@ body.imb-modal-open #retro-window-chrome {
 
   .imb-slider-row,
   .imb-theme-row,
-  .imb-dev-tools-panel,
   .imb-keybinding-row,
   .save-slot-grid {
     grid-template-columns: 1fr;
@@ -1354,13 +1295,9 @@ body.imb-modal-open #retro-window-chrome {
 
 :root {
   --bg: #14232d;
-  --panel: #182e3b;
   --ink: #f4ebd4;
-  --ink-dim: #b6c5bf;
-  --border: rgba(255, 255, 255, 0.06);
   --primary: #18191b;
   --secondary: #f0e2be;
-  --tertiary: #587c7e;
   --chrome-bg: #203842;
   --chrome-title-bg: #203842;
   --chrome-text: #f0e2be;
@@ -1388,13 +1325,9 @@ body.imb-modal-open #retro-window-chrome {
 
 :root[data-theme="light"] {
   --bg: #d4d0c8;
-  --panel: #eee8dc;
   --ink: #111111;
-  --ink-dim: #4f4f4f;
-  --border: rgba(0, 0, 0, 0.22);
   --primary: #f0ece3;
   --secondary: #111111;
-  --tertiary: #8f8a82;
   --chrome-bg: #d9d4c9;
   --chrome-title-bg: #e9e2d8;
   --chrome-text: #111111;
@@ -1464,43 +1397,6 @@ body.imb-modal-open #retro-window-chrome {
 ::-webkit-scrollbar-button {
   background-color: var(--scroll-thumb);
   border: 1px solid var(--scroll-border);
-}
-
-.window-pane::-webkit-scrollbar {
-  width: 22px;
-  background-color: var(--scroll-track);
-}
-
-.window-pane::-webkit-scrollbar-track {
-  background:
-    linear-gradient(
-      45deg,
-      var(--scroll-track-mark) 25%,
-      transparent 25%,
-      transparent 75%,
-      var(--scroll-track-mark) 75%,
-      var(--scroll-track-mark)
-    ),
-    linear-gradient(
-      45deg,
-      var(--scroll-track-mark) 25%,
-      transparent 25%,
-      transparent 75%,
-      var(--scroll-track-mark) 75%,
-      var(--scroll-track-mark)
-    );
-  background-color: var(--scroll-track);
-  background-size: 4px 4px;
-  background-position:
-    0 0,
-    2px 2px;
-  border-left: 3px solid var(--scroll-border);
-}
-
-.window-pane::-webkit-scrollbar-thumb {
-  background-color: var(--scroll-thumb);
-  border: 2px solid var(--scroll-border);
-  border-right: none;
 }
 
 * {
@@ -1930,6 +1826,34 @@ body {
 
 .hp-overlay.hovered .hp-overlay-text {
   opacity: 1;
+}
+
+/* Edge warning at critical health. It stays rendered while empty so that screen
+   readers announce the text when it appears. */
+.critical-health {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  z-index: 70;
+  padding: 4px 8px;
+  border-right: 4px solid #ff806d;
+  background: rgba(16, 38, 49, 0.92);
+  color: #fff4d6;
+  font-family: "Chicago_12", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.critical-health:empty {
+  padding: 0;
+  border: 0;
+}
+
+.critical-health:not(:empty)::before {
+  content: "\26a0  ";
+  content: "\26a0  " / "";
 }
 
 /* Fading messages over the lower-left corner of the world. */
@@ -2840,7 +2764,6 @@ body {
 /* Larger font for settings controls */
 .char-settings-view .imb-slider-row label,
 .char-settings-view .imb-theme-label,
-.char-settings-view .imb-checkbox-row,
 .char-settings-view .imb-keybinding-row {
   font-size: 14px;
 }
@@ -2915,15 +2838,6 @@ body {
   font-size: 15px;
   color: var(--modal-text);
   margin: 0;
-}
-
-.char-dev-tools-panel {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.char-dev-tools-panel.hidden {
-  display: none;
 }
 
 /* ── Game tab ─────────────────────────────────────────────── */

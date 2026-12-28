@@ -72,11 +72,6 @@ export class FlatTileSource implements TileSource {
     readonly height: number,
   ) {}
 
-  /** The underlying array, for interop with code that still wants it raw. */
-  get raw(): TileType[] {
-    return this.map;
-  }
-
   inBounds(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
   }

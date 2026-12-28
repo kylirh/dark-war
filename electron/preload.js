@@ -2,8 +2,6 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("native", {
   // ── Save / Load ────────────────────────────────────────────────────────────
-  saveWrite: (dataStr) => ipcRenderer.invoke("save:write", dataStr),
-  saveRead: () => ipcRenderer.invoke("save:read"),
   saveList: () => ipcRenderer.invoke("save:list"),
   saveWriteSlot: (slot, dataStr) =>
     ipcRenderer.invoke("save:write-slot", slot, dataStr),
@@ -25,9 +23,6 @@ contextBridge.exposeInMainWorld("native", {
   },
   onSoundSettings: (callback) => {
     ipcRenderer.on("sound:settings", callback);
-  },
-  onAbout: (callback) => {
-    ipcRenderer.on("help:about", callback);
   },
 
   // ── Window control ─────────────────────────────────────────────────────────
@@ -53,11 +48,7 @@ contextBridge.exposeInMainWorld("native", {
   serverStart: (port, name, transfer, resume) =>
     ipcRenderer.invoke("server:start", port, name, transfer, resume),
   serverStop: () => ipcRenderer.invoke("server:stop"),
-  serverStatus: () => ipcRenderer.invoke("server:status"),
   serverGetLocalIps: () => ipcRenderer.invoke("server:get-local-ips"),
-  onServerExited: (callback) => {
-    ipcRenderer.on("server:exited", (_e, data) => callback(data));
-  },
 
   // ── Multiplayer: LAN discovery ─────────────────────────────────────────────
   discoveryStartBroadcast: (info) =>

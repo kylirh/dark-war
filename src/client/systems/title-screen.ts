@@ -4,6 +4,16 @@
 
 import { Sound } from "./sound";
 
+const TITLE_IMAGES = [
+  "assets/img/title-1.webp",
+  "assets/img/title-2.webp",
+  "assets/img/title-3.webp",
+  "assets/img/title-4.webp",
+  "assets/img/title-5.webp",
+  "assets/img/title-6.webp",
+  "assets/img/title-7.webp",
+] as const;
+
 export class TitleScreen {
   private overlay: HTMLElement;
   private onDismiss: () => void;
@@ -23,12 +33,12 @@ export class TitleScreen {
   }
 
   private createOverlay(): HTMLElement {
-    const num = Math.floor(Math.random() * 7) + 1;
+    const image = TITLE_IMAGES[Math.floor(Math.random() * TITLE_IMAGES.length)];
     const el = document.createElement("div");
     el.className = "title-screen";
     el.innerHTML = `
       <div class="title-image-frame">
-        <img src="assets/img/title-${num}.webp" class="title-image" alt="Dark War" />
+        <img src="${image}" class="title-image" alt="Dark War" />
         <div class="press-any-key">Press any key to begin</div>
       </div>
     `;

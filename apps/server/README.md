@@ -21,10 +21,10 @@ and exports `startMultiplayerServer(port)`).
 ```bash
 npm run server:start                       # tsx server/multiplayer-server.ts (default port 7777)
 PORT=8080 npm run server:start             # choose a port via env
-tsx server/multiplayer-server.ts 8080      # or via argv
+npm run server:start -- --port=8080        # or via argv
 
 # Distributable bundle (built by `npm run build:server`):
-node app/server-bundle.js 7777
+node app/server-bundle.js --port=7777
 ```
 
 Clients connect with `ws://<host>:<port>/?room=<roomId>` (the in-game Multiplayer
