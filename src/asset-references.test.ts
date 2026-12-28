@@ -34,7 +34,7 @@ function pathsInSource(source: string): string[] {
 /** Local `url(...)` targets in a stylesheet, without any query or fragment. */
 function urlsInStylesheet(css: string): string[] {
   return [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)]
-    .map((match) => match[1])
+    .map((match) => match[1].trim())
     .filter((url) => !/^(?:data|https?):/.test(url))
     .map((url) => url.replace(/[?#].*$/, ""));
 }
