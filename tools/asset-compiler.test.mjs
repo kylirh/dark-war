@@ -206,3 +206,121 @@ test("construction masks and sprite panels match their reviewed sources", () => 
   map.layers[0].objects[1].y = 0;
   assert.throws(() => compileBuildingMasks(map), /shed.*overlap/);
 });
+
+function cloneMap(map) {
+  return JSON.parse(JSON.stringify(map));
+}
+
+function compactOrthogonalMap() {
+  const tile = (id, name, x, y, width = 32, height = 32) => ({
+    id,
+    name,
+    x,
+    y,
+    width,
+    height,
+    rotation: 0,
+  });
+  return {
+    tilewidth: 32,
+    tileheight: 32,
+    orientation: "orthogonal",
+    width: 4,
+    height: 4,
+    layers: [
+      {
+        name: "forge",
+        objects: [
+          tile(1, "solid", 0, 0, 96, 32),
+          tile(2, "solid", 0, 32),
+          tile(3, "bench", 32, 32),
+          tile(4, "solid", 0, 64),
+          tile(5, "approach", 32, 64),
+        ],
+      },
+    ],
+  };
+}
+
+test("rejects construction mask defects with the offending key", () => {
+  const valid = compactOrthogonalMap();
+  const cases = [
+    {
+      label: "duplicate names",
+      tweak: (map) => {
+        map.layers.push({ name: "forge", objects: [] });
+      },
+      diagnostic: /Mask forge: duplicate or empty key/,
+    },
+    {
+      label: "missing pivot",
+      tweak: (map) => {
+        map.layers[0].objects[2].name = "solid";
+      },
+      diagnostic: /Mask forge: missing pivot/,
+    },
+    {
+      label: "duplicate pivots",
+      tweak: (map) => {
+        map.layers[0].objects[1].name = "anchor";
+      },
+      diagnostic: /Mask forge: need exactly one single-cell pivot/,
+    },
+    {
+      label: "out-of-bounds rectangle",
+      tweak: (map) => {
+        map.layers[0].objects[4].x = 128;
+      },
+      diagnostic: /Mask forge: invalid rectangle 5/,
+    },
+    {
+      label: "misaligned rectangle",
+      tweak: (map) => {
+        map.layers[0].objects[4].x = 16;
+      },
+      diagnostic: /Mask forge: invalid rectangle 5/,
+    },
+    {
+      label: "overlapping cells",
+      tweak: (map) => {
+        map.layers[0].objects[1].y = 0;
+      },
+      diagnostic: /Mask forge: overlap at 0,0/,
+    },
+    {
+      label: "bench with only a diagonal approach",
+      tweak: (map) => {
+        map.layers[0].objects[4].x = 64;
+      },
+      diagnostic: /Mask forge: bench needs an adjacent approach/,
+    },
+  ];
+  for (const { label, tweak, diagnostic } of cases) {
+    const map = cloneMap(valid);
+    tweak(map);
+    assert.throws(() => compileBuildingMasks(map), diagnostic, label);
+  }
+});
+
+test("compiles an asymmetric footprint to stable pivot-relative offsets", () => {
+  const map = compactOrthogonalMap();
+  const snapshot = cloneMap(map);
+  const first = compileBuildingMasks(map);
+  const second = compileBuildingMasks(map);
+  assert.deepEqual(first, [
+    {
+      key: "forge",
+      offsets: [
+        [-1, -1, "solid"],
+        [0, -1, "solid"],
+        [1, -1, "solid"],
+        [-1, 0, "solid"],
+        [0, 0, "bench"],
+        [-1, 1, "solid"],
+        [0, 1, "approach"],
+      ],
+    },
+  ]);
+  assert.deepEqual(second, first);
+  assert.deepEqual(map, snapshot);
+});
