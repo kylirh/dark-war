@@ -1,6 +1,7 @@
 /** Gameplay HUD, status indicators and transient messages. */
 import { getWorldTime } from "../../engine/core/world-clock";
 import { GameState, Player } from "../../engine/types";
+import { isCriticalHealth } from "../../engine/utils/critical-health";
 import { AlertManager } from "./alert-manager";
 import { clockLabel, dateLabel, phaseLabel } from "./daylight";
 
@@ -58,7 +59,7 @@ export class UI {
 
     const hpPercent =
       player.hpMax > 0 ? Math.max(0, Math.min(1, player.hp / player.hpMax)) : 0;
-    this.showCriticalHealth(hpPercent > 0 && hpPercent <= 0.25);
+    this.showCriticalHealth(isCriticalHealth(player.hp, player.hpMax));
     this.hpBarElement.style.setProperty("--hp-width", `${hpPercent * 100}%`);
   }
 
