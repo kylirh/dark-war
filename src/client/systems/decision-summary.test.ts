@@ -34,6 +34,10 @@ describe("formatDecisionSummary", () => {
       "Goal: work",
       "Activity: repair at 12, 8 (underway)",
       "Decision epoch: 7",
+      "Next decision: eligible at tick 140",
+      "Suspended goal: none",
+      "Suspended activity: none",
+      "Blocked destinations: none recorded",
       "Last decision: tick 120",
       "Selected goal: work",
       "Candidates:",
@@ -41,6 +45,25 @@ describe("formatDecisionSummary", () => {
       "- eat: 0.5 (a little hungry)",
       "- idle: 0 (no reason given)",
       "- sleep: -1 (no reason given)",
+    ]);
+  });
+
+  it("shows a suspended errand and blocked destinations in recorded order", () => {
+    const agent = decided();
+    agent.suspended = {
+      goal: "eat",
+      activity: { kind: "eat", targetX: 1, targetY: 5 },
+    };
+    agent.blocked = [
+      { key: "z", attempts: 3, retryTick: 190 },
+      { key: "a", attempts: 1, retryTick: 160 },
+    ];
+    expect(formatDecisionSummary(deepFreeze(agent)).slice(4, 9)).toEqual([
+      "Suspended goal: eat",
+      "Suspended activity: eat at 1, 5 (on the way)",
+      "Blocked destinations:",
+      "- z: attempts 3, retry at tick 190",
+      "- a: attempts 1, retry at tick 160",
     ]);
   });
 
@@ -61,6 +84,10 @@ describe("formatDecisionSummary", () => {
       "Goal: idle",
       "Activity: none",
       "Decision epoch: 0",
+      "Next decision: eligible at tick 0",
+      "Suspended goal: none",
+      "Suspended activity: none",
+      "Blocked destinations: none recorded",
       "Last decision: none recorded yet",
     ]);
   });

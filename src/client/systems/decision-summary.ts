@@ -21,7 +21,18 @@ export function formatDecisionSummary(
     `Goal: ${agent.currentGoal}`,
     `Activity: ${formatActivity(agent.activity)}`,
     `Decision epoch: ${agent.decisionEpoch}`,
+    `Next decision: eligible at tick ${agent.nextDecisionTick}`,
+    `Suspended goal: ${agent.suspended?.goal ?? "none"}`,
+    `Suspended activity: ${formatActivity(agent.suspended?.activity)}`,
   ];
+  if (agent.blocked?.length) {
+    lines.push("Blocked destinations:");
+    for (const { key, attempts, retryTick } of agent.blocked) {
+      lines.push(`- ${key}: attempts ${attempts}, retry at tick ${retryTick}`);
+    }
+  } else {
+    lines.push("Blocked destinations: none recorded");
+  }
 
   const decision = agent.lastDecision;
   if (!decision) {
