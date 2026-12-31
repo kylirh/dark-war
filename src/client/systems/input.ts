@@ -207,6 +207,17 @@ export class InputHandler {
   >();
   private readonly onBlur = (): void => this.resetKeys();
 
+  private hasHeldControls(): boolean {
+    return (
+      Boolean(this.brakeCode) ||
+      this.movementCodes.size > 0 ||
+      this.keysPressed.moveUp ||
+      this.keysPressed.moveLeft ||
+      this.keysPressed.moveDown ||
+      this.keysPressed.moveRight
+    );
+  }
+
   /** Release held input when focus moves into a text field without a blur. */
   private readonly onFocusIn = (e: Event): void => {
     const target = e.target;
@@ -215,7 +226,7 @@ export class InputHandler {
       !(target.matches("input, textarea, select") || target.isContentEditable)
     )
       return;
-    if (this.brakeCode || this.movementCodes.size > 0) this.resetKeys();
+    if (this.hasHeldControls()) this.resetKeys();
   };
 
   private handleKeyUp(e: KeyboardEvent): void {
@@ -288,5 +299,6 @@ export class InputHandler {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
     window.removeEventListener("focusin", this.onFocusIn);
+    if (this.hasHeldControls()) this.resetKeys();
   }
 }

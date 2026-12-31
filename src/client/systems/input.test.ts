@@ -239,8 +239,81 @@ describe("keyboard routing", () => {
   it("stops listening for focus after disposal", () => {
     surface.dispatchEvent(key("KeyW"));
     input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
     surface.dispatchEvent(focusIn(new FakeElement(true)));
-    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, -225);
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases held diagonal and brake once on disposal", () => {
+    surface.dispatchEvent(key("KeyW"));
+    surface.dispatchEvent(key("KeyD"));
+    surface.dispatchEvent(key("Space"));
+    expect(input.driveControls()).toEqual({
+      throttle: 1,
+      steer: 1,
+      brake: true,
+    });
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(3);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(3);
+
+    surface.dispatchEvent(key("KeyA"));
+    surface.dispatchEvent(key("Space"));
+    const release = new Event("keyup");
+    Object.assign(release, { code: "KeyW" });
+    surface.dispatchEvent(release);
+    surface.dispatchEvent(new Event("blur"));
+    surface.dispatchEvent(focusIn(new FakeElement(true)));
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(3);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+  });
+
+  it("releases a held brake alone on disposal with one zero velocity", () => {
+    surface.dispatchEvent(key("Space"));
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: true,
+    });
+    expect(callbacks.onUpdateVelocity).not.toHaveBeenCalled();
+
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(1);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays silent on idle and repeated disposal", () => {
+    input.dispose();
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).not.toHaveBeenCalled();
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
   });
 
   it("ignores world shortcuts while typing or while another surface owns input", () => {
