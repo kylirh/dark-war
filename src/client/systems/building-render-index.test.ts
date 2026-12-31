@@ -108,6 +108,37 @@ describe("BuildingRenderIndex", () => {
     expect(hits.map((h) => h.shiftY)).toContain(worldH);
   });
 
+  it("yields only the diagonal wrap copy at the bottom-left corner", () => {
+    // Tower at (127, 1): image x 4064..4128, y -96..96.
+    // Diagonal copy: x -32..32, y 2208..2400. Bottom-left views miss every
+    // other copy.
+    const { index } = build([at("corner", 127, 1)]);
+    const worldW = 128 * 32;
+    const worldH = 72 * 32;
+
+    const hits = index.query(0, worldH - 32, 32, 32, worldW, worldH, true);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].entry.placement.id).toBe("corner");
+    expect(hits[0].shiftX).toBe(-worldW);
+    expect(hits[0].shiftY).toBe(worldH);
+    expect(
+      index.query(0, worldH - 32, 32, 32, worldW, worldH, false),
+    ).toHaveLength(0);
+
+    const second = index.query(0, worldH - 48, 64, 48, worldW, worldH, true);
+    expect(second).toHaveLength(1);
+    expect(second[0].entry.placement.id).toBe("corner");
+    expect(second[0].shiftX).toBe(-worldW);
+    expect(second[0].shiftY).toBe(worldH);
+    expect(
+      index.query(0, worldH - 48, 64, 48, worldW, worldH, false),
+    ).toHaveLength(0);
+
+    expect(
+      index.query(64, worldH - 32, 32, 32, worldW, worldH, true),
+    ).toHaveLength(0);
+  });
+
   it("sorts stably by base depth with id tie-breaks", () => {
     const { index } = build([at("b", 2, 6), at("a", 6, 6), at("c", 4, 4)]);
     const hits = index.query(0, 0, 800, 800, 4096, 2304, false);
