@@ -15,6 +15,8 @@ import {
 } from "../../engine/flight/flight-world";
 import { RandomNumberGenerator } from "../../engine/utils/rng";
 
+/** Seconds of travel the camera looks ahead of the ship. */
+export const FLIGHT_CAMERA_LEAD = 0.28;
 const STAR_TILE = 1600;
 const STAR_LAYERS = [
   { count: 145, color: 0x52688c, depth: 0.25, size: 1 },
@@ -128,9 +130,13 @@ export class FlightView {
     alpha: number,
   ): void {
     const cameraX =
-      focus.previousX + (focus.x - focus.previousX) * alpha + focus.vx * 0.28;
+      focus.previousX +
+      (focus.x - focus.previousX) * alpha +
+      focus.vx * FLIGHT_CAMERA_LEAD;
     const cameraY =
-      focus.previousY + (focus.y - focus.previousY) * alpha + focus.vy * 0.28;
+      focus.previousY +
+      (focus.y - focus.previousY) * alpha +
+      focus.vy * FLIGHT_CAMERA_LEAD;
     if (this.width !== width || this.height !== height) {
       this.width = width;
       this.height = height;

@@ -75,6 +75,12 @@ export class MouseTracker {
     };
   }
 
+  /** Aim at a world point, as if the mouse were over it. Used by touch. */
+  public aimAtWorld(worldX: number, worldY: number): void {
+    this.mouseCanvasX = (worldX - this.cameraLeft) * this.scale;
+    this.mouseCanvasY = (worldY - this.cameraTop) * this.scale;
+  }
+
   private handleMouseLeave = (): void => {
     // Keep last known position
   };

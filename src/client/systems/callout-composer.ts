@@ -4,6 +4,7 @@ import { matchesBinding } from "./preferences";
  */
 
 import { MAX_WORLD_CALLOUT_CODEPOINTS } from "../../engine/utils/world-callouts";
+import { isTouchDevice } from "./touch-device";
 import { captureFocusOpener, restoreFocus } from "./focus-restore";
 
 export type PlayerCalloutKind = "speech" | "thought";
@@ -50,7 +51,9 @@ export class CalloutComposer {
 
     const hint = document.createElement("span");
     hint.className = "world-callout-composer__hint";
-    hint.textContent = "Confirm to send · Back / Cancel to close";
+    hint.textContent = isTouchDevice()
+      ? "Touch anywhere else to close"
+      : "Confirm to send · Back / Cancel to close";
 
     this.liveRegion = document.createElement("span");
     this.liveRegion.className = "sr-only";
@@ -103,11 +106,23 @@ export class CalloutComposer {
     document.body.classList.add("world-callout-composing");
     this.input.value = "";
     this.input.focus();
+    if (isTouchDevice())
+      window.addEventListener("pointerdown", this.onTouchOutside, true);
   }
+
+  /** A phone has no Escape key, so touching anything else closes it. */
+  private readonly onTouchOutside = (event: PointerEvent): void => {
+    if (event.composedPath().includes(this.element)) return;
+    // The touch that closes it must not also walk or attack.
+    event.preventDefault();
+    event.stopPropagation();
+    this.close();
+  };
 
   /** Closes the composer and restores keyboard control to the game. */
   public close(): void {
     if (this.element.hidden) return;
+    window.removeEventListener("pointerdown", this.onTouchOutside, true);
     const ownedFocus = this.element.contains(document.activeElement);
     this.element.hidden = true;
     document.body.classList.remove("world-callout-composing");

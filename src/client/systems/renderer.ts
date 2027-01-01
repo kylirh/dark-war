@@ -93,6 +93,7 @@ import {
 import { WorldCalloutView } from "./world-callout-manager";
 import { AnchoredWorldCallout, WorldCalloutLayer } from "./world-callout-layer";
 import type { ScreenRect } from "./hud-panel-placement";
+import type { MotionSmoother } from "./motion-smoother";
 import {
   DUAL_GRID_NORTH_EAST,
   DUAL_GRID_NORTH_WEST,
@@ -188,6 +189,8 @@ const LEGACY_TILE_PADDING = legacyTileWindowPadding(
 
 /** Alpha a placed building fades to while it hides the player or a visible actor. */
 const BUILDING_OCCLUSION_ALPHA = 0.38;
+/** How quickly the camera swings to look ahead of a moving car. */
+const LEAD_EASE_MS = 100;
 /** Time constant (ms) for easing building occlusion fades in and out. */
 const BUILDING_FADE_MS = 90;
 /** Remembered-but-not-currently-visible world art alpha. */
@@ -324,6 +327,13 @@ export class Renderer {
   private camTopWorld: number = 0;
   private lastRenderedPlayerHp?: number;
   private wasPlayerMoving = false;
+  /** How far the camera looks ahead of a moving car (world px). */
+  private leadX = 0;
+  private leadY = 0;
+  private lastLeadMs = 0;
+  /** Where to draw actors between physics steps. Raw positions by default. */
+  private motion?: MotionSmoother;
+  private cameraUnclamped = false;
   private pendingCameraAttention = false;
   private playerFacing: FacingDirection = "down";
   private shakeIntensity: number = 0;
@@ -525,6 +535,34 @@ export class Renderer {
       viewW: this.pixi.width / this.scale,
       viewH: this.pixi.height / this.scale,
     };
+  }
+
+  /** Draw actors smoothly between physics steps. */
+  public setMotion(motion: MotionSmoother): void {
+    this.motion = motion;
+  }
+
+  /**
+   * Keep the player centered even at a map edge. Phones need this, because a
+   * player in a corner would end up under the on-screen controls.
+   */
+  public setCameraUnclamped(unclamped: boolean): void {
+    this.cameraUnclamped = unclamped;
+  }
+
+  private drawnPosition(entity: {
+    id: string;
+    worldX: number;
+    worldY: number;
+  }): { x: number; y: number } {
+    return (
+      this.motion?.position(entity) ?? { x: entity.worldX, y: entity.worldY }
+    );
+  }
+
+  /** Round a world coordinate to a whole canvas pixel. */
+  private snap(value: number): number {
+    return Math.round(value * this.scale) / this.scale;
   }
 
   /**
@@ -1618,8 +1656,14 @@ export class Renderer {
 
     if ("worldX" in player) {
       const lead = aboard && !this.reduceMotion ? 0.16 : 0;
-      const targetX = player.worldX + (car?.velocityX ?? 0) * lead;
-      const targetY = player.worldY + (car?.velocityY ?? 0) * lead;
+      const ease =
+        1 - Math.exp(-Math.min(100, nowMs - this.lastLeadMs) / LEAD_EASE_MS);
+      this.lastLeadMs = nowMs;
+      this.leadX += ((car?.velocityX ?? 0) * lead - this.leadX) * ease;
+      this.leadY += ((car?.velocityY ?? 0) * lead - this.leadY) * ease;
+      const drawn = this.drawnPosition(player);
+      const targetX = drawn.x + this.leadX;
+      const targetY = drawn.y + this.leadY;
       const playerWasHit =
         this.lastRenderedPlayerHp !== undefined &&
         player.hp < this.lastRenderedPlayerHp;
@@ -1640,29 +1684,11 @@ export class Renderer {
         this.pendingCameraAttention = false;
       }
 
-      if (this.cameraMode === "player" && state.sim.mode === "REALTIME") {
-        // Smooth follow (15%/frame). On a wrapping world, lerp toward the
-        // nearest wrapped image of the player so the camera takes the short way
-        // across the seam instead of sweeping the whole map, then re-wrap.
-        if (wraps) {
-          const imgX = nearestWrappedImage(targetX, this.cameraWorldX, worldW);
-          const imgY = nearestWrappedImage(targetY, this.cameraWorldY, worldH);
-          this.cameraWorldX = wrapValue(
-            this.cameraWorldX + (imgX - this.cameraWorldX) * 0.15,
-            worldW,
-          );
-          this.cameraWorldY = wrapValue(
-            this.cameraWorldY + (imgY - this.cameraWorldY) * 0.15,
-            worldH,
-          );
-        } else {
-          this.cameraWorldX += (targetX - this.cameraWorldX) * 0.15;
-          this.cameraWorldY += (targetY - this.cameraWorldY) * 0.15;
-        }
-      } else if (this.cameraMode === "player") {
-        // Planning mode: snap camera to the player.
-        this.cameraWorldX = targetX;
-        this.cameraWorldY = targetY;
+      if (this.cameraMode === "player") {
+        // Locked to the player. A camera that trails behind makes the player
+        // shift against the screen by a pixel whenever the two round apart.
+        this.cameraWorldX = wraps ? wrapValue(targetX, worldW) : targetX;
+        this.cameraWorldY = wraps ? wrapValue(targetY, worldH) : targetY;
       }
     }
 
@@ -1674,16 +1700,18 @@ export class Renderer {
     // shows past the map edge; the wrapping world is free (the seam is hidden by
     // wrapped tile lookups below).
     const { viewW, viewH } = this.getViewWorldSize();
-    let camLeft = this.cameraWorldX - viewW / 2;
-    let camTop = this.cameraWorldY - viewH / 2;
-    if (!wraps) {
+    // Whole device pixels on both sides of the subtraction keep the player on
+    // exactly the same pixels while the world scrolls underneath.
+    let camLeft = this.snap(this.cameraWorldX) - this.snap(viewW / 2);
+    let camTop = this.snap(this.cameraWorldY) - this.snap(viewH / 2);
+    if (!wraps && !this.cameraUnclamped) {
       camLeft = this.clampCamera(camLeft, worldW, viewW);
       camTop = this.clampCamera(camTop, worldH, viewH);
     }
     // Snap the shared origin in device pixels. Adjacent sprites must sample
     // opposite sides of the same edge even while the camera is interpolating.
-    camLeft = Math.round(camLeft * this.scale) / this.scale;
-    camTop = Math.round(camTop * this.scale) / this.scale;
+    camLeft = this.snap(camLeft);
+    camTop = this.snap(camTop);
     // Remember the window origin so the mouse tracker can map canvas → world.
     this.camLeftWorld = camLeft;
     this.camTopWorld = camTop;
@@ -2423,8 +2451,13 @@ export class Renderer {
 
     const getEntityScreenPosition = (entity: GameState["entities"][number]) => {
       if ("worldX" in entity) {
-        const worldX = this.wrapImage(entity.worldX, camCenterX, worldW, wraps);
-        const worldY = this.wrapImage(entity.worldY, camCenterY, worldH, wraps);
+        const drawn = this.drawnPosition(entity);
+        const worldX = this.snap(
+          this.wrapImage(drawn.x, camCenterX, worldW, wraps),
+        );
+        const worldY = this.snap(
+          this.wrapImage(drawn.y, camCenterY, worldH, wraps),
+        );
         return {
           screenX: offsetX + worldX,
           screenY: offsetY + worldY,
@@ -3027,7 +3060,7 @@ export class Renderer {
 
       anchoredCallouts.push({ ...callout, anchorX, anchorY });
     }
-    this.worldCalloutLayer.render(anchoredCallouts, viewW, viewH);
+    this.worldCalloutLayer.render(anchoredCallouts, viewW, viewH, this.scale);
     this.lastRenderedPlayerHp = player.hp;
 
     this.ambientLight?.render(this.pixi, state, {
