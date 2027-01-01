@@ -6,6 +6,7 @@ import {
 } from "./inventory-drag";
 import { slotBindingLabel } from "./preferences";
 import { captureFocusOpener, restoreFocus } from "./focus-restore";
+import { isTouchDevice } from "./touch-device";
 import {
   EquipmentSlot,
   INVENTORY_BAR_SIZE,
@@ -319,8 +320,9 @@ export class CharacterModal {
     const details = document.createElement("div");
     const hint = document.createElement("p");
     hint.className = "char-equipment-hint";
-    hint.textContent =
-      "Drag gear to a slot or double-click it. Click worn gear to stow it.";
+    hint.textContent = isTouchDevice()
+      ? "Drag gear to a slot to wear it. Tap worn gear to stow it."
+      : "Drag gear to a slot or double-click it. Click worn gear to stow it.";
     details.append(this.inventoryStats, hint);
     gearPanel.append(this.portrait, slots, details);
     const footer = document.createElement("div");
@@ -361,7 +363,7 @@ export class CharacterModal {
     slot.appendChild(count);
     slot.appendChild(bar);
 
-    slot.addEventListener("mousedown", (e) => {
+    slot.addEventListener("pointerdown", (e) => {
       const item = this._player?.inventorySlots[index];
       if (item?.type)
         this.inventoryDrag.begin(

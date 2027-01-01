@@ -59,12 +59,22 @@ import { Physics } from "../engine/systems/physics";
 import { TileSource } from "../engine/core/tile-source";
 import {
   BuildKeyAction,
+  KeyBindingAction,
   UserPreferences,
   keyCodeToLabel,
   loadPreferences,
   savePreferences,
 } from "./systems/preferences";
 import { Renderer } from "./systems/renderer";
+import { MotionSmoother } from "./systems/motion-smoother";
+import { isTouchDevice } from "./systems/touch-device";
+import {
+  TouchControls,
+  type TouchButton,
+  type TouchHost,
+  type TouchTarget,
+} from "./systems/touch-controls";
+import { driveToward, steerToward } from "./systems/touch-steering";
 import { WorldMap } from "./systems/world-map";
 import { stepSimulationTick } from "../engine/systems/simulation/tick";
 import {
@@ -411,6 +421,14 @@ class DarkWar {
   private physics: Physics;
   private mouseTracker: MouseTracker;
   private renderer: Renderer;
+  private readonly motion = new MotionSmoother();
+  /** The blend of the last frame, for redraws outside the game loop. */
+  private lastAlpha = 1;
+  /** Present on phones and tablets, where there is no mouse or keyboard. */
+  private touch?: TouchControls;
+  private touchDrive?: DriveControls;
+  /** Where the player last walked, for using an item without aiming it. */
+  private touchFacing = Math.PI / 2;
   private flight: FlightSession | null = null;
   private offlineFlightWorld?: FlightState;
   private worldMap: WorldMap;
@@ -653,6 +671,7 @@ class DarkWar {
 
     if (isDebug()) console.time("Create Renderer");
     this.renderer = new Renderer("game", this.preferences.zoom);
+    this.renderer.setMotion(this.motion);
     if (isDebug()) console.timeEnd("Create Renderer");
 
     this.worldMap = new WorldMap({
@@ -1652,6 +1671,7 @@ class DarkWar {
   }
 
   private reinitializePhysicsForCurrentState(): void {
+    this.motion.reset();
     this.physics.rebuildAll(this.game.getState());
   }
 
@@ -1742,6 +1762,10 @@ class DarkWar {
 
     this.gameCanvas = canvas;
     canvas.style.cursor = "pointer";
+    if (isTouchDevice()) {
+      this.renderer.setCameraUnclamped(true);
+      this.touch = new TouchControls(canvas, this.createTouchHost());
+    }
 
     canvas.addEventListener("click", this.onCanvasClick);
     canvas.addEventListener("contextmenu", this.onCanvasContextMenu);
@@ -1749,6 +1773,454 @@ class DarkWar {
     canvas.addEventListener("mousedown", this.onCanvasMouseDown);
     // Listen on window for mouseup so releasing off-canvas still ends mining.
     window.addEventListener("mouseup", this.onWindowMouseUp);
+  }
+
+  /** What touches and on-screen buttons do in each situation. */
+  private createTouchHost(): TouchHost {
+    return {
+      isActive: () =>
+        this.hasStartedGameLoop &&
+        this.gameLoop.isRunning() &&
+        (this.flight !== null || !this.isDialogueActive()) &&
+        !this.isLocalPlayerDead() &&
+        !this.characterModal.isOpen() &&
+        !document.body.classList.contains("imb-modal-open") &&
+        !document.body.classList.contains("world-callout-composing"),
+      targetAt: (x, y) => this.touchTargetAt(x, y),
+      steer: (point) => this.touchSteer(point),
+      zoom: (step) => {
+        const zoom = Math.max(1, Math.min(3, this.preferences.zoom + step));
+        if (zoom !== this.preferences.zoom)
+          this.handlePreferencesChange({ ...this.preferences, zoom });
+      },
+      buttons: () =>
+        this.flight
+          ? this.flightTouchButtons(this.flight)
+          : this.groundTouchButtons(),
+    };
+  }
+
+  private touchTargetAt(clientX: number, clientY: number): TouchTarget {
+    const nothing: TouchTarget = { kind: "ground", act: () => {} };
+    const state = this.game.getState();
+    const { player } = state;
+    if (this.flight || seated(state, player.id)) return nothing;
+    if (player.resting) return { kind: "tap", act: () => this.handleWait() };
+
+    const world = this.mouseTracker.worldFromClientPoint(clientX, clientY);
+    const tile = this.cursorTileFromWorld(world.x, world.y);
+    if (!tile) return nothing;
+    const { tileX, tileY } = tile;
+    const aim = (): void => this.mouseTracker.aimAtWorld(world.x, world.y);
+
+    if (this.isMatterManipulatorActive()) {
+      const tool = this.touchManipulatorTarget(world, tile, clientX, clientY);
+      if (tool) return tool;
+    }
+
+    const enemy = this.touchEnemyNear(world.x, world.y, 26);
+    if (enemy && this.selectAttackItem())
+      return {
+        kind: "repeat",
+        act: () => this.attackByTouch(enemy.id),
+        persists: () => {
+          const target = this.game.getState().entityManager.getById(enemy.id);
+          return !!target && this.isTouchEnemy(target);
+        },
+      };
+
+    const index = idxFor(tileX, tileY, state.mapWidth);
+    const known = !state.options.fov || state.explored.has(index);
+    const held = player.inventorySlots[player.selectedBarSlot]?.type ?? null;
+    const tileType = state.tiles.getTile(tileX, tileY);
+    const near = inCropReach(state, player, tileX, tileY);
+    if (
+      held === ItemType.PICKAXE &&
+      known &&
+      minedItemForTile(tileType) !== null &&
+      this.touchOffset(world.x, world.y).distance < CELL_CONFIG.w * 2
+    )
+      return {
+        kind: "repeat",
+        act: () => {
+          aim();
+          this.handleFire(0, 0);
+        },
+      };
+
+    const walk = (x: number, y: number): (() => void) => {
+      return () => this.triggerRightClickMove(x, y);
+    };
+    // Someone is as tall as two tiles, so a touch on the head counts too.
+    const person = state.entities.find((entity) => {
+      if (entity.id === player.id || !canTalkTo(entity)) return false;
+      if (
+        state.options.fov &&
+        !state.visible.has(idxFor(entity.gridX, entity.gridY, state.mapWidth))
+      )
+        return false;
+      const offset = this.touchOffset(world.x, world.y, entity);
+      return Math.abs(offset.x) < 18 && offset.y > -40 && offset.y < 18;
+    });
+    if (person) return { kind: "tap", act: walk(person.gridX, person.gridY) };
+
+    const car = taurus(state);
+    if (car && inReach(state, player, car)) {
+      const offset = this.touchOffset(world.x, world.y, car);
+      if (offset.distance < 28)
+        return { kind: "tap", act: () => this.handleInteract(0, 0) };
+    }
+
+    const crop = state.worldPlane.plots.get(index)?.crop;
+    const waters =
+      held === ItemType.WATERING_CAN &&
+      getWaterTarget(state, player, tileX, tileY) !== "blocked";
+    const gardens =
+      near &&
+      (held === ItemType.HOE ||
+        held === ItemType.CORN_SEED ||
+        held === ItemType.POTATO_SEED);
+    if (crop?.stage !== "ripe" && (waters || gardens))
+      return {
+        kind: "tap",
+        act: () => {
+          aim();
+          this.handleFire(0, 0);
+        },
+      };
+
+    const isObject =
+      known &&
+      (crop !== undefined ||
+        tileType === TileType.DOOR_CLOSED ||
+        tileType === TileType.DOOR_OPEN ||
+        tileType === TileType.DOOR_LOCKED ||
+        state.signs.some((sign) => sign.x === tileX && sign.y === tileY) ||
+        state.memorials.some((one) => one.x === tileX && one.y === tileY) ||
+        state.entityManager.items.some(
+          (item) => item.gridX === tileX && item.gridY === tileY,
+        ));
+    return { kind: isObject ? "tap" : "ground", act: walk(tileX, tileY) };
+  }
+
+  /** Mining, placing and building. Undefined leaves the touch to walking. */
+  private touchManipulatorTarget(
+    world: { x: number; y: number },
+    tile: { tileX: number; tileY: number },
+    clientX: number,
+    clientY: number,
+  ): TouchTarget | undefined {
+    const { tileX, tileY } = tile;
+    const aim = (): void => this.mouseTracker.aimAtWorld(world.x, world.y);
+    if (this.constructionTool.isConstructing) {
+      return {
+        kind: "tap",
+        act: () => {
+          // The first tap shows the plan there and a second one builds it.
+          const shown = this.mouseTracker.getWorldPosition();
+          const plan = this.cursorTileFromWorld(shown.x, shown.y);
+          aim();
+          if (plan?.tileX === tileX && plan.tileY === tileY)
+            this.commitConstructionAtCursor(clientX, clientY);
+        },
+      };
+    }
+    if (!this.tileInManipulatorReach(tileX, tileY)) return undefined;
+    const state = this.game.getState();
+    const index = idxFor(tileX, tileY, state.mapWidth);
+    if (
+      minedItemForTile(state.tiles.getTile(tileX, tileY)) !== null ||
+      state.worldPlane.plots.get(index)?.crop
+    )
+      return {
+        kind: "repeat",
+        act: () => {
+          aim();
+          this.mmLastMinedIdx = null;
+          this.tryMineAtCursor();
+        },
+      };
+    const { player } = state;
+    const held = player.inventorySlots[player.selectedBarSlot]?.type;
+    if (held && isPlaceableItem(held) && (player.itemCounts[held] ?? 0) > 0)
+      return {
+        kind: "tap",
+        act: () => {
+          aim();
+          this.handlePlaceBlock(world.x, world.y);
+        },
+      };
+    return undefined;
+  }
+
+  /** Offset of a world point from an actor, the short way round. */
+  private touchOffset(
+    worldX: number,
+    worldY: number,
+    from: { worldX: number; worldY: number } = this.game.getState().player,
+  ): { x: number; y: number; distance: number } {
+    const state = this.game.getState();
+    const wraps = state.levelKind === "outside";
+    const x = wraps
+      ? wrapDelta(from.worldX, worldX, state.mapWidth * CELL_CONFIG.w)
+      : worldX - from.worldX;
+    const y = wraps
+      ? wrapDelta(from.worldY, worldY, state.mapHeight * CELL_CONFIG.h)
+      : worldY - from.worldY;
+    return { x, y, distance: Math.hypot(x, y) };
+  }
+
+  /** Whether an entity is a living enemy the player can see. */
+  private isTouchEnemy(entity: GameState["entities"][number]): boolean {
+    const state = this.game.getState();
+    return (
+      entity.kind === EntityKind.MONSTER &&
+      entity.hp > 0 &&
+      !entity.friendly &&
+      !entity.peaceful &&
+      !canTalkTo(entity) &&
+      (!state.options.fov ||
+        state.visible.has(idxFor(entity.gridX, entity.gridY, state.mapWidth)))
+    );
+  }
+
+  /** The closest visible enemy within `radius` world pixels of a point. */
+  private touchEnemyNear(
+    worldX: number,
+    worldY: number,
+    radius: number,
+  ): { id: string; worldX: number; worldY: number } | undefined {
+    const state = this.game.getState();
+    let closest: GameState["entities"][number] | undefined;
+    let best = radius;
+    for (const entity of state.entities) {
+      if (!this.isTouchEnemy(entity)) continue;
+      const { distance } = this.touchOffset(worldX, worldY, entity);
+      if (distance > best) continue;
+      best = distance;
+      closest = entity;
+    }
+    return closest;
+  }
+
+  /** Make sure something to fight with is in hand, switching if needed. */
+  private selectAttackItem(): boolean {
+    const { player } = this.game.getState();
+    const isWeapon = (slot: number): boolean => {
+      const type = player.inventorySlots[slot]?.type;
+      return !!type && ITEM_DEFS[type].category.startsWith("weapon");
+    };
+    if (isWeapon(player.selectedBarSlot)) return true;
+    for (let slot = 0; slot < INVENTORY_BAR_SIZE; slot++) {
+      if (!isWeapon(slot)) continue;
+      this.handleSelectInventorySlot(slot);
+      return true;
+    }
+    // With nothing better, bare hands still work.
+    return !player.inventorySlots[player.selectedBarSlot]?.type;
+  }
+
+  private attackByTouch(id: string): void {
+    const target = this.game.getState().entityManager.getById(id);
+    if (!target) return;
+    const { x, y } = this.touchOffset(target.worldX, target.worldY);
+    this.aimFromPlayer(x, y);
+    this.handleFire(0, 0);
+  }
+
+  private aimFromPlayer(dx: number, dy: number): void {
+    const { player } = this.game.getState();
+    this.touchFacing = Math.atan2(dy, dx);
+    this.mouseTracker.aimAtWorld(player.worldX + dx, player.worldY + dy);
+  }
+
+  /** Use the selected item on the nearest enemy, or straight ahead. */
+  private useSelectedByTouch(): void {
+    const { player } = this.game.getState();
+    const held = player.inventorySlots[player.selectedBarSlot]?.type;
+    const category = held ? ITEM_DEFS[held].category : "weapon-melee";
+    const attacks = category.startsWith("weapon") || category === "throwable";
+    const enemy = attacks
+      ? this.touchEnemyNear(
+          player.worldX,
+          player.worldY,
+          category === "weapon-melee" ? CELL_CONFIG.w * 2 : CELL_CONFIG.w * 12,
+        )
+      : undefined;
+    if (enemy) {
+      this.attackByTouch(enemy.id);
+      return;
+    }
+    this.aimFromPlayer(
+      Math.cos(this.touchFacing) * CELL_CONFIG.w,
+      Math.sin(this.touchFacing) * CELL_CONFIG.w,
+    );
+    this.handleFire(0, 0);
+  }
+
+  private touchSteer(point: { x: number; y: number } | undefined): void {
+    this.touchDrive = undefined;
+    const rect = this.gameCanvas?.getBoundingClientRect();
+    if (this.flight) {
+      this.flight.touchSteer(
+        point && rect
+          ? {
+              x: point.x - rect.left - rect.width / 2,
+              y: point.y - rect.top - rect.height / 2,
+            }
+          : undefined,
+      );
+      return;
+    }
+    const state = this.game.getState();
+    const { player } = state;
+    const car = taurus(state);
+    if (car?.seats.includes(player.id)) {
+      if (!point || car.seats[0] !== player.id) return;
+      const world = this.mouseTracker.worldFromClientPoint(point.x, point.y);
+      const { x, y } = this.touchOffset(world.x, world.y, car);
+      this.touchDrive = driveToward(x, y, car.facingAngle);
+      return;
+    }
+    let velocity = { vx: 0, vy: 0 };
+    if (point) {
+      const world = this.mouseTracker.worldFromClientPoint(point.x, point.y);
+      const { x, y } = this.touchOffset(world.x, world.y);
+      velocity = steerToward(x, y, PLAYER_BASE_SPEED);
+    }
+    const { vx, vy } = velocity;
+    // Every online call is a message to the server.
+    if (
+      this.isOnlineMode() &&
+      vx === this.localInputVx &&
+      vy === this.localInputVy
+    )
+      return;
+    this.handleUpdateVelocity(vx, vy);
+  }
+
+  private groundTouchButtons(): TouchButton[] {
+    const state = this.game.getState();
+    const { player } = state;
+    const buttons: TouchButton[] = [];
+    const add = (
+      id: string,
+      label: string,
+      press: () => void,
+      extra: Partial<TouchButton> = {},
+    ): void => void buttons.push({ id, label, press, ...extra });
+
+    if (player.velocityX || player.velocityY)
+      this.touchFacing = Math.atan2(player.velocityY, player.velocityX);
+
+    add("bag", "Bag", () => this.handleOpenInventory("inventory"));
+    if (this.isOnlineMode())
+      // An iPhone opens its keyboard only when a finger lifts.
+      buttons.push({
+        id: "say",
+        label: "Say",
+        tap: () => this.openCalloutComposer("speech"),
+      });
+    const car = taurus(state);
+    const aboard = car?.seats.includes(player.id) ?? false;
+    if (aboard) {
+      add("car", "Exit", () => this.handleInteract(0, 0), { big: true });
+      return buttons;
+    }
+    add("rest", player.resting ? "Wake" : "Rest", () => this.handleWait(), {
+      on: player.resting,
+    });
+    if (player.resting) return buttons;
+
+    if (player.hasCTDM && !this.isOnlineMode())
+      add("slow", "Slow time", () => this.handleToggleCTDM(), {
+        on: player.ctdmEnabled,
+      });
+    if (player.hasMatterManipulator) {
+      const active = this.isMatterManipulatorActive();
+      add("build", "Build", () => this.handleToggleMatterManipulator(), {
+        on: active,
+      });
+      if (active && this.constructionTool.mode === "build")
+        add("rotate", "Rotate", () => this.handleBuildAction("buildRotate"));
+      if (active && !this.constructionTool.isConstructing) {
+        const shape = (direction: "lower" | "raise") => (): void => {
+          this.aimFromPlayer(
+            Math.cos(this.touchFacing) * CELL_CONFIG.w,
+            Math.sin(this.touchFacing) * CELL_CONFIG.w,
+          );
+          this.handlePrototypeElevationEdit(direction);
+        };
+        add("lower", "Dig", shape("lower"));
+        add("raise", "Raise", shape("raise"));
+      }
+    }
+    if (
+      player.ammoReserve > 0 &&
+      (player.weapon === WeaponType.PISTOL ||
+        player.weapon === WeaponType.SMG ||
+        player.weapon === WeaponType.SHOTGUN)
+    )
+      add("reload", "Reload", () => this.handleReload());
+
+    if (car && inReach(state, player, car) && car.seats.length < 4)
+      add(
+        "car",
+        !car.condition ? "Repair" : car.seats.length ? "Ride" : "Drive",
+        () => this.handleInteract(0, 0),
+        { big: true },
+      );
+    const held = player.inventorySlots[player.selectedBarSlot]?.type;
+    const category = held ? ITEM_DEFS[held].category : "weapon-melee";
+    const weapon = category.startsWith("weapon");
+    add(
+      "use",
+      category === "weapon-ranged"
+        ? "Fire"
+        : category === "weapon-melee"
+          ? "Hit"
+          : category === "throwable"
+            ? "Throw"
+            : "Use",
+      () => this.useSelectedByTouch(),
+      {
+        big: true,
+        repeat: weapon,
+        icon: held
+          ? this.inventoryBar.getSlotIcon(player.selectedBarSlot)
+          : null,
+      },
+    );
+    return buttons;
+  }
+
+  private flightTouchButtons(flight: FlightSession): TouchButton[] {
+    const button = (
+      id: KeyBindingAction,
+      label: string,
+      extra: Partial<TouchButton> = {},
+    ): TouchButton => ({
+      id,
+      label,
+      press: () => flight.touchButton(id, true),
+      release: () => flight.touchButton(id, false),
+      ...extra,
+    });
+    const buttons = [button("flightBrake", "Brake", { big: true })];
+    if (!flight.practice)
+      buttons.push(
+        button("flightMissile", "Missile", { big: true }),
+        button("flightGuns", "Guns", { big: true }),
+        button("flightCruise", "Cruise", { on: flight.isCruising() }),
+        button("flightUtility", "Ability"),
+        button("flightScan", "Scan"),
+        button("flightScoop", "Scoop"),
+        button("flightTow", "Tow"),
+        button("flightPractice", "Practice"),
+        button("flightChart", "Chart"),
+      );
+    buttons.push(button("gameMenu", flight.practice ? "Leave" : "Menu"));
+    return buttons;
   }
 
   private triggerRightClickMove(tileX: number, tileY: number): void {
@@ -2003,6 +2475,7 @@ class DarkWar {
     }
     const state = this.game.getState();
     const isDead = this.isLocalPlayerDead();
+    this.motion.capture(state.entities);
 
     // Freeze the offline world while a conversation is open. Dialogue commands
     // still process (they step the sim directly); the world resumes the instant
@@ -2045,7 +2518,7 @@ class DarkWar {
         } else if (car.seats[0] === state.player.id && !car.handingOver) {
           const client = this.getReadyOnlineClient();
           if (client) {
-            const input = this.inputHandler.driveControls();
+            const input = this.driveInput();
             let sample = this.pendingDrives.at(-1);
             if (
               !sample ||
@@ -2107,8 +2580,7 @@ class DarkWar {
     const scaledDt = dt * state.sim.timeScale * REAL_TIME_SPEED;
 
     const car = taurus(state);
-    if (car?.seats[0] === state.player.id)
-      car.controls = this.inputHandler.driveControls();
+    if (car?.seats[0] === state.player.id) car.controls = this.driveInput();
     // Update physics (smooth movement with time scaling)
     this.physics.updatePhysics(state, scaledDt);
 
@@ -2247,8 +2719,19 @@ class DarkWar {
     Sound.setAmbience(ambienceFor(state));
   }
 
-  private render(alpha = 0): void {
+  /** Keys drive the car, or a finger does. A lifted finger brakes. */
+  private driveInput(): DriveControls {
+    if (this.touchDrive) return this.touchDrive;
+    const keys = this.inputHandler.driveControls();
+    return this.touch && !keys.throttle && !keys.steer
+      ? { ...keys, brake: true }
+      : keys;
+  }
+
+  private render(alpha = this.lastAlpha): void {
+    this.lastAlpha = alpha;
     this.frameProfiler.frame(performance.now());
+    this.touch?.update(performance.now());
     this.vehicleHint.hidden = true;
     if (this.flight) {
       Sound.hoverMotor();
@@ -2283,6 +2766,7 @@ class DarkWar {
     if (
       car &&
       showCar &&
+      !this.touch &&
       (car.seats.includes(state.player.id) || inReach(state, state.player, car))
     ) {
       if (!this.vehicleHint.isConnected) {
@@ -2366,6 +2850,15 @@ class DarkWar {
         this.gameCanvas.style.cursor = cursor;
     }
     this.worldCalloutManager.setWorld(state.worldSpaceId, state.worldPlaneId);
+    this.motion.setBlend(
+      alpha,
+      state.levelKind === "outside"
+        ? {
+            width: state.mapWidth * CELL_CONFIG.w,
+            height: state.mapHeight * CELL_CONFIG.h,
+          }
+        : undefined,
+    );
     this.renderer.render(
       state,
       isDead,
@@ -2379,7 +2872,10 @@ class DarkWar {
     this.ui.updateStats(state.player);
     this.ui.updateClock(state);
     this.inventoryBar.update(state.player);
-    this.hudLayout.update(this.renderer.getPlayerScreenRect(state));
+    // On a phone the player stays in the middle, clear of every panel, and
+    // measuring the panels each frame would be wasted work.
+    if (!this.touch)
+      this.hudLayout.update(this.renderer.getPlayerScreenRect(state));
     if (this.characterModal.isOpen()) {
       this.characterModal.renderInventory(state.player);
     }
@@ -3575,9 +4071,11 @@ class DarkWar {
     if (!player.matterManipulatorActive) this.resetConstruction();
     const keys = this.preferences.keyBindings;
     this.ui.showAlert(
-      player.matterManipulatorActive
-        ? `Matter Manipulator active — drag to mine, Shift-click to place, ${keyCodeToLabel(keys.lowerTerrain)} / ${keyCodeToLabel(keys.raiseTerrain)} shape terrain, ${keyCodeToLabel(keys.buildMode)} to build.`
-        : "Matter Manipulator stowed.",
+      player.matterManipulatorActive && this.touch
+        ? "Matter Manipulator active. Touch a wall to mine it, or open ground to place the selected block."
+        : player.matterManipulatorActive
+          ? `Matter Manipulator active — drag to mine, Shift-click to place, ${keyCodeToLabel(keys.lowerTerrain)} / ${keyCodeToLabel(keys.raiseTerrain)} shape terrain, ${keyCodeToLabel(keys.buildMode)} to build.`
+          : "Matter Manipulator stowed.",
     );
   }
 
@@ -3725,14 +4223,15 @@ class DarkWar {
       (entry) => entry.key === target.preview.blueprint,
     );
     const name = spec?.name ?? "building";
+    const verb = this.touch ? "Tap again" : "Click";
     if (target.kind === "build") {
-      return { kind: "ready", label: `Click to build the ${name}.` };
+      return { kind: "ready", label: `${verb} to build the ${name}.` };
     }
     return {
       kind: "ready",
       label: spec
-        ? `Click to dismantle the ${name} — refunds ${spec.count} × ${itemName(spec.material)}.`
-        : `Click to dismantle the ${name}.`,
+        ? `${verb} to dismantle the ${name} — refunds ${spec.count} × ${itemName(spec.material)}.`
+        : `${verb} to dismantle the ${name}.`,
     };
   }
 
@@ -4265,6 +4764,7 @@ class DarkWar {
     this.mouseTracker.destroy();
     this.worldMap.dispose();
     this.hudLayout.dispose();
+    this.touch?.dispose();
     this.multiplayerClient?.disconnect();
 
     if (this.gameCanvas) {
@@ -4689,8 +5189,11 @@ const createDarkWarApp = (): void => {
   Sound.setVolume(savedPreferences.sfxVolume);
   Music.setVolume(savedPreferences.musicVolume);
 
-  // Kick off asset loading in the background while title screen is showing
-  Sound.preload().catch(() => {});
+  // Hundreds of small sounds would hold up the title picture on a phone, so
+  // they wait until the page has everything it shows.
+  const preloadSounds = (): void => void Sound.preload().catch(() => {});
+  if (document.readyState === "complete") preloadSounds();
+  else window.addEventListener("load", preloadSounds, { once: true });
   installUiSounds();
   const retroWindowChrome = new RetroWindowChrome();
 

@@ -1,4 +1,4 @@
-/** Shared mouse drag gesture and drop targets for inventory slots. */
+/** Shared mouse and touch drag gesture and drop targets for inventory slots. */
 import { ItemType, Rarity } from "../../engine/types";
 
 export type DraggedItem = { index: number; type: ItemType; rarity: Rarity };
@@ -6,6 +6,10 @@ export type InventoryDiscard = (
   item: DraggedItem,
   destination: "ground" | "trash",
 ) => void;
+
+const DRAG_SLOP_PX = 5;
+/** Fingers wobble more than a mouse during a tap. */
+const TOUCH_DRAG_SLOP_PX = 12;
 
 export function createInventoryTrash(label: string): HTMLElement {
   const trash = document.createElement("div");
@@ -18,7 +22,10 @@ export function createInventoryTrash(label: string): HTMLElement {
 }
 
 export class InventoryDrag {
+  /** The pointer that started the drag. Other fingers may be walking. */
   private gesture: {
+    pointerId: number;
+    slop: number;
     x: number;
     y: number;
     item: DraggedItem;
@@ -33,19 +40,33 @@ export class InventoryDrag {
       target: Element | null,
     ) => void,
     private readonly onDragState?: (active: boolean) => void,
+    /**
+     * A finger lifted without dragging. Browsers send no click for a second
+     * finger, so a tap made while walking would otherwise be lost.
+     */
+    private readonly onTap?: (item: DraggedItem) => void,
   ) {}
 
   public begin(
-    event: MouseEvent,
+    event: PointerEvent,
     item: DraggedItem,
     icon: HTMLCanvasElement,
   ): void {
     if (event.button !== 0) return;
+    if (this.gesture && this.gesture.pointerId !== event.pointerId) return;
     this.cancel();
     event.preventDefault();
-    this.gesture = { x: event.clientX, y: event.clientY, item, icon };
-    window.addEventListener("mousemove", this.move);
-    window.addEventListener("mouseup", this.end);
+    this.gesture = {
+      pointerId: event.pointerId,
+      slop: event.pointerType === "mouse" ? DRAG_SLOP_PX : TOUCH_DRAG_SLOP_PX,
+      x: event.clientX,
+      y: event.clientY,
+      item,
+      icon,
+    };
+    window.addEventListener("pointermove", this.move);
+    window.addEventListener("pointerup", this.end);
+    window.addEventListener("pointercancel", this.interrupt);
     window.addEventListener("blur", this.cancel);
   }
 
@@ -57,9 +78,14 @@ export class InventoryDrag {
       this.onDragState?.(false);
     }
     this.highlight(null);
-    window.removeEventListener("mousemove", this.move);
-    window.removeEventListener("mouseup", this.end);
+    window.removeEventListener("pointermove", this.move);
+    window.removeEventListener("pointerup", this.end);
+    window.removeEventListener("pointercancel", this.interrupt);
     window.removeEventListener("blur", this.cancel);
+  };
+
+  private interrupt = (event: PointerEvent): void => {
+    if (event.pointerId === this.gesture?.pointerId) this.cancel();
   };
 
   public get active(): boolean {
@@ -73,11 +99,11 @@ export class InventoryDrag {
     this.hover = trash;
   }
 
-  private move = (event: MouseEvent): void => {
-    if (!this.gesture) return;
+  private move = (event: PointerEvent): void => {
+    if (!this.gesture || event.pointerId !== this.gesture.pointerId) return;
     if (!this.ghost) {
-      const { x, y, icon } = this.gesture;
-      if (Math.hypot(event.clientX - x, event.clientY - y) < 5) return;
+      const { x, y, icon, slop } = this.gesture;
+      if (Math.hypot(event.clientX - x, event.clientY - y) < slop) return;
       const canvas = document.createElement("canvas");
       canvas.width = icon.width;
       canvas.height = icon.height;
@@ -97,13 +123,16 @@ export class InventoryDrag {
     );
   };
 
-  private end = (event: MouseEvent): void => {
-    if (event.button !== 0) return;
-    const item = this.ghost ? this.gesture?.item : undefined;
-    const target = item
+  private end = (event: PointerEvent): void => {
+    if (event.button !== 0 || !this.gesture) return;
+    if (event.pointerId !== this.gesture.pointerId) return;
+    const { item } = this.gesture;
+    const dragged = this.ghost !== null;
+    const target = dragged
       ? document.elementFromPoint(event.clientX, event.clientY)
       : null;
     this.cancel();
-    if (item) this.onDrop(item, target);
+    if (dragged) this.onDrop(item, target);
+    else if (event.pointerType !== "mouse") this.onTap?.(item);
   };
 }

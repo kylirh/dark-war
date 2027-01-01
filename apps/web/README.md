@@ -67,8 +67,11 @@ One-time setup, if it ever has to be redone:
 
 Limitations:
 
-- The game needs WebGL and a keyboard and mouse. Without WebGL it says so.
-- Sound starts after the first click or key press.
+- The game needs WebGL. Without it, it says so.
+- Phones and tablets play by touch: hold to walk, tap to talk, read, open or pick
+  up, touch an enemy to attack, pinch to zoom. Buttons cover the rest. Key
+  bindings and the development prompt still need a keyboard.
+- Sound starts after the first tap, click or key press.
 - The browser may reserve shortcuts such as `F11`, `Ctrl/Cmd+N` and
   `Ctrl/Cmd+S`. Rebind them, or use the on-screen buttons and menus.
 - Clearing site data deletes saves. Safari also deletes them after seven days of

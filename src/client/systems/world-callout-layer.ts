@@ -6,10 +6,12 @@
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { WorldCallout } from "../../engine/types";
 import { WorldCalloutView } from "./world-callout-manager";
+import { isTouchDevice } from "./touch-device";
 
 const MAX_TEXT_WIDTH = 136;
 const VIEW_EDGE_PADDING = 8;
 const CALLOUT_GAP = 5;
+const TOUCH_TEXT_SCALE = 1.25;
 
 export interface AnchoredWorldCallout extends WorldCalloutView {
   anchorX: number;
@@ -33,7 +35,13 @@ export class WorldCalloutLayer {
     callouts: readonly AnchoredWorldCallout[],
     viewWidth: number,
     viewHeight: number,
+    zoom: number,
   ): void {
+    // A phone plays zoomed in, where a bubble that grew with the world would
+    // cover most of the screen.
+    const textScale = isTouchDevice()
+      ? Math.min(1, TOUCH_TEXT_SCALE / zoom)
+      : 1;
     const currentIds = new Set(callouts.map((c) => c.callout.id));
 
     for (const [id, display] of this.calloutDisplays.entries()) {
@@ -55,7 +63,11 @@ export class WorldCalloutLayer {
         this.calloutDisplays.set(callout.callout.id, display);
       }
 
-      const bounds = display.getLocalBounds();
+      const local = display.getLocalBounds();
+      const bounds = {
+        width: local.width * textScale,
+        height: local.height * textScale,
+      };
       let left = clamp(
         Math.round(callout.anchorX - bounds.width / 2),
         VIEW_EDGE_PADDING,
@@ -84,8 +96,8 @@ export class WorldCalloutLayer {
 
       display.position.set(left + bounds.width / 2, top + bounds.height / 2);
       display.alpha = callout.opacity;
-      display.scale.set(callout.scale);
-      display.pivot.set(bounds.width / 2, bounds.height / 2);
+      display.scale.set(callout.scale * textScale);
+      display.pivot.set(local.width / 2, local.height / 2);
       // Re-append every frame in priority order. For a display already parented
       // here this is a splice-and-push, not a rebuild, so pooling is preserved
       // while paint order stays keyed to priority rather than to the order

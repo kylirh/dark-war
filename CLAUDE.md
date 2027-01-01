@@ -107,7 +107,7 @@ level)` picks a level's layout, wall and floor art, monster weights and extra
 
 ### Rendering & Camera
 
-The renderer (`src/client/systems/renderer.ts`) uses **windowed rendering**: the Pixi canvas is sized to the visible viewport and each frame draws only the tiles in a window around the camera (`cameraWorldX/Y`, smooth-followed onto the player). There is no DOM scrolling. This scales to large levels and is what makes the toroidal world possible — on wrapping levels the tile loop and entity/effect positions use wrapped lookups (`src/engine/utils/wrap.ts`: `wrapValue`, `wrapDelta`, `nearestWrappedImage`), the camera wraps (taking the short way across the seam), and the camera is clamped to the map edge on bounded levels. `MouseTracker` converts canvas pixels to world coordinates via the live camera window origin (`getCameraTopLeft`). Wrapping is also applied in **physics** (entity/bullet positions wrap instead of clamping on the outside) and **FOV** (`computeFOVFrom(..., wraps)` folds shadowcasting probes across the seam).
+The renderer (`src/client/systems/renderer.ts`) uses **windowed rendering**: the Pixi canvas is sized to the visible viewport and each frame draws only the tiles in a window around the camera (`cameraWorldX/Y`, locked to the player). There is no DOM scrolling. This scales to large levels and is what makes the toroidal world possible — on wrapping levels the tile loop and entity/effect positions use wrapped lookups (`src/engine/utils/wrap.ts`: `wrapValue`, `wrapDelta`, `nearestWrappedImage`), the camera wraps (taking the short way across the seam), and the camera is clamped to the map edge on bounded levels. `MouseTracker` converts canvas pixels to world coordinates via the live camera window origin (`getCameraTopLeft`). Wrapping is also applied in **physics** (entity/bullet positions wrap instead of clamping on the outside) and **FOV** (`computeFOVFrom(..., wraps)` folds shadowcasting probes across the seam).
 
 Every generated level owns an authoritative semantic `WorldPlane` with ground,
 structure, fixture, signed elevation, and damage arrays. Saves, multiplayer
@@ -136,6 +136,15 @@ planes with `idxFor(x, y, width)`.
   `gen-sounds.mjs` synthesizes the older sound effects; newer
   audio goes through `tools/audio/` (see `docs/AUDIO.md`). Editor IDs and atlas positions never become
   gameplay identity.
+
+### Touch
+
+On devices matching `TOUCH_QUERY` (`src/client/systems/touch-device.ts`),
+`TouchControls` owns gestures and on-screen buttons, and `createTouchHost` in
+`main.ts` decides what a touch means in the world. `app/assets/css/touch.css` is
+the phone layout, loaded only there by its `media` attribute. Anything reachable
+only by key or right-click needs a touch path too. `MotionSmoother` blends drawn
+actor positions between 60 Hz physics steps; game state never reads it.
 
 ### Build Variants
 

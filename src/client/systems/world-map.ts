@@ -311,6 +311,13 @@ function mapTileColor(tile: TileType): string {
   return WORLD_MAP_TILE_COLORS[tile] ?? "#4b376b";
 }
 
+/** A tile's map color as one little-endian RGBA pixel. */
+function mapTilePixel(tile: TileType, alpha: number): number {
+  const rgb = Number.parseInt(mapTileColor(tile).slice(1), 16);
+  const bgr = ((rgb & 0xff) << 16) | (rgb & 0xff00) | (rgb >> 16);
+  return ((alpha << 24) | bgr) >>> 0;
+}
+
 function drawLandmark(
   context: CanvasRenderingContext2D,
   style: WorldMapLandmarkStyle,
@@ -346,6 +353,10 @@ function drawLandmark(
   context.fill();
 }
 
+const TERRAIN_REFRESH_MS = 200;
+/** Opacity of explored terrain that is out of sight now. */
+const REMEMBERED_ALPHA = 158;
+
 export interface WorldMapOptions {
   onPanToWorld: (worldX: number, worldY: number) => void;
   onInteractionStart: () => void;
@@ -364,6 +375,10 @@ export class WorldMap {
   private currentWindow: WorldMapWindow | null = null;
   private currentMapWidth = 0;
   private currentMapHeight = 0;
+  private readonly terrain = document.createElement("canvas");
+  private terrainKey = "";
+  private terrainTiles?: GameState["tiles"];
+  private terrainStaleAt = 0;
 
   public constructor(options: WorldMapOptions) {
     this.options = options;
@@ -431,38 +446,19 @@ export class WorldMap {
     context.fillStyle = "#2a1b45";
     context.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
-    const wraps = mapWindow.wraps;
-    const known = (index: number): boolean =>
-      !state.options.fov || state.explored.has(index);
-
-    for (let row = 0; row < mapWindow.height; row++) {
-      for (let column = 0; column < mapWindow.width; column++) {
-        const rawX = Math.floor(mapWindow.left + column);
-        const rawY = Math.floor(mapWindow.top + row);
-        const mapX = wraps ? wrapValue(rawX, state.mapWidth) : rawX;
-        const mapY = wraps ? wrapValue(rawY, state.mapHeight) : rawY;
-        if (
-          mapX < 0 ||
-          mapY < 0 ||
-          mapX >= state.mapWidth ||
-          mapY >= state.mapHeight
-        ) {
-          continue;
-        }
-        const index = mapX + mapY * state.mapWidth;
-        if (!known(index)) continue;
-        context.globalAlpha =
-          state.options.fov && !state.visible.has(index) ? 0.62 : 1;
-        context.fillStyle = mapTileColor(state.tiles.getTile(mapX, mapY));
-        context.fillRect(
-          mapRect.x + column * mapRect.scale,
-          mapRect.y + row * mapRect.scale,
-          Math.ceil(mapRect.scale),
-          Math.ceil(mapRect.scale),
-        );
-      }
-    }
-    context.globalAlpha = 1;
+    this.drawTerrain(state, mapWindow);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(
+      this.terrain,
+      0,
+      0,
+      mapWindow.width,
+      mapWindow.height,
+      mapRect.x,
+      mapRect.y,
+      mapRect.width,
+      mapRect.height,
+    );
 
     // Portals and signs are stable landmarks. Their symbols are shown only
     // after the cell itself has entered this player's explored set.
@@ -552,6 +548,63 @@ export class WorldMap {
       window.removeEventListener("mousemove", this.onWindowMouseMove);
       window.removeEventListener("mouseup", this.onWindowMouseUp);
     }
+  }
+
+  /**
+   * Redraw the explored terrain, one pixel per tile. Discovery changes slowly,
+   * so this runs a few times a second and the scaled result is reused.
+   */
+  private drawTerrain(state: GameState, mapWindow: WorldMapWindow): void {
+    const { left, top, width, height, wraps } = mapWindow;
+    const key = [
+      state.worldSpaceId,
+      state.worldPlaneId,
+      left,
+      top,
+      width,
+      height,
+    ].join("|");
+    const now = performance.now();
+    if (
+      key === this.terrainKey &&
+      state.tiles === this.terrainTiles &&
+      now < this.terrainStaleAt
+    )
+      return;
+    this.terrainKey = key;
+    this.terrainTiles = state.tiles;
+    this.terrainStaleAt = now + TERRAIN_REFRESH_MS;
+
+    const context = this.terrain.getContext("2d");
+    if (!context) return;
+    // Resizing also clears.
+    this.terrain.width = width;
+    this.terrain.height = height;
+    const image = context.createImageData(width, height);
+    const pixels = new Uint32Array(image.data.buffer);
+    for (let row = 0; row < height; row++) {
+      for (let column = 0; column < width; column++) {
+        const rawX = Math.floor(left + column);
+        const rawY = Math.floor(top + row);
+        const mapX = wraps ? wrapValue(rawX, state.mapWidth) : rawX;
+        const mapY = wraps ? wrapValue(rawY, state.mapHeight) : rawY;
+        if (
+          mapX < 0 ||
+          mapY < 0 ||
+          mapX >= state.mapWidth ||
+          mapY >= state.mapHeight
+        )
+          continue;
+        const index = mapX + mapY * state.mapWidth;
+        if (state.options.fov && !state.explored.has(index)) continue;
+        const remembered = state.options.fov && !state.visible.has(index);
+        pixels[column + row * width] = mapTilePixel(
+          state.tiles.getTile(mapX, mapY),
+          remembered ? REMEMBERED_ALPHA : 255,
+        );
+      }
+    }
+    context.putImageData(image, 0, 0);
   }
 
   private drawWorldMarker(

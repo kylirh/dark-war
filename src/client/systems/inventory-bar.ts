@@ -29,8 +29,10 @@ import {
 } from "../../engine/utils/inventory";
 import { isRankedItem } from "../../engine/utils/equipment";
 import { escapeHtml } from "./html-escape";
+import { isTouchDevice } from "./touch-device";
 
 const ICON_SIZE = 32;
+const TOUCH_TIP_MS = 1600;
 const SPRITESHEET_URL = "assets/img/sprites.png";
 
 export function renderInventoryTooltipHtml(
@@ -54,7 +56,24 @@ export function renderInventoryTooltipHtml(
   return html;
 }
 
+/** Everything a slot shows, as one comparable value. */
+function slotKey(player: Player, index: number): string {
+  const slot = player.inventorySlots[index];
+  const type = slot?.type ?? null;
+  return [
+    type,
+    slot?.rarity,
+    player.selectedBarSlot === index,
+    player.matterManipulatorActive,
+    type && getSlotDisplayCount(player, index),
+    type === ItemType.PISTOL && player.ammo,
+    type === ItemType.LASER_PISTOL && player.laserCharge,
+    type === ItemType.LASER_PISTOL && player.laserChargeMax,
+  ].join("|");
+}
+
 export class InventoryBar {
+  private readonly drawnKeys: string[] = [];
   private container: HTMLElement;
   private slots: HTMLElement[] = [];
   private tooltipEl: HTMLElement;
@@ -68,6 +87,7 @@ export class InventoryBar {
       this.trash.hidden = !active;
       if (active) this.hideTooltip();
     },
+    (item) => this.touchSlot(item.index),
   );
   private skipClick = false;
 
@@ -147,7 +167,11 @@ export class InventoryBar {
 
     slot.addEventListener("mouseenter", () => this.showTooltip(slot, index));
     slot.addEventListener("mouseleave", () => this.hideTooltip());
-    slot.addEventListener("mousedown", (e) => {
+    // An empty slot has nothing to drag, so it answers a finger by itself.
+    slot.addEventListener("pointerup", (e) => {
+      if (e.pointerType !== "mouse" && !this.drag.active) this.touchSlot(index);
+    });
+    slot.addEventListener("pointerdown", (e) => {
       this.skipClick = false;
       const item = this._lastPlayer?.inventorySlots[index];
       if (item?.type)
@@ -213,6 +237,12 @@ export class InventoryBar {
 
   public onSlotClick: ((index: number) => void) | null = null;
 
+  /** Browsers send a click after some touches but not others, so skip it. */
+  private touchSlot(index: number): void {
+    this.skipClick = true;
+    this.onSlotClick?.(index);
+  }
+
   public render(player: Player): void {
     if (!this.spriteSheet) {
       this.pendingRender = player;
@@ -220,8 +250,18 @@ export class InventoryBar {
     }
 
     for (let i = 0; i < INVENTORY_BAR_SIZE; i++) {
+      // Redrawing twelve canvases every frame costs a phone more than the
+      // world itself, so a slot is drawn only when something in it changed.
+      const key = slotKey(player, i);
+      if (key === this.drawnKeys[i]) continue;
+      this.drawnKeys[i] = key;
       this.renderSlot(player, i);
     }
+  }
+
+  /** The drawn icon of a slot, for showing the selected item elsewhere. */
+  public getSlotIcon(index: number): HTMLCanvasElement | null {
+    return this.slots[index]?.querySelector("canvas") ?? null;
   }
 
   private renderSlot(player: Player, index: number): void {
@@ -346,14 +386,24 @@ export class InventoryBar {
     const tipW = 180;
     let left = rect.left + rect.width / 2 - tipW / 2;
     left = Math.max(4, Math.min(window.innerWidth - tipW - 4, left));
-    const top = rect.bottom + 6;
-
     this.tooltipEl.style.left = `${left}px`;
-    this.tooltipEl.style.top = `${top}px`;
     this.tooltipEl.style.width = `${tipW}px`;
+    const below = rect.bottom + 6;
+    const height = this.tooltipEl.offsetHeight;
+    const top =
+      below + height <= window.innerHeight ? below : rect.top - height - 6;
+    this.tooltipEl.style.top = `${top}px`;
+
+    // A finger never leaves a slot the way a mouse does.
+    clearTimeout(this.tooltipTimer);
+    if (isTouchDevice())
+      this.tooltipTimer = setTimeout(() => this.hideTooltip(), TOUCH_TIP_MS);
   }
 
+  private tooltipTimer?: ReturnType<typeof setTimeout>;
+
   private hideTooltip(): void {
+    clearTimeout(this.tooltipTimer);
     this.tooltipEl.style.display = "none";
   }
 

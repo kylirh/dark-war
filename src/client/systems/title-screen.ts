@@ -3,6 +3,7 @@
  */
 
 import { Sound } from "./sound";
+import { isTouchDevice } from "./touch-device";
 
 const TITLE_IMAGES = [
   "assets/img/title-1.webp",
@@ -39,7 +40,7 @@ export class TitleScreen {
     el.innerHTML = `
       <div class="title-image-frame">
         <img src="${image}" class="title-image" alt="Dark War" />
-        <div class="press-any-key">Press any key to begin</div>
+        <div class="press-any-key">${isTouchDevice() ? "Tap to begin" : "Press any key to begin"}</div>
       </div>
     `;
     return el;
@@ -54,7 +55,11 @@ export class TitleScreen {
   private setupDismiss(): void {
     this.dismissHandler = () => this.dismiss();
     document.addEventListener("keydown", this.dismissHandler, { once: true });
-    document.addEventListener("click", this.dismissHandler, { once: true });
+    // Safari on iPhone sends no click to the document for a tap on a picture,
+    // only to an element that listens itself. The overlay covers everything.
+    this.overlay.addEventListener("click", this.dismissHandler, {
+      once: true,
+    });
   }
 
   public dismiss(): void {
@@ -62,7 +67,7 @@ export class TitleScreen {
     this.dismissed = true;
     if (this.dismissHandler) {
       document.removeEventListener("keydown", this.dismissHandler);
-      document.removeEventListener("click", this.dismissHandler);
+      this.overlay.removeEventListener("click", this.dismissHandler);
       this.dismissHandler = undefined;
     }
 
