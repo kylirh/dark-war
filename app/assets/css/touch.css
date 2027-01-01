@@ -443,6 +443,16 @@ body.title-screen-active,
     max-width: 240px;
   }
 
+  /* Too short to stack the ship's buttons over the radar: sit beside it. */
+  .game-area:has(.flight-hud) .touch-controls {
+    right: calc(134px + var(--safe-right));
+    bottom: calc(8px + var(--safe-bottom));
+  }
+
+  .game-area:has(.flight-hud) .touch-row:not(.touch-row-big) {
+    max-width: 340px;
+  }
+
   .char-modal-inv-grid {
     grid-template-columns: repeat(12, 1fr);
   }
