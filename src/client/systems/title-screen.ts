@@ -3,6 +3,7 @@
  */
 
 import { Sound } from "./sound";
+import { isTouchDevice } from "./touch-device";
 
 const TITLE_IMAGES = [
   "assets/img/title-1.webp",
@@ -39,7 +40,7 @@ export class TitleScreen {
     el.innerHTML = `
       <div class="title-image-frame">
         <img src="${image}" class="title-image" alt="Dark War" />
-        <div class="press-any-key">Press any key to begin</div>
+        <div class="press-any-key">${isTouchDevice() ? "Tap to begin" : "Press any key to begin"}</div>
       </div>
     `;
     return el;

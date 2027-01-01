@@ -1,0 +1,436 @@
+/*
+ * Phone and tablet layout. The page links this file with
+ * media="(hover: none) and (pointer: coarse)", so a mouse never sees it.
+ * Sizes and positions only: colors and panel art live in styles.css.
+ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --slot: min(46px, calc((100vw - 34px) / 6));
+  --hotbar-height: 92px;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+select {
+  /* iPhones zoom the page into any field with smaller text. */
+  font-size: 16px !important;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* The pretend desktop window has nothing to do on a phone. */
+#retro-window-chrome,
+.resize-handle {
+  display: none !important;
+}
+
+body .app-container {
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+}
+
+#game {
+  touch-action: none;
+}
+
+/* Blurring the whole game is slow on a phone. */
+body.imb-modal-open .app-container {
+  filter: none;
+}
+
+.imb-modal-scrim {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ── Title and story ─────────────────────────────────────────── */
+html.title-screen-active,
+body.title-screen-active,
+.title-screen {
+  background: #050505 !important;
+}
+
+.title-image-frame {
+  width: min(100vw, 100vh);
+  width: min(100vw, 100dvh);
+}
+
+.press-any-key {
+  font-size: 18px;
+}
+
+.intro-story-window {
+  box-sizing: border-box;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
+/* ── Health, clock, map and messages along the top ───────────── */
+.hp-overlay,
+.hp-overlay.hud-bottom {
+  top: calc(8px + var(--safe-top));
+  bottom: auto;
+  left: calc(8px + var(--safe-left));
+}
+
+.world-clock,
+.world-clock.hud-bottom {
+  top: calc(8px + var(--safe-top));
+  bottom: auto;
+  right: calc(8px + var(--safe-right));
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.world-map {
+  top: calc(54px + var(--safe-top));
+  bottom: auto;
+  right: calc(8px + var(--safe-right));
+  width: 108px;
+  min-width: 0;
+  border-radius: 8px;
+}
+
+.alert-overlay {
+  top: calc(32px + var(--safe-top));
+  bottom: auto;
+  left: calc(8px + var(--safe-left));
+  max-width: calc(100% - 140px);
+}
+
+.critical-health {
+  top: calc(32px + var(--safe-top));
+  right: 50%;
+  transform: translateX(50%);
+}
+
+/* ── Items and buttons along the bottom ──────────────────────── */
+.inventory-bar,
+.inventory-bar.hud-bottom {
+  top: auto;
+  bottom: calc(6px + var(--safe-bottom));
+  display: grid;
+  grid-template-columns: repeat(6, var(--slot));
+  width: max-content;
+  padding: 2px;
+  touch-action: none;
+}
+
+.inv-slot {
+  width: auto;
+  height: 42px;
+}
+
+.inv-slot-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.inv-slot-key,
+.char-inv-key {
+  display: none;
+}
+
+.inventory-trash {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.touch-controls {
+  position: absolute;
+  right: calc(8px + var(--safe-right));
+  bottom: calc(14px + var(--hotbar-height) + var(--safe-bottom));
+  left: calc(8px + var(--safe-left));
+  z-index: 21;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.touch-controls[hidden] {
+  display: none;
+}
+
+.touch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 176px;
+}
+
+.touch-row-big {
+  flex-wrap: nowrap;
+  max-width: none;
+  gap: 8px;
+}
+
+.touch-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  height: 44px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 2px solid var(--chrome-mid);
+  border-radius: 10px;
+  background: var(--modal-bg);
+  color: var(--modal-text);
+  font-family: "Chicago_12", sans-serif;
+  font-size: 12px;
+  line-height: 1.1;
+  opacity: 0.88;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-row-big .touch-button {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+}
+
+.touch-button canvas {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+.touch-button canvas[hidden] {
+  display: none;
+}
+
+.touch-button.on {
+  border-color: var(--modal-accent);
+}
+
+.touch-button.held {
+  opacity: 1;
+  background: var(--chrome-mid);
+}
+
+/* ── Building ────────────────────────────────────────────────── */
+.build-palette {
+  top: calc(36px + var(--safe-top));
+  left: calc(8px + var(--safe-left));
+  transform: none;
+  width: calc(100% - 136px);
+  max-width: 300px;
+  max-height: 32vh;
+}
+
+/* Keyboard hints, and blueprints while another tool is chosen. */
+.build-palette-key,
+.build-palette-cycle,
+.build-palette-status.hint,
+.build-palette-list.dimmed {
+  display: none;
+}
+
+/* Messages move below the palette while it is open. */
+.game-area:has(.build-palette:not([hidden])) .alert-overlay {
+  top: calc(44px + 32vh + var(--safe-top));
+}
+
+.game-area:has(.build-palette[data-mode="mine"]:not([hidden])) .alert-overlay {
+  top: calc(110px + var(--safe-top));
+}
+
+/* ── Talking and reading ─────────────────────────────────────── */
+.dialogue-panel,
+.sign-reader {
+  bottom: calc(8px + var(--safe-bottom));
+  box-sizing: border-box;
+  width: calc(100vw - 16px);
+  max-width: 640px;
+  max-height: 70vh;
+  max-height: 70dvh;
+  overflow: auto;
+}
+
+.dialogue-choice,
+.dialogue-input-submit,
+.sign-reader button {
+  min-height: 44px;
+}
+
+.world-callout-composer {
+  /* Above the keyboard, which covers the lower half of the screen. */
+  top: calc(60px + var(--safe-top));
+  bottom: auto;
+}
+
+/* ── Menus ───────────────────────────────────────────────────── */
+.char-modal-window {
+  top: var(--safe-top) !important;
+  left: var(--safe-left) !important;
+  width: calc(100vw - var(--safe-left) - var(--safe-right)) !important;
+  height: calc(100vh - var(--safe-top) - var(--safe-bottom));
+  height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+  min-width: 0;
+  max-height: none;
+  box-sizing: border-box;
+  transform: none !important;
+}
+
+.imb-dialog-titlebar {
+  height: 46px;
+}
+
+.imb-dialog-close {
+  width: 36px;
+  height: 36px;
+}
+
+.char-modal-tab-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+
+.char-modal-panels {
+  padding: 12px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.char-modal-panel {
+  height: auto;
+}
+
+.char-modal-inv-grid {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.char-inv-slot {
+  touch-action: none;
+}
+
+.imb-dialog:not(.imb-main-menu-dialog, .char-modal-window),
+.imb-main-menu-subdialog {
+  top: calc(8px + var(--safe-top)) !important;
+  left: calc(8px + var(--safe-left)) !important;
+  width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)) !important;
+  min-width: 0;
+  max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+  box-sizing: border-box;
+  transform: none !important;
+}
+
+.imb-dialog:not(.imb-main-menu-dialog, .char-modal-window) .imb-dialog-body {
+  max-height: calc(100dvh - 76px - var(--safe-top) - var(--safe-bottom));
+}
+
+.imb-main-menu-dialog .imb-dialog-body {
+  max-height: 100dvh;
+  overflow: auto;
+}
+
+.imb-main-menu-dialog .imb-pause-menu {
+  min-height: 0;
+}
+
+.imb-pause-option,
+.char-modal-game-btn {
+  min-height: 44px;
+}
+
+.game-over-content {
+  gap: 16px;
+}
+
+.game-over-text {
+  font-size: min(15vw, 96px);
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+/* ── Flying ──────────────────────────────────────────────────── */
+.flight-hud {
+  top: calc(8px + var(--safe-top));
+  left: calc(8px + var(--safe-left));
+  box-sizing: border-box;
+  max-width: calc(100% - 148px);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.flight-hud button,
+.flight-hud select {
+  min-height: 40px;
+}
+
+/* Health, items and the ground map mean nothing in space. */
+.game-area:has(.flight-hud)
+  :is(.hp-overlay, .inventory-bar, .world-map, .critical-health) {
+  display: none;
+}
+
+.game-area:has(.flight-hud) .alert-overlay {
+  top: calc(150px + var(--safe-top));
+}
+
+/* Clear of the radar in the corner. */
+.game-area:has(.flight-hud) .touch-controls {
+  bottom: calc(130px + var(--safe-bottom));
+}
+
+/* The keys it lists are buttons here. */
+.flight-key-hint {
+  display: none;
+}
+
+/* ── Phone on its side ───────────────────────────────────────── */
+@media (max-height: 480px) {
+  :root {
+    --slot: 42px;
+    --hotbar-height: 46px;
+  }
+
+  .inventory-bar,
+  .inventory-bar.hud-bottom {
+    grid-template-columns: repeat(12, var(--slot));
+  }
+
+  .touch-controls {
+    bottom: calc(14px + var(--hotbar-height) + var(--safe-bottom));
+  }
+
+  .touch-row {
+    max-width: 240px;
+  }
+
+  .char-modal-inv-grid {
+    grid-template-columns: repeat(12, 1fr);
+  }
+
+  .dialogue-panel,
+  .sign-reader {
+    max-height: 88dvh;
+  }
+}

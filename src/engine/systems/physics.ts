@@ -406,7 +406,6 @@ export class Physics {
     this.blockWalkingThroughCar(state, entity, PLAYER_RADIUS);
 
     body.setPosition(entity.worldX, entity.worldY);
-    this.system.update();
 
     for (let i = 0; i < COLLISION_RESOLUTION_ITERATIONS; i++) {
       let collided = false;
@@ -417,7 +416,6 @@ export class Physics {
         this.resolveActorWallOverlap(entity, response.overlapV, -1);
       });
       if (!collided) break;
-      this.system.update();
     }
   }
 
@@ -593,16 +591,25 @@ export class Physics {
       }
     }
 
-    // Update spatial hash after moving all entities
-    this.system.update();
+    // Only living actors get pushed apart, so only they are checked. Asking the
+    // whole system would visit every wall and item on the level several times.
+    // Moving a body already updates the search tree.
+    const actors = [...entityMap.values()].filter((entity) =>
+      this.usesActorWallResolution(entity),
+    );
 
     // Check and resolve collisions. A few passes keep actor crowds from
     // remaining partially interpenetrated after a single-frame shove.
     for (let i = 0; i < COLLISION_RESOLUTION_ITERATIONS; i++) {
-      this.system.checkAll((response) => {
-        this.handleCollision(entityMap, response);
-      });
-      this.system.update();
+      let touching = false;
+      for (const actor of actors) {
+        if (!actor.physicsBody) continue;
+        this.system.checkOne(actor.physicsBody, (response) => {
+          if (this.handleCollision(entityMap, response)) touching = true;
+        });
+      }
+      // Nothing moved, so another pass would find exactly the same.
+      if (!touching) break;
     }
   }
 
@@ -613,11 +620,13 @@ export class Physics {
    * To separate: A moves in NEGATIVE overlapV direction, B moves in POSITIVE direction.
    *
    * Wall sliding: Only cancel velocity component moving INTO the wall, preserve parallel movement.
+   *
+   * Returns whether the contact pushed anything.
    */
   private handleCollision(
     entityMap: Map<string, GameEntity>,
     response: Response,
-  ): void {
+  ): boolean {
     const bodyA = response.a;
     const bodyB = response.b;
 
@@ -647,7 +656,10 @@ export class Physics {
       this.isSolidActor(entityB)
     ) {
       this.resolveActorCollision(entityA, entityB, response);
+    } else {
+      return false;
     }
+    return true;
   }
 
   /**
@@ -880,7 +892,6 @@ export class Physics {
         }
 
         bullet.physicsBody.setPosition(bullet.worldX, bullet.worldY);
-        this.system.update();
 
         if (this.resolveBulletCollision(state, bullet, entityMap)) break;
       }

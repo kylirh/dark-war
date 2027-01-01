@@ -12,7 +12,17 @@ export interface AudioGraph {
   music: GainNode;
 }
 
-const UNLOCK_EVENTS = ["pointerdown", "keydown", "touchstart"] as const;
+/**
+ * Safari on iPhone counts a tap as a gesture when the finger lifts, so the
+ * start of a touch alone would leave the game silent.
+ */
+const UNLOCK_EVENTS = [
+  "pointerdown",
+  "pointerup",
+  "touchend",
+  "click",
+  "keydown",
+] as const;
 
 let graph: AudioGraph | undefined;
 

@@ -40,7 +40,7 @@ import {
   stepFlight,
   stepFlightShip,
 } from "../../engine/flight/flight-world";
-import { FlightView } from "./flight-view";
+import { FLIGHT_CAMERA_LEAD, FlightView } from "./flight-view";
 
 /** Combat music lingers this many ticks after a hit. */
 const UNDER_FIRE_TICKS = 160;
@@ -88,6 +88,7 @@ export class FlightSession {
   private readonly detail = document.createElement("div");
   private sceneStatus?: FlightObjects["status"];
   private cruise = false;
+  private touchHeading: number | undefined;
   private lastChartTick = -100;
   private warned = false;
   /** The vitals whose hits and shots have already been heard. */
@@ -161,6 +162,7 @@ export class FlightSession {
     this.view.setRocks(state.rocks);
     this.hud.className = "flight-hud";
     this.hud.setAttribute("aria-label", "Flight controls");
+    this.controlHint.className = "flight-key-hint";
     this.updatePreferences(this.preferences);
     this.landButton.type = "button";
     this.landButton.textContent = "Land";
@@ -205,6 +207,7 @@ export class FlightSession {
 
   private readonly clearControls = (): void => {
     this.held.clear();
+    this.touchHeading = undefined;
     this.cruise = false;
   };
 
@@ -265,28 +268,62 @@ export class FlightSession {
         this.cruise = false;
       return;
     }
-    if (action === "flightBeacon" && this.selectedDock && !event.repeat)
+    if (action && !event.repeat) this.runOnce(action);
+    else if (!action && (event.code === "Tab" || event.code === "Enter"))
+      return;
+    if (action) event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+
+  /** Actions that happen once per press rather than while held. */
+  private runOnce(action: KeyBindingAction): void {
+    if (action === "flightBeacon" && this.selectedDock)
       this.selectDock(
         OPEN_DOCKS[
           (OPEN_DOCKS.indexOf(this.selectedDock) + 1) % OPEN_DOCKS.length
         ],
       );
-    else if (action === "flightChart" && !event.repeat)
-      this.map.hidden = !this.map.hidden;
-    else if (action === "flightCruise" && !event.repeat)
-      this.cruise = !this.cruise;
-    else if (action === "interact" && !event.repeat) this.land();
-    else if (action === "gameMenu" && !event.repeat) {
+    else if (action === "flightChart") this.map.hidden = !this.map.hidden;
+    else if (action === "flightCruise") this.cruise = !this.cruise;
+    else if (action === "interact") this.land();
+    else if (action === "gameMenu") {
       if (this.practice) this.onReturn();
       else {
         this.clearControls();
         this.openMenu?.();
       }
-    } else if (!action && (event.code === "Tab" || event.code === "Enter"))
+    }
+  }
+
+  /** An on-screen button, standing in for the key of the same action. */
+  public touchButton(action: KeyBindingAction, down: boolean): void {
+    const source = `touch:${action}`;
+    if (!down) this.held.delete(source);
+    else if (HELD_ACTIONS.includes(action)) this.held.set(source, action);
+    else this.runOnce(action);
+  }
+
+  /**
+   * Turn toward a finger and thrust, given its offset from the middle of the
+   * view. Undefined lets go.
+   */
+  public touchSteer(offset: { x: number; y: number } | undefined): void {
+    if (!offset) {
+      this.touchHeading = undefined;
       return;
-    if (action) event.preventDefault();
-    event.stopImmediatePropagation();
-  };
+    }
+    // The view looks ahead, so a fast ship sits behind the middle.
+    this.touchHeading = Math.atan2(
+      offset.y + this.ship.vy * FLIGHT_CAMERA_LEAD,
+      offset.x + this.ship.vx * FLIGHT_CAMERA_LEAD,
+    );
+    this.cruise = false;
+  }
+
+  /** Whether cruise assist is flying the ship. */
+  public isCruising(): boolean {
+    return this.cruise;
+  }
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
     if (this.held.delete(event.code)) event.stopImmediatePropagation();
@@ -363,23 +400,26 @@ export class FlightSession {
         ) < 340)
     )
       this.cruise = false;
-    const heading = Math.atan2(
-      this.currentDock.y - this.ship.y,
-      this.currentDock.x - this.ship.x,
-    );
+    const guided = this.cruise || this.touchHeading !== undefined;
+    const heading =
+      this.touchHeading ??
+      Math.atan2(
+        this.currentDock.y - this.ship.y,
+        this.currentDock.x - this.ship.x,
+      );
     const angle = Math.atan2(
       Math.sin(heading - this.ship.heading),
       Math.cos(heading - this.ship.heading),
     );
     const controls: FlightControls = {
-      turn: this.cruise
+      turn: guided
         ? Math.abs(angle) < 0.07
           ? 0
           : angle > 0
             ? 1
             : -1
         : axis(this.pressed("flightLeft"), this.pressed("flightRight")),
-      thrust: this.cruise
+      thrust: guided
         ? Math.abs(angle) < 0.45
           ? 1
           : 0

@@ -2,6 +2,8 @@
  * Persistent user preferences for settings and keybindings.
  */
 
+import { isTouchDevice } from "./touch-device";
+
 const BINDINGS = [
   ["flightForward", "Flight · Forward thrust", "ArrowUp"],
   ["flightReverse", "Flight · Reverse thrust", "ArrowDown"],
@@ -144,8 +146,13 @@ function clampUnit(value: unknown, fallback: number): number {
     : fallback;
 }
 
+/** Actors are hard to make out at 1x on a phone held at arm's length. */
+function defaultZoom(): number {
+  return isTouchDevice() ? 2 : DEFAULT_PREFERENCES.zoom;
+}
+
 function normalizeZoom(value: unknown): number {
-  return value === 2 || value === 3 ? value : 1;
+  return value === 1 || value === 2 || value === 3 ? value : defaultZoom();
 }
 
 function normalizeTheme(value: unknown): ThemeMode {
@@ -191,7 +198,11 @@ export function loadPreferences(): UserPreferences {
       keyBindings: normalizeKeyBindings(parsed.keyBindings),
     };
   } catch {
-    return { ...DEFAULT_PREFERENCES, keyBindings: { ...DEFAULT_KEY_BINDINGS } };
+    return {
+      ...DEFAULT_PREFERENCES,
+      zoom: defaultZoom(),
+      keyBindings: { ...DEFAULT_KEY_BINDINGS },
+    };
   }
 }
 

@@ -1,4 +1,4 @@
-/** Shared mouse drag gesture and drop targets for inventory slots. */
+/** Shared mouse and touch drag gesture and drop targets for inventory slots. */
 import { ItemType, Rarity } from "../../engine/types";
 
 export type DraggedItem = { index: number; type: ItemType; rarity: Rarity };
@@ -36,7 +36,7 @@ export class InventoryDrag {
   ) {}
 
   public begin(
-    event: MouseEvent,
+    event: PointerEvent,
     item: DraggedItem,
     icon: HTMLCanvasElement,
   ): void {
@@ -44,8 +44,9 @@ export class InventoryDrag {
     this.cancel();
     event.preventDefault();
     this.gesture = { x: event.clientX, y: event.clientY, item, icon };
-    window.addEventListener("mousemove", this.move);
-    window.addEventListener("mouseup", this.end);
+    window.addEventListener("pointermove", this.move);
+    window.addEventListener("pointerup", this.end);
+    window.addEventListener("pointercancel", this.cancel);
     window.addEventListener("blur", this.cancel);
   }
 
@@ -57,8 +58,9 @@ export class InventoryDrag {
       this.onDragState?.(false);
     }
     this.highlight(null);
-    window.removeEventListener("mousemove", this.move);
-    window.removeEventListener("mouseup", this.end);
+    window.removeEventListener("pointermove", this.move);
+    window.removeEventListener("pointerup", this.end);
+    window.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel);
   };
 
@@ -73,7 +75,7 @@ export class InventoryDrag {
     this.hover = trash;
   }
 
-  private move = (event: MouseEvent): void => {
+  private move = (event: PointerEvent): void => {
     if (!this.gesture) return;
     if (!this.ghost) {
       const { x, y, icon } = this.gesture;
@@ -97,7 +99,7 @@ export class InventoryDrag {
     );
   };
 
-  private end = (event: MouseEvent): void => {
+  private end = (event: PointerEvent): void => {
     if (event.button !== 0) return;
     const item = this.ghost ? this.gesture?.item : undefined;
     const target = item
