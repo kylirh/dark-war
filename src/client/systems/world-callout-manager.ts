@@ -8,6 +8,11 @@ import { WorldCallout, WorldCalloutPriority } from "../../engine/types";
 const MAX_ACTIVE_CALLOUTS = 6;
 const MAX_QUEUED_PER_ANCHOR = 2;
 const SEEN_ID_RETENTION_MS = 30_000;
+const MIN_CALLOUT_SCALE = 0.86;
+const MAX_CALLOUT_SCALE = 1;
+const SPEECH_ENTRANCE_MS = 180;
+const THOUGHT_ENTRANCE_MS = 340;
+const REACTION_ENTRANCE_MS = 90;
 
 interface ActiveCallout {
   callout: WorldCallout;
@@ -29,6 +34,9 @@ export class WorldCalloutManager {
   private readonly queuedByAnchor = new Map<string, WorldCallout[]>();
   private readonly seenAtMs = new Map<string, number>();
   private worldKey?: string;
+  private readonly reduceMotion =
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /** Clears stale callouts when the local view changes world planes. */
   public setWorld(worldSpaceId: string, worldPlaneId: string): void {
@@ -95,13 +103,12 @@ export class WorldCalloutManager {
       const remainingMs = active.durationMs - ageMs;
       const fadeIn = Math.min(1, ageMs / 120);
       const fadeOut = Math.min(1, Math.max(0, remainingMs) / 220);
-      const entrance = 1 - Math.pow(1 - Math.min(1, ageMs / 180), 3);
       return {
         callout: active.callout,
         ageMs,
         durationMs: active.durationMs,
         opacity: Math.min(fadeIn, fadeOut),
-        scale: 0.86 + entrance * 0.14,
+        scale: calloutScale(active.callout.kind, ageMs, this.reduceMotion),
       };
     });
   }
@@ -176,4 +183,33 @@ function priorityRank(priority: WorldCalloutPriority): number {
   if (priority === "urgent") return 2;
   if (priority === "normal") return 1;
   return 0;
+}
+
+function calloutScale(
+  kind: WorldCallout["kind"],
+  ageMs: number,
+  reduceMotion: boolean,
+): number {
+  if (reduceMotion) return MAX_CALLOUT_SCALE;
+
+  const durationMs = entranceDurationFor(kind);
+  const clampedAgeMs = Math.min(durationMs, Math.max(0, ageMs));
+  if (clampedAgeMs >= durationMs) return MAX_CALLOUT_SCALE;
+
+  const progress = entranceProgress(kind, clampedAgeMs / durationMs);
+  const scale =
+    MIN_CALLOUT_SCALE + progress * (MAX_CALLOUT_SCALE - MIN_CALLOUT_SCALE);
+  return Math.min(MAX_CALLOUT_SCALE, Math.max(MIN_CALLOUT_SCALE, scale));
+}
+
+function entranceDurationFor(kind: WorldCallout["kind"]): number {
+  if (kind === "thought") return THOUGHT_ENTRANCE_MS;
+  if (kind === "reaction") return REACTION_ENTRANCE_MS;
+  return SPEECH_ENTRANCE_MS;
+}
+
+function entranceProgress(kind: WorldCallout["kind"], t: number): number {
+  if (kind === "thought") return t * t * (3 - 2 * t);
+  if (kind === "reaction") return 1 - Math.pow(1 - t, 4);
+  return 1 - Math.pow(1 - t, 3);
 }
