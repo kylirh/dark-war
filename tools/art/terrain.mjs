@@ -125,12 +125,18 @@ export const PATCHES = {
     b: h("eabf8e"),
     c: h("d9a684"),
   }),
-  road: scatter(patch(4, 4, "road", 31), 5, 32, CRACKS, { a: h("43335f") }),
+  road: scatter(
+    patch(8, 8, "road", 31, { light: 0.64, dark: 0.3 }),
+    9,
+    32,
+    CRACKS,
+    { a: h("43335f") },
+  ),
   shallow: scatter(patch(4, 4, "shallow", 41), 4, 42, WAVES, {
     a: h("9be8de"),
   }),
   deep: scatter(patch(4, 4, "deep", 51), 2, 52, WAVES, { a: h("63bccb") }),
-  cave: scatter(patch(4, 4, "cave", 61), 7, 62, CRUMBS, {
+  cave: scatter(patch(8, 8, "cave", 61), 21, 62, CRUMBS, {
     a: h("5f9fb4"),
     b: h("4a8aa4"),
     c: h("23506f"),
@@ -140,12 +146,12 @@ export const PATCHES = {
     b: h("35908a"),
     c: h("2a7480"),
   }),
-  mine: scatter(patch(4, 4, "mine", 81), 7, 82, CRUMBS, {
+  mine: scatter(patch(8, 8, "mine", 81), 21, 82, CRUMBS, {
     a: h("c6b2d2"),
     b: h("b39cc4"),
     c: h("6b548a"),
   }),
-  waste: scatter(patch(4, 4, "waste", 91), 7, 92, [...CRUMBS, ...CRACKS], {
+  waste: scatter(patch(8, 8, "waste", 91), 21, 92, [...CRUMBS, ...CRACKS], {
     a: h("ffe3b8"),
     b: h("e59768"),
     c: h("d98560"),
@@ -268,6 +274,20 @@ function shoreRim(mask) {
   return s;
 }
 
+/** Shallow water stepping down into deep. */
+function deepRim(mask) {
+  const s = new S(T, T);
+  const depth = depthField(mask);
+  for (let y = 0; y < T; y++)
+    for (let x = 0; x < T; x++) {
+      const d = depth(x, y);
+      if (d < 0.66) s.put(x, y, c("shallow"));
+      else if (d < 0.8) s.put(x, y, h("3aaebd"));
+    }
+  return s;
+}
+
+export const DEEP_RIMS = BLOB_MASKS.map(deepRim);
 export const PATH_RIMS = BLOB_MASKS.map(pathRim);
 export const SHORE_RIMS = BLOB_MASKS.map(shoreRim);
 

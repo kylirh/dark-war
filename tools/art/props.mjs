@@ -875,6 +875,16 @@ PROPS.weeds_blades = draw(32, 34, (s) => {
   s.poly("17,32 28,24 23,31", "leaf", { lo: 1 });
 });
 /** Low weed mat, laid over the meadow. */
+PROPS.weeds_few = draw(32, 32, (s) => {
+  const mat = { b: c("leaf"), d: c("leaf", 2) };
+  s.art(
+    13,
+    17,
+    ["..b..b..", "b.b.bb.b", ".bb.b.b.", "..bbbb..", "...dd..."],
+    mat,
+  );
+  s.art(25, 4, ["..b..", "b.b.b", ".bbb.", "..d.."], mat);
+});
 PROPS.weeds = draw(32, 32, (s) => {
   const mat = { a: h("ffb9a6"), b: c("leaf"), d: c("leaf", 2) };
   const tuft = ["..b..b..", "b.b.bb.b", ".bb.b.b.", "..bbbb..", "...dd..."];

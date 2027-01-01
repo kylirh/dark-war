@@ -38,14 +38,11 @@ const GREENHOUSE: AreaArt = {
   ground: {
     [GroundType.FLOOR]: [
       ["hydroponics_floor_drain", 1],
-      ["hydroponics_floor_moss", 2],
+      ["hydroponics_floor_moss", 1],
     ],
     [GroundType.GRASS]: [[String(TileType.GRASS), GROUND_ROLLS]],
     [GroundType.WEEDS]: [[String(TileType.WEEDS), GROUND_ROLLS]],
-    [GroundType.DIRT]: [
-      ["prototype_dirt_alt", 8],
-      ["prototype_dirt", GROUND_ROLLS],
-    ],
+    [GroundType.DIRT]: [["dirt", GROUND_ROLLS]],
   },
   // Grow lamps are frequent and violet, the deck's signature light.
   fittings: [
@@ -108,11 +105,8 @@ const WASTELAND: AreaArt = {
       ["waste_ground_cracked", 3],
       ["waste_ground_ripple", 3],
     ],
-    [GroundType.DIRT]: [["prototype_dirt", GROUND_ROLLS]],
-    [GroundType.GRASS]: [
-      ["prototype_grass_alt", 6],
-      [String(TileType.GRASS), GROUND_ROLLS],
-    ],
+    [GroundType.DIRT]: [["dirt", GROUND_ROLLS]],
+    [GroundType.GRASS]: [[String(TileType.GRASS), GROUND_ROLLS]],
     [GroundType.WEEDS]: [
       ["waste_scrub_dense", 6],
       ["waste_scrub", GROUND_ROLLS],
@@ -123,7 +117,7 @@ const WASTELAND: AreaArt = {
     ],
   },
   flowers: { key: "desert_bloom" },
-  rubble: "waste_boulder",
+  rubble: "boulder",
   fittings: [],
 };
 
@@ -192,7 +186,56 @@ export function wallFittingFor(
 
 /** A cave mouth on the moon is the head of the mine. */
 export function caveMouthKey(state: Pick<GameState, "worldSpaceId">): string {
-  return state.worldSpaceId === "xennon"
-    ? "mine_entrance"
-    : "prototype_cave_mouth";
+  return state.worldSpaceId === "xennon" ? "mine_entrance" : "cave_mouth";
+}
+
+const pick = (keys: readonly string[], hash: number, salt: number): string =>
+  keys[mixWorldVisualHash(hash, salt) % keys.length];
+
+/** One tree in four has turned to ember. */
+export function treeKey(hash: number): string {
+  return pick(["tree", "tree", "tree", "tree_ember"], hash, 51);
+}
+
+/** Blocked cells hold whatever that kind of place leaves lying around. */
+export function rubbleKey(
+  state: Pick<GameState, "wallSet" | "worldSpaceId">,
+  hash: number,
+): string {
+  const art = areaArtFor(state.wallSet);
+  if (art?.rubble) return art.rubble;
+  if (state.worldSpaceId === "megacorp")
+    return pick(["cabinet", "copier", "cooler", "fern", "desk"], hash, 53);
+  return pick(["rockpile", "rockpile", "tv", "washer", "tyres"], hash, 55);
+}
+
+/** Dresser drawers make the best raised beds. */
+export function gardenKey(hash: number): string {
+  return pick(
+    ["drawer", "drawer_mint", "drawer_pink", "drawer_violet"],
+    hash,
+    57,
+  );
+}
+
+export function flowerKey(hash: number): string {
+  return pick(["teapotflower", "teapotflower", "tubplanter"], hash, 59);
+}
+
+/** Stored goods travel in luggage. */
+export const CRATE_KEY = "suitcases";
+
+/** Ground tint for worlds that borrow the settlement's surfaces. */
+export function worldGroundTint(
+  worldSpaceId: GameState["worldSpaceId"],
+  ground: GroundType,
+): number | undefined {
+  if (worldSpaceId === "jenivice") {
+    if (ground === GroundType.STONE) return 0xb9d8ff;
+    if (ground === GroundType.DIRT) return 0xffcc94;
+    if (ground === GroundType.GRASS) return 0xc9b8ff;
+  }
+  if (worldSpaceId === "xennon" && ground !== GroundType.SIDEWALK)
+    return 0xd2c6ee;
+  return undefined;
 }

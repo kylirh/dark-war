@@ -42,7 +42,7 @@
       "key": "main",
       "image": "assets/img/sprites.png",
       "width": 512,
-      "height": 3904,
+      "height": 4096,
       "tileWidth": 32,
       "tileHeight": 32
     },
@@ -50,7 +50,7 @@
       "key": "taurus",
       "image": "assets/img/taurus.png",
       "width": 256,
-      "height": 320,
+      "height": 288,
       "tileWidth": 32,
       "tileHeight": 32
     }

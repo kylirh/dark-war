@@ -2,7 +2,13 @@ import {
   AREA_GROUND_TILES,
   areaArtFor,
   areaGroundKey,
+  worldGroundTint,
   caveMouthKey,
+  CRATE_KEY,
+  flowerKey,
+  gardenKey,
+  rubbleKey,
+  treeKey,
   WALL_LIGHTS,
   wallFittingFor,
 } from "./area-art";
@@ -39,24 +45,27 @@ import {
   WALL_RISE_PX,
   SPRITE_COORDS,
   FLOOR_VARIANTS,
-  EXPLOSION_FRAMES,
-  PLAYER_IDLE_FRAMES,
-  MONSTER_WALK_FRAMES,
-  MONSTER_IDLE_FRAMES,
+  EXPLOSION_FRAME_COUNT,
+  groundCoordinate,
+  groundDecal,
+  monsterFacesSideways,
+  monsterSpriteKey,
+  playerSpriteKey,
+  spriteFrame,
   FacingDirection,
   SpriteCoordinate,
   WallMaterial,
   SpriteFrame,
-  SpriteShadowSize,
   SPRITE_FRAMES,
   buildingAutotileCoordinate,
   doorAutotileCoordinate,
   fenceAutotileCoordinate,
   holeAutotileCoordinate,
   basinCurbCoordinate,
+  deepRimCoordinate,
   mineRailCoordinate,
   shoreCoordinate,
-  pathCoordinate,
+  pathRimCoordinate,
   terraceCoordinate,
   wallAutotileCoordinate,
 } from "../../engine/config/sprites";
@@ -90,6 +99,7 @@ import {
   ELEVATION_SOUTH,
   ELEVATION_WEST,
 } from "../../engine/systems/terrain/elevation-resolver";
+import { resolveBlobTransitionMask } from "../../engine/systems/terrain/terrain-transition-resolver";
 import { WorldCalloutView } from "./world-callout-manager";
 import { AnchoredWorldCallout, WorldCalloutLayer } from "./world-callout-layer";
 import type { ScreenRect } from "./hud-panel-placement";
@@ -111,6 +121,7 @@ import { buildingCells } from "../../engine/content/buildings";
 import type { BuildingPreview } from "../../engine/systems/construction";
 import { getWorldTime } from "../../engine/core/world-clock";
 import { AmbientLightLayer } from "./ambient-light-layer";
+import { CAST_X, CAST_Y, ShadowLayer, shadowSheet } from "./shadow-layer";
 import { buildingArt } from "./building-art";
 import { lampStrength } from "./daylight";
 import {
@@ -123,39 +134,54 @@ import {
   visibleBuildingPanels,
 } from "./building-render-index";
 
-type RenderFrame = SpriteFrame & { key: string };
+/** Step, pass, other step, pass. */
+const WALK_CYCLE = [1, 0, 2, 0] as const;
 
-/** Gravestone pixel clusters as [left, top, width, height, color] from cell center. */
-const GRAVESTONE_CLUSTERS: ReadonlyArray<
-  readonly [number, number, number, number, number]
-> = [
-  // Contact shadow, falling toward the lower right.
-  [-8, 10, 20, 4, 0x3b4468],
-  // Shaded side, then the lit face with its stepped, rounded crown.
-  [-6, -14, 14, 2, 0x7f78a6],
-  [-8, -12, 18, 24, 0x7f78a6],
-  [-6, -14, 10, 2, 0xd8cde6],
-  [-8, -12, 14, 2, 0xd8cde6],
-  [-10, -10, 16, 22, 0xb9aed0],
-  [-10, -10, 2, 18, 0xd8cde6],
-  // Carved name and line.
-  [-6, -6, 8, 2, 0x7f78a6],
-  [-6, -2, 6, 2, 0x7f78a6],
-  // Moss and new grass around the foot.
-  [-10, 4, 4, 4, 0x6fae6a],
-  [-12, 8, 10, 4, 0x4f9168],
-  [2, 8, 10, 4, 0x4f9168],
-  [-10, 8, 4, 2, 0x9ccf72],
-  [4, 8, 4, 2, 0x9ccf72],
-];
+/** Painted height of a person, for centering one who is lying down. */
+const SLEEPER_HEIGHT = 44;
+
+type RenderFrame = SpriteFrame & SpriteCoordinate;
+
+/** Cells off the map count as deep, so a lake can run past the edge. */
+function isDeepWater(
+  state: GameState,
+  wraps: boolean,
+  x: number,
+  y: number,
+): boolean {
+  const { mapWidth, mapHeight } = state;
+  if (wraps) {
+    x = wrapValue(x, mapWidth);
+    y = wrapValue(y, mapHeight);
+  } else if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return true;
+  return (
+    state.worldPlane.layers.ground[x + y * mapWidth] === GroundType.WATER_DEEP
+  );
+}
+
+const CARDINAL_STEPS = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const;
+
+/** What shows through unexplored ground and remembered places. */
+const NIGHT_BACKDROP = 0x241a3d;
+/** Tall buildings shade the ground only this far up, in world pixels. */
+const BUILDING_SHADOW_HEIGHT = 176;
+/** Glow texture size. Each of its pixels covers two world pixels. */
+const GLOW_SIZE = 48;
+/** Reach of the solid shade beside walls and city blocks. */
+const BLOCK_SHADOW = 11;
 
 /** One bloom appears per death on the cell, as [left, top, color]. */
 const GRAVESTONE_BLOOMS: ReadonlyArray<readonly [number, number, number]> = [
-  [6, 5, 0xff8f7a],
-  [-13, 5, 0xffc857],
-  [0, 8, 0xe39be0],
-  [-7, 9, 0xff8f7a],
-  [10, 9, 0xffc857],
+  [7, 9, 0xee5547],
+  [-13, 9, 0xf9a826],
+  [0, 11, 0x7d57c1],
+  [-7, 12, 0xff8fb1],
+  [12, 11, 0xf9a826],
 ];
 
 /** Camera window shared by the building and construction-preview passes. */
@@ -242,6 +268,29 @@ export class Renderer {
     return frame;
   }
 
+  /** The plum outline that matches a crop of any art sheet. */
+  private outlineOf(art: Texture): Texture | undefined {
+    const cached = this.outlines.get(art);
+    if (cached) return cached;
+    const sheet = this.shadowSheets.get(art.source);
+    if (!sheet) return undefined;
+    const outline = new Texture({ source: sheet.source, frame: art.frame });
+    this.outlines.set(art, outline);
+    return outline;
+  }
+
+  /** Throw a sprite's outline over the ground from a point at its feet. */
+  private castShadow(
+    art: Texture,
+    feetX: number,
+    feetY: number,
+    alpha: number = 1,
+    scaleX: number = 1,
+  ): void {
+    const outline = this.outlineOf(art);
+    if (outline) this.shadows.cast(outline, feetX, feetY, alpha, scaleX);
+  }
+
   /** Cached nearest-filtered crop of the construction atlas (pixel rect). */
   private constructionFrame(
     x: number,
@@ -285,17 +334,61 @@ export class Renderer {
       case GroundType.SIDEWALK:
         return TileType.SIDEWALK;
       case GroundType.DIRT:
-        return "prototype_dirt";
+        return "dirt";
       case GroundType.STONE:
-        return "prototype_stone";
+        return "stone";
       default:
         return null;
     }
   }
+
+  /**
+   * Ground under a tree, fence or heap outdoors. Generated ones all report
+   * grass, so one that stands in a street takes the surface around it.
+   */
+  private blockedGroundKey(
+    state: GameState,
+    wraps: boolean,
+    x: number,
+    y: number,
+  ): string | TileType {
+    const { mapWidth: width, mapHeight: height, worldPlane } = state;
+    const { ground, structure } = worldPlane.layers;
+    const own = ground[x + y * width] as GroundType;
+    if (own !== GroundType.GRASS)
+      return this.underlyingGroundKey(own) ?? TileType.GRASS;
+    let paved: GroundType | undefined;
+    for (const [dx, dy] of CARDINAL_STEPS) {
+      let nx = x;
+      let ny = y;
+      // Step over neighbors that are blocked too.
+      for (let step = 0; step < 3; step++) {
+        nx = wraps ? wrapValue(nx + dx, width) : nx + dx;
+        ny = wraps ? wrapValue(ny + dy, height) : ny + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) break;
+        if (structure[nx + ny * width] !== StructureType.NONE) continue;
+        const near = ground[nx + ny * width] as GroundType;
+        if (
+          near === GroundType.ASPHALT ||
+          near === GroundType.SIDEWALK ||
+          near === GroundType.PARK_PATH ||
+          near === GroundType.DIRT ||
+          near === GroundType.STONE
+        ) {
+          if (paved === near) return this.underlyingGroundKey(near)!;
+          paved ??= near;
+        }
+        break;
+      }
+    }
+    return TileType.GRASS;
+  }
+
   private pixi: WebGLRenderer;
   private stage: Container;
   private readonly canvas: HTMLCanvasElement;
   private mapContainer: Container;
+  private readonly shadowContainer = new Container();
   private entityContainer: Container;
   private ambientLight?: AmbientLightLayer;
   private worldCalloutContainer: Container;
@@ -304,7 +397,9 @@ export class Renderer {
   private spriteSheet?: Texture;
   private spriteSheetImage?: HTMLImageElement;
   private textureCache: Map<number, Texture> = new Map();
-  private shadowTextureCache: Map<SpriteShadowSize, Texture> = new Map();
+  private shadows: ShadowLayer;
+  private readonly shadowSheets = new Map<Texture["source"], Texture>();
+  private readonly outlines = new Map<Texture, Texture>();
   private glowTextureCache: Map<string, Texture> = new Map();
   private spritePool: Sprite[] = [];
   private graphicsPool: Graphics[] = [];
@@ -350,6 +445,7 @@ export class Renderer {
 
     // Initialize containers
     this.mapContainer = new Container();
+    this.shadows = new ShadowLayer(this.shadowContainer);
     this.entityContainer = new Container();
     this.entityContainer.sortableChildren = true;
     this.worldCalloutContainer = new Container();
@@ -376,7 +472,7 @@ export class Renderer {
         canvas,
         width: canvasWidth,
         height: canvasHeight,
-        backgroundColor: 0x14202d,
+        backgroundColor: NIGHT_BACKDROP,
         antialias: false, // Disable antialiasing for sharp pixels
         roundPixels: true, // Ensure pixel-perfect rendering
       });
@@ -399,19 +495,28 @@ export class Renderer {
 
     // Add containers to stage
     this.stage.addChild(this.mapContainer);
+    this.stage.addChild(this.shadowContainer);
     this.stage.addChild(this.entityContainer);
     this.ambientLight = new AmbientLightLayer(this.stage);
     this.stage.addChild(this.worldCalloutContainer);
 
-    const spriteSheetUrl = "./assets/img/sprites.png?v=connected-architecture";
+    const spriteSheetUrl = "./assets/img/sprites.png?v=cut-paper";
     try {
       this.spriteSheet = await Assets.load<Texture>(spriteSheetUrl);
       if (this.spriteSheet?.source) {
         this.spriteSheet.source.scaleMode = "nearest";
       }
       this.spriteSheetImage = await this.loadSpriteSheetImage(spriteSheetUrl);
+      this.shadowSheets.set(
+        this.spriteSheet.source,
+        shadowSheet(this.spriteSheetImage),
+      );
       this.salvageSheet = await Assets.load<Texture>("./assets/img/taurus.png");
       this.salvageSheet.source.scaleMode = "nearest";
+      this.shadowSheets.set(
+        this.salvageSheet.source,
+        shadowSheet(await this.loadSpriteSheetImage("./assets/img/taurus.png")),
+      );
     } catch (error) {
       console.error("Failed to load sprite sheet:", error);
     }
@@ -422,6 +527,10 @@ export class Renderer {
       this.constructionSheet.source.scaleMode = "nearest";
       this.constructionImage = await this.loadSpriteSheetImage(
         "./assets/img/construction.png",
+      );
+      this.shadowSheets.set(
+        this.constructionSheet.source,
+        shadowSheet(this.constructionImage),
       );
     } catch (error) {
       console.error("Failed to load construction art:", error);
@@ -660,7 +769,7 @@ export class Renderer {
         target: this.stage,
         frame: new Rectangle(sourceX, sourceY, sourceWidth, sourceHeight),
         resolution: 1,
-        clearColor: 0x14202d,
+        clearColor: NIGHT_BACKDROP,
       });
       return this.canvasToPreviewDataUrl(extractedCanvas as HTMLCanvasElement);
     } catch {
@@ -677,7 +786,7 @@ export class Renderer {
     const context = preview.getContext("2d");
     if (!context) return null;
     context.imageSmoothingEnabled = false;
-    context.fillStyle = "#14202d";
+    context.fillStyle = "#241a3d";
     context.fillRect(0, 0, preview.width, preview.height);
     context.drawImage(
       sourceCanvas,
@@ -708,7 +817,7 @@ export class Renderer {
     if (!context) return null;
 
     context.imageSmoothingEnabled = false;
-    context.fillStyle = "#14202d";
+    context.fillStyle = "#241a3d";
     context.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
 
     const player = state.player;
@@ -842,12 +951,11 @@ export class Renderer {
         : true;
       if (!shouldRenderEntity) continue;
 
-      const coord = this.getPreviewEntitySpriteCoord(entity);
-      if (!coord) continue;
-      const frameKey = this.getPreviewEntityFrameKey(entity);
+      const frameKey = this.previewEntityKey(entity);
+      if (frameKey === undefined) continue;
       this.drawPreviewSprite(
         context,
-        coord,
+        SPRITE_COORDS[frameKey],
         entity.worldX - minGridX * CELL_CONFIG.w,
         entity.worldY - minGridY * CELL_CONFIG.h + CELL_CONFIG.h / 2,
         1,
@@ -855,17 +963,15 @@ export class Renderer {
       );
     }
 
-    const playerCoord =
-      player.hp <= 0
-        ? SPRITE_COORDS["player_dead"]
-        : PLAYER_IDLE_FRAMES[this.playerFacing];
+    const playerKey =
+      player.hp <= 0 ? "player_dead" : playerSpriteKey(this.playerFacing, 0);
     this.drawPreviewSprite(
       context,
-      playerCoord,
+      SPRITE_COORDS[playerKey],
       player.worldX - minGridX * CELL_CONFIG.w,
       player.worldY - minGridY * CELL_CONFIG.h + CELL_CONFIG.h / 2,
       1,
-      player.hp <= 0 ? "player_dead" : "player_walk_down_1",
+      playerKey,
     );
 
     return this.canvasToPreviewDataUrl(sourceCanvas);
@@ -969,7 +1075,7 @@ export class Renderer {
       this.drawPreviewSprite(
         context,
         structure === StructureType.WORKSHOP_FOOTPRINT
-          ? SPRITE_COORDS[TileType.GRASS]
+          ? groundCoordinate(TileType.GRASS, mapX, mapY)!
           : floorCoord,
         screenX,
         screenY,
@@ -982,13 +1088,13 @@ export class Renderer {
           : structure === StructureType.WORKSHOP_FOOTPRINT
             ? null
             : state.levelKind === "outside" && tileType === TileType.STAIRS_DOWN
-              ? SPRITE_COORDS.megacorp_entrance
+              ? SPRITE_COORDS.megacorp
               : SPRITE_COORDS[tileType];
     } else if (structure === StructureType.WORKSHOP) {
-      baseCoord = SPRITE_COORDS[TileType.GRASS];
-      tileCoord = SPRITE_COORDS.prototype_workshop;
+      baseCoord = groundCoordinate(TileType.GRASS, mapX, mapY)!;
+      tileCoord = SPRITE_COORDS.boathouse;
     } else if (structure === StructureType.WORKSHOP_FOOTPRINT) {
-      baseCoord = SPRITE_COORDS[TileType.GRASS];
+      baseCoord = groundCoordinate(TileType.GRASS, mapX, mapY)!;
     } else if (tileType === TileType.WALL) {
       const wall = this.partitionFrame(state, tileType, tileIndex, damage);
       tileCoord = wall.coord;
@@ -1001,7 +1107,9 @@ export class Renderer {
         state.worldPlane.layers.ground[tileIndex] as GroundType,
       );
       baseCoord =
-        groundKey === null ? floorCoord : (SPRITE_COORDS[groundKey] ?? null);
+        groundKey === null
+          ? floorCoord
+          : (groundCoordinate(groundKey, mapX, mapY) ?? null);
     } else if (tileType === TileType.BUILDING) {
       const mask =
         state.worldPlane.visuals?.layers.buildingMask[tileIndex] ?? 0;
@@ -1017,17 +1125,37 @@ export class Renderer {
       const ground = state.worldPlane.layers.ground[tileIndex] as GroundType;
       const hash =
         state.worldPlane.visuals?.layers.coordinateHash[tileIndex] ?? 0;
-      baseCoord = SPRITE_COORDS[areaGroundKey(art, ground, hash)];
+      const key = areaGroundKey(art, ground, hash);
+      baseCoord = groundCoordinate(key, mapX, mapY) ?? null;
+      overlayCoord = groundDecal(key) ?? null;
       if (art.rails && ground === GroundType.ASPHALT)
         overlayCoord = mineRailCoordinate(
           state.worldPlane.visuals?.layers.groundMask[tileIndex] ?? 0,
         );
-    } else if (tileType === TileType.RUBBLE && art?.rubble) {
-      baseCoord = floorCoord;
-      tileCoord = SPRITE_COORDS[art.rubble];
-      frameKey = art.rubble;
-    } else if (tileType !== TileType.FLOOR && tileType !== TileType.HOLE) {
+    } else if (tileType === TileType.RUBBLE || tileType === TileType.TREE) {
+      const hash =
+        state.worldPlane.visuals?.layers.coordinateHash[tileIndex] ?? 0;
+      baseCoord =
+        state.levelKind === "outside"
+          ? groundCoordinate(TileType.GRASS, mapX, mapY)!
+          : floorCoord;
+      frameKey =
+        tileType === TileType.TREE ? treeKey(hash) : rubbleKey(state, hash);
+      tileCoord = SPRITE_COORDS[frameKey];
+    } else if (tileType === TileType.LIGHT) {
+      baseCoord = groundCoordinate(TileType.SIDEWALK, mapX, mapY)!;
       tileCoord = SPRITE_COORDS[tileType];
+    } else if (tileType === TileType.HOLOWALL) {
+      baseCoord = floorCoord;
+      tileCoord = SPRITE_COORDS[tileType];
+    } else if (tileType !== TileType.FLOOR && tileType !== TileType.HOLE) {
+      baseCoord = groundCoordinate(tileType, mapX, mapY) ?? null;
+      overlayCoord =
+        tileType === TileType.PARK_PATH
+          ? pathRimCoordinate(
+              state.worldPlane.visuals?.layers.groundMask[tileIndex] ?? 255,
+            )
+          : (groundDecal(tileType) ?? null);
     }
 
     if (baseCoord)
@@ -1070,11 +1198,11 @@ export class Renderer {
       const verticalKey =
         frameKey ??
         (structure === StructureType.WORKSHOP
-          ? "prototype_workshop"
+          ? "boathouse"
           : fixture === FixtureType.CAVE_MOUTH
             ? caveMouthKey(state)
             : state.levelKind === "outside" && tileType === TileType.STAIRS_DOWN
-              ? "megacorp_entrance"
+              ? "megacorp"
               : tileType);
       this.drawPreviewSprite(
         context,
@@ -1087,55 +1215,24 @@ export class Renderer {
     }
   }
 
-  private getPreviewEntityFrameKey(
+  private previewEntityKey(
     entity: GameState["entities"][number],
-  ): string | number | undefined {
-    if (entity.kind === EntityKind.MONSTER) {
-      return entity.type;
-    }
-    if (entity.kind === EntityKind.ITEM) {
-      return entity.type;
-    }
-    if (entity.kind === EntityKind.EXPLOSIVE) {
-      if (entity.type === ItemType.LAND_MINE && entity.armed) {
-        return "land_mine_active";
-      }
-      return entity.type;
-    }
-    if (entity.kind === EntityKind.BULLET) {
+  ): string | undefined {
+    if (entity.kind === EntityKind.MONSTER)
+      return monsterSpriteKey(entity.type, 0, entity.social?.defId);
+    if (entity.kind === EntityKind.ITEM)
+      return itemSpriteKey(entity.type, entity.rarity);
+    if (entity.kind === EntityKind.EXPLOSIVE)
+      return entity.type === ItemType.LAND_MINE && entity.armed
+        ? "land_mine_active"
+        : entity.type;
+    if (entity.kind === EntityKind.BULLET)
       return (entity as { thrownItem?: ItemType }).thrownItem ?? "bullet";
-    }
-    if (entity.kind === EntityKind.PLAYER) {
-      return entity.hp <= 0 ? "player_dead" : "player_walk_down_1";
-    }
-    return undefined;
-  }
-
-  private getPreviewEntitySpriteCoord(entity: GameState["entities"][number]): {
-    x: number;
-    y: number;
-  } | null {
-    if (entity.kind === EntityKind.MONSTER) {
-      return MONSTER_IDLE_FRAMES[entity.type] ?? SPRITE_COORDS[entity.type];
-    }
-    if (entity.kind === EntityKind.ITEM) {
-      return SPRITE_COORDS[entity.type] ?? null;
-    }
-    if (entity.kind === EntityKind.EXPLOSIVE) {
-      if (entity.type === ItemType.LAND_MINE && entity.armed) {
-        return SPRITE_COORDS.land_mine_active;
-      }
-      return SPRITE_COORDS[entity.type] ?? null;
-    }
-    if (entity.kind === EntityKind.BULLET) {
-      return SPRITE_COORDS.bullet;
-    }
-    if (entity.kind === EntityKind.PLAYER) {
+    if (entity.kind === EntityKind.PLAYER)
       return entity.hp <= 0
-        ? SPRITE_COORDS.player_dead
-        : PLAYER_IDLE_FRAMES[this.playerFacing];
-    }
-    return null;
+        ? "player_dead"
+        : playerSpriteKey(this.playerFacing, 0);
+    return undefined;
   }
 
   private drawPreviewSprite(
@@ -1155,7 +1252,7 @@ export class Renderer {
     const destY =
       frame.anchorY === 0
         ? screenY
-        : screenY - frame.renderHeight * frame.anchorY + frame.yOffset;
+        : screenY - frame.renderHeight * frame.anchorY;
     context.save();
     context.globalAlpha = alpha;
     context.drawImage(
@@ -1173,26 +1270,10 @@ export class Renderer {
   }
 
   private resolveFrame(
-    coord: { x: number; y: number },
-    frameKey?: string | number,
+    coord: SpriteCoordinate,
+    frameKey: string | number = "",
   ): RenderFrame {
-    const key = String(frameKey ?? `${coord.x},${coord.y}`);
-    const overrides = frameKey !== undefined ? SPRITE_FRAMES[key] : undefined;
-    const billboardDefault = frameKey !== undefined;
-    return {
-      key,
-      x: coord.x,
-      y: coord.y,
-      width: overrides?.width ?? 1,
-      height: overrides?.height ?? 1,
-      renderWidth: overrides?.renderWidth ?? CELL_CONFIG.w,
-      renderHeight: overrides?.renderHeight ?? CELL_CONFIG.h,
-      anchorX: overrides?.anchorX ?? (billboardDefault ? 0.5 : 0),
-      anchorY: overrides?.anchorY ?? (billboardDefault ? 1 : 0),
-      yOffset: overrides?.yOffset ?? 0,
-      depthOffset: overrides?.depthOffset ?? 0,
-      shadow: overrides?.shadow ?? (billboardDefault ? "small" : "none"),
-    };
+    return { ...spriteFrame(frameKey), x: coord.x, y: coord.y };
   }
 
   private resolveFrameForKey(frameKey: string | number): RenderFrame | null {
@@ -1256,7 +1337,7 @@ export class Renderer {
 
     const sprite = this.acquireSprite(texture);
     sprite.x = screenX;
-    sprite.y = screenY + frame.yOffset;
+    sprite.y = screenY;
 
     // Pixi's width/height setters exist to derive `scale` from the texture's
     // original size, so setting scale directly skips that bookkeeping. Divide
@@ -1341,10 +1422,15 @@ export class Renderer {
       ) {
         continue;
       }
+      const stone = this.resolveFrameForKey("gravestone");
+      const sprite =
+        stone && this.createSpriteFromFrame(stone, x, y + CELL_CONFIG.h / 2);
+      if (!sprite) continue;
+      this.castShadow(sprite.texture, x, y + CELL_CONFIG.h / 2, alpha);
+      sprite.alpha = alpha;
+      sprite.zIndex = worldY;
+      this.entityContainer.addChild(sprite);
       const graphic = this.acquireGraphics();
-      for (const [left, top, width, height, color] of GRAVESTONE_CLUSTERS) {
-        graphic.rect(x + left, y + top, width, height).fill({ color, alpha });
-      }
       for (const [left, top, color] of GRAVESTONE_BLOOMS.slice(0, deaths)) {
         graphic.rect(x + left, y + top, 4, 4).fill({ color, alpha });
         graphic
@@ -1372,65 +1458,7 @@ export class Renderer {
     return g;
   }
 
-  private getShadowTexture(size: SpriteShadowSize): Texture | null {
-    if (size === "none") return null;
-    const cached = this.shadowTextureCache.get(size);
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 64;
-    canvas.height = 32;
-    const context = canvas.getContext("2d");
-    if (!context) return null;
-
-    const alphaBySize: Record<SpriteShadowSize, number> = {
-      none: 0,
-      small: 0.24,
-      medium: 0.28,
-      large: 0.32,
-      huge: 0.36,
-    };
-    context.fillStyle = `rgba(15, 35, 50, ${alphaBySize[size]})`;
-    context.beginPath();
-    context.ellipse(32, 18, 25, 8, 0, 0, Math.PI * 2);
-    context.fill();
-
-    const texture = Texture.from(canvas);
-    this.shadowTextureCache.set(size, texture);
-    return texture;
-  }
-
-  private addShadow(
-    container: Container,
-    size: SpriteShadowSize,
-    screenX: number,
-    screenY: number,
-    zIndex: number,
-  ): void {
-    const texture = this.getShadowTexture(size);
-    if (!texture) return;
-
-    const scaleBySize: Record<SpriteShadowSize, [number, number]> = {
-      none: [0, 0],
-      small: [0.48, 0.38],
-      medium: [0.66, 0.48],
-      large: [0.92, 0.58],
-      huge: [1.18, 0.72],
-    };
-    const [scaleX, scaleY] = scaleBySize[size];
-
-    const shadow = this.acquireSprite(texture);
-    shadow.anchor.set(0.5, 0.5);
-    shadow.x = screenX;
-    shadow.y = screenY - 3;
-    shadow.scale.set(scaleX, scaleY);
-    shadow.zIndex = zIndex - 0.5;
-
-    container.addChild(shadow);
-  }
-
+  /** Three flat rings of light, drawn on the pixel grid. */
   private getGlowTexture(color: string): Texture | null {
     const cached = this.glowTextureCache.get(color);
     if (cached !== undefined) {
@@ -1438,19 +1466,23 @@ export class Renderer {
     }
 
     const canvas = document.createElement("canvas");
-    canvas.width = 96;
-    canvas.height = 96;
+    canvas.width = canvas.height = GLOW_SIZE;
     const context = canvas.getContext("2d");
     if (!context) return null;
-
-    const gradient = context.createRadialGradient(48, 48, 4, 48, 48, 48);
-    gradient.addColorStop(0, color);
-    gradient.addColorStop(0.4, color.replace(/, [\d.]+\)$/, ", 0.12)"));
-    gradient.addColorStop(1, color.replace(/, [\d.]+\)$/, ", 0)"));
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = color;
+    for (const radius of [1, 0.66, 0.36]) {
+      const reach = (GLOW_SIZE / 2) * radius;
+      for (let y = 0; y < GLOW_SIZE; y++) {
+        const offset = y + 0.5 - GLOW_SIZE / 2;
+        if (Math.abs(offset) >= reach) continue;
+        const half = Math.round(Math.sqrt(reach * reach - offset * offset));
+        context.globalAlpha = 0.5;
+        context.fillRect(GLOW_SIZE / 2 - half, y, half * 2, 1);
+      }
+    }
 
     const texture = Texture.from(canvas);
+    texture.source.scaleMode = "nearest";
     this.glowTextureCache.set(color, texture);
     return texture;
   }
@@ -1470,7 +1502,7 @@ export class Renderer {
     glow.anchor.set(0.5, 0.5);
     glow.x = screenX;
     glow.y = screenY;
-    glow.scale.set(scale);
+    glow.scale.set(scale * 2);
     glow.zIndex = zIndex - 0.25;
 
     container.addChild(glow);
@@ -1669,6 +1701,7 @@ export class Renderer {
     // Clear previous frame
     this.destroyFrameChildren(this.mapContainer);
     this.destroyFrameChildren(this.entityContainer);
+    this.shadows.begin();
 
     // Window top-left in world pixels. Bounded levels clamp so the camera never
     // shows past the map edge; the wrapping world is free (the seam is hidden by
@@ -1786,29 +1819,33 @@ export class Renderer {
           }
         };
 
+        const placeGround = (coord: SpriteCoordinate, color?: number): void => {
+          const texture = this.getTexture(coord.x, coord.y);
+          if (!texture) return;
+          const sprite = this.acquireSprite(texture);
+          sprite.x = screenX;
+          sprite.y = screenY;
+          applyFovAlpha(sprite);
+          const tint =
+            color ?? worldGroundTint(state.worldSpaceId, productionGround);
+          if (tint !== undefined) sprite.tint = tint;
+          this.mapContainer.addChild(sprite);
+        };
+
         const renderGround = (
           key: string | number,
-          coordOverride?: { x: number; y: number },
+          coordOverride?: SpriteCoordinate,
         ): void => {
-          const coord = coordOverride ?? SPRITE_COORDS[key];
+          const coord = coordOverride ?? groundCoordinate(key, mx, my);
           if (!coord) return;
-          const frame = this.resolveFrame(coord, key);
-          const sprite = this.createSpriteFromFrame(frame, screenX, screenY);
-          if (sprite) {
-            applyFovAlpha(sprite);
-            if (state.worldSpaceId === "jenivice") {
-              if (productionGround === GroundType.STONE) sprite.tint = 0xb9d8ff;
-              else if (productionGround === GroundType.DIRT)
-                sprite.tint = 0xffcc94;
-              else if (productionGround === GroundType.GRASS)
-                sprite.tint = 0xbee8b2;
-            } else if (
-              state.worldSpaceId === "xennon" &&
-              productionGround !== GroundType.SIDEWALK
-            )
-              sprite.tint = 0xc3b6e0;
-            this.mapContainer.addChild(sprite);
-          }
+          placeGround(coord);
+          const decal = coordOverride ? undefined : groundDecal(key);
+          if (decal) placeGround(decal);
+        };
+
+        const renderPathRim = (): void => {
+          const mask = worldVisualLayers?.groundMask[tileIndex] ?? 255;
+          if (mask !== 255) placeGround(pathRimCoordinate(mask));
         };
 
         const areaGround = areaArt
@@ -1845,13 +1882,6 @@ export class Renderer {
               glow.scale,
             );
           }
-          this.addShadow(
-            this.entityContainer,
-            frame.shadow,
-            tileBaselineX,
-            tileBaselineY,
-            sortY,
-          );
           const sprite = this.createSpriteFromFrame(
             frame,
             tileBaselineX,
@@ -1859,12 +1889,19 @@ export class Renderer {
           );
           if (!sprite) return;
           applyFovAlpha(sprite);
+          if (frame.castsShadow)
+            this.castShadow(
+              sprite.texture,
+              tileBaselineX,
+              tileBaselineY,
+              sprite.alpha,
+            );
           sprite.zIndex = sortY;
           this.entityContainer.addChild(sprite);
         };
 
         const renderDecoration = (
-          key: string,
+          key: string | number,
           depthOffset: number = 0,
           glow?: { color: string; scale: number },
         ): void => {
@@ -1874,17 +1911,20 @@ export class Renderer {
         const prototype = state.terrainPrototype;
         if (prototype) {
           const prototypeIndex = mx + my * prototype.width;
-          const groundKeyByVisual: Record<PrototypeGroundVisual, string> = {
-            [PrototypeGroundVisual.GRASS]: "prototype_grass",
-            [PrototypeGroundVisual.GRASS_ALT]: "prototype_grass_alt",
-            [PrototypeGroundVisual.GRASS_FLOWERS]: "prototype_grass_flowers",
-            [PrototypeGroundVisual.DIRT]: "prototype_dirt",
-            [PrototypeGroundVisual.DIRT_ALT]: "prototype_dirt_alt",
-            [PrototypeGroundVisual.STONE]: "prototype_stone",
-            [PrototypeGroundVisual.STONE_ALT]: "prototype_stone_alt",
-            [PrototypeGroundVisual.WATER_SHALLOW]: "prototype_water_shallow",
-            [PrototypeGroundVisual.WATER_SHALLOW_ALT]: "prototype_water_alt",
-            [PrototypeGroundVisual.WATER_DEEP]: "prototype_water_deep",
+          const groundKeyByVisual: Record<
+            PrototypeGroundVisual,
+            string | TileType
+          > = {
+            [PrototypeGroundVisual.GRASS]: TileType.GRASS,
+            [PrototypeGroundVisual.GRASS_ALT]: TileType.GRASS,
+            [PrototypeGroundVisual.GRASS_FLOWERS]: "grass_flowers",
+            [PrototypeGroundVisual.DIRT]: "dirt",
+            [PrototypeGroundVisual.DIRT_ALT]: "dirt",
+            [PrototypeGroundVisual.STONE]: "stone",
+            [PrototypeGroundVisual.STONE_ALT]: "stone",
+            [PrototypeGroundVisual.WATER_SHALLOW]: TileType.WATER_SHALLOW,
+            [PrototypeGroundVisual.WATER_SHALLOW_ALT]: TileType.WATER_SHALLOW,
+            [PrototypeGroundVisual.WATER_DEEP]: TileType.WATER_DEEP,
           };
           renderGround(
             groundKeyByVisual[
@@ -1899,45 +1939,39 @@ export class Renderer {
           ] as PrototypeCliffVisual;
           const cliffEdgeMask = prototype.visuals.cliffEdgeMask[prototypeIndex];
           if (cliffVisual !== PrototypeCliffVisual.NONE) {
+            // The south bit selects the face of a terrace.
             renderGround(
-              cliffVisual === PrototypeCliffVisual.TALL
-                ? "prototype_cliff_tall"
-                : "prototype_cliff_step",
+              "terrace",
+              terraceCoordinate(16, cliffVisual === PrototypeCliffVisual.TALL),
             );
-          } else {
-            if (cliffEdgeMask & ELEVATION_NORTH) {
-              renderGround("prototype_cliff_edge_north");
-            }
-            if (cliffEdgeMask & ELEVATION_EAST) {
-              renderGround("prototype_cliff_edge_east");
-            }
-            if (cliffEdgeMask & ELEVATION_SOUTH) {
-              renderGround("prototype_cliff_edge_south");
-            }
-            if (cliffEdgeMask & ELEVATION_WEST) {
-              renderGround("prototype_cliff_edge_west");
-            }
+          } else if (cliffEdgeMask) {
+            const edges =
+              (cliffEdgeMask & ELEVATION_NORTH ? 1 : 0) |
+              (cliffEdgeMask & ELEVATION_EAST ? 4 : 0) |
+              (cliffEdgeMask & ELEVATION_SOUTH ? 16 : 0) |
+              (cliffEdgeMask & ELEVATION_WEST ? 64 : 0);
+            renderGround("terrace", terraceCoordinate(edges, false));
           }
 
           const prototypeStructure = prototype.structure[prototypeIndex];
           if (prototypeStructure === PrototypeStructure.TREE) {
-            renderDecoration("prototype_tree");
+            renderDecoration(TileType.TREE);
           } else if (
             prototypeStructure === PrototypeStructure.BRIDGE_HORIZONTAL
           ) {
-            renderGround("prototype_bridge_horizontal");
+            renderGround("bridge");
           } else if (prototypeStructure === PrototypeStructure.STAIRS) {
-            renderGround("prototype_stairs");
+            renderGround("steps");
           } else if (prototypeStructure === PrototypeStructure.GARDEN) {
-            renderGround("prototype_garden");
+            renderDecoration(gardenKey(coordinateHash));
           } else if (prototypeStructure === PrototypeStructure.FLOWERS) {
-            renderDecoration("prototype_flowers");
+            renderDecoration(flowerKey(coordinateHash));
           } else if (prototypeStructure === PrototypeStructure.CRATE) {
-            renderDecoration("crate");
+            renderDecoration(CRATE_KEY);
           } else if (prototypeStructure === PrototypeStructure.WORKSHOP) {
-            renderDecoration("prototype_workshop");
+            renderDecoration("boathouse");
           } else if (prototypeStructure === PrototypeStructure.CAVE_MOUTH) {
-            renderDecoration("prototype_cave_mouth");
+            renderDecoration("cave_mouth");
           }
           const isDirty =
             prototype.editFeedback.dirtyCellIndices.has(prototypeIndex);
@@ -1971,10 +2005,8 @@ export class Renderer {
           // building pass draw the multi-panel art over it.
           const groundKey = this.underlyingGroundKey(productionGround);
           if (groundKey === TileType.PARK_PATH) {
-            renderGround(
-              TileType.PARK_PATH,
-              pathCoordinate(worldVisualLayers?.groundMask[tileIndex] ?? 255),
-            );
+            renderGround(TileType.PARK_PATH);
+            renderPathRim();
           } else if (groundKey === null) {
             renderGround(TileType.FLOOR, floorCoord);
           } else {
@@ -2004,20 +2036,31 @@ export class Renderer {
               (mx === 37 || mx === 38) &&
               tileType === TileType.FENCE))
         ) {
-          renderGround("prototype_dirt");
+          renderGround("dirt");
           const extra = wreck === 1 || wreck === 6 ? 0 : wreck === 5 ? 1 : -1;
           const frame =
             wreck >= 0
               ? this.salvageFrame(
                   (extra >= 0 ? extra : wreck % 4) * 64 +
                     (mx - WRECKS[wreck][0]) * 32,
-                  extra >= 0 ? 160 : 64 + 32 * Math.floor(wreck / 4),
+                  extra >= 0 ? 160 : 64 + 48 * Math.floor(wreck / 4),
+                  32,
+                  48,
                 )
               : tileType === TileType.RUBBLE
-                ? this.salvageFrame(((mx + my * 2) % 4) * 32, 128)
-                : this.salvageFrame(128 + (mx - 37) * 32, 128);
+                ? this.salvageFrame(((mx + my * 2) % 4) * 32, 208)
+                : this.salvageFrame(128 + (mx - 37) * 32, 160, 32, 48);
           const part = this.acquireSprite(frame);
-          part.position.set(screenX, screenY);
+          part.position.set(
+            screenX,
+            screenY + CELL_CONFIG.h - frame.frame.height,
+          );
+          this.castShadow(
+            frame,
+            tileBaselineX,
+            tileBaselineY,
+            isVisible ? 1 : REMEMBERED_ALPHA,
+          );
           part.zIndex = tileSortY;
           if (damage) part.tint = 0xc59c85;
           applyFovAlpha(part);
@@ -2027,12 +2070,10 @@ export class Renderer {
           tileType === TileType.FLOOR &&
           productionGround === GroundType.DIRT
         ) {
-          renderGround(
-            coordinateHash % 3 ? "prototype_dirt" : "prototype_dirt_alt",
-          );
+          renderGround("dirt");
           if (Math.abs(mx - 41) > 1 && coordinateHash % 3 !== 0) {
             const scrap = this.acquireSprite(
-              this.salvageFrame(128 + 32 * (coordinateHash % 4), 160),
+              this.salvageFrame(128 + 32 * (coordinateHash % 4), 208),
             );
             scrap.position.set(screenX, screenY);
             applyFovAlpha(scrap);
@@ -2041,26 +2082,33 @@ export class Renderer {
         } else if (isProductionWater) {
           renderGround(
             productionGround === GroundType.WATER_DEEP
-              ? "prototype_water_deep"
-              : mixWorldVisualHash(coordinateHash, 31) % 5 === 0
-                ? "prototype_water_alt"
-                : "prototype_water_shallow",
+              ? TileType.WATER_DEEP
+              : TileType.WATER_SHALLOW,
           );
           if (productionStructure === StructureType.BRIDGE_HORIZONTAL) {
-            renderGround("prototype_bridge_horizontal");
+            renderGround("bridge");
           } else {
             const shoreMask = worldVisualLayers?.shoreMask[tileIndex] ?? 255;
             if (state.wallSet === "greenhouse")
               renderGround("basin_curb", basinCurbCoordinate(shoreMask));
             else if (shoreMask !== 255)
               renderGround("shore", shoreCoordinate(shoreMask));
+            else if (productionGround === GroundType.WATER_DEEP) {
+              const shelf = resolveBlobTransitionMask(mx, my, (x, y) =>
+                isDeepWater(state, wraps, x, y),
+              );
+              if (shelf !== 255) placeGround(deepRimCoordinate(shelf));
+            }
           }
         } else if (areaGround && AREA_GROUND_TILES.has(tileType)) {
           renderAreaGround();
           if (damage >= FLOOR_DAMAGE_THRESHOLDS[0])
             renderGround("floor_damaged");
         } else if (tileType === TileType.FLOOR) {
-          renderGround(TileType.FLOOR, floorCoord);
+          // Dressed cells read as floor, whatever they stand on.
+          const ground = this.underlyingGroundKey(productionGround);
+          if (ground === null) renderGround(TileType.FLOOR, floorCoord);
+          else renderGround(ground);
           if (damage >= FLOOR_DAMAGE_THRESHOLDS[0]) {
             renderGround("floor_damaged");
           }
@@ -2076,37 +2124,34 @@ export class Renderer {
           renderGround("hole", holeAutotileCoordinate(holeMask));
         } else if (tileType === TileType.GRASS) {
           const meadow = mixWorldVisualHash(coordinateHash, 3) % 19;
-          renderGround(
-            meadow === 0
-              ? "grass_flowers"
-              : meadow < 6
-                ? "prototype_grass_alt"
-                : TileType.GRASS,
-          );
+          renderGround(meadow === 0 ? "grass_flowers" : TileType.GRASS);
           if (mixWorldVisualHash(coordinateHash, 7) % 13 === 0)
             renderDepthTile("grass_blades");
         } else if (tileType === TileType.PARK_PATH) {
-          renderGround(
-            TileType.PARK_PATH,
-            pathCoordinate(worldVisualLayers?.groundMask[tileIndex] ?? 255),
-          );
+          renderGround(TileType.PARK_PATH);
+          renderPathRim();
         } else if (tileType === TileType.WEEDS) {
+          const growth = mixWorldVisualHash(coordinateHash, 4) % 8;
           renderGround(
-            mixWorldVisualHash(coordinateHash, 4) % 4 === 0
+            growth === 0
               ? "weeds_dense"
-              : TileType.WEEDS,
+              : growth < 3
+                ? TileType.WEEDS
+                : growth < 6
+                  ? "weeds_few"
+                  : TileType.GRASS,
           );
-          if (mixWorldVisualHash(coordinateHash, 8) % 5 === 0)
+          if (mixWorldVisualHash(coordinateHash, 8) % 7 === 0)
             renderDepthTile("weeds_blades");
         } else if (tileType === TileType.ASPHALT) {
           renderGround(
-            mixWorldVisualHash(coordinateHash, 5) % 9 === 0
+            mixWorldVisualHash(coordinateHash, 5) % 29 === 0
               ? "asphalt_cracked"
               : TileType.ASPHALT,
           );
         } else if (tileType === TileType.SIDEWALK) {
           renderGround(
-            mixWorldVisualHash(coordinateHash, 6) % 7 === 0
+            mixWorldVisualHash(coordinateHash, 6) % 17 === 0
               ? "sidewalk_cracked"
               : TileType.SIDEWALK,
           );
@@ -2115,7 +2160,7 @@ export class Renderer {
           renderGround(TileType.SIDEWALK);
           // City lamps switch off by day. Indoor ones stay lit.
           renderDecoration(
-            "streetlight",
+            "lamp",
             1,
             wraps && lampStrength(getWorldTime(state).hour) === 0
               ? undefined
@@ -2141,7 +2186,7 @@ export class Renderer {
             state.levelKind === "outside" &&
             tileType === TileType.STAIRS_DOWN
           ) {
-            renderDepthTile("megacorp_entrance");
+            renderDepthTile("megacorp");
           } else if (
             tileType === TileType.DOOR_CLOSED ||
             tileType === TileType.DOOR_OPEN ||
@@ -2159,7 +2204,7 @@ export class Renderer {
           }
         } else if (productionStructure === StructureType.WORKSHOP) {
           renderGround(TileType.GRASS);
-          renderDepthTile("prototype_workshop");
+          renderDepthTile("boathouse");
         } else if (productionStructure === StructureType.WORKSHOP_FOOTPRINT) {
           renderGround(TileType.GRASS);
         } else if (tileType === TileType.WALL) {
@@ -2176,6 +2221,13 @@ export class Renderer {
               renderGround(TileType.FLOOR, floorCoord);
           }
           renderDepthTile(wall.key, wall.coord);
+          this.shadows.block(
+            screenX + BLOCK_SHADOW,
+            screenY + BLOCK_SHADOW - 16,
+            CELL_CONFIG.w,
+            CELL_CONFIG.h + 12,
+            isVisible ? 1 : REMEMBERED_ALPHA,
+          );
           if (
             damage === 0 &&
             ((worldVisualLayers?.wallMask[tileIndex] ?? 0) & AUTOTILE_SOUTH) ===
@@ -2205,18 +2257,24 @@ export class Renderer {
               facade ? "building_facade" : "building_roof",
               buildingAutotileCoordinate(mask, facade),
             );
+            this.shadeBuildingEdges(
+              mask,
+              screenX,
+              screenY,
+              isVisible ? 1 : REMEMBERED_ALPHA,
+            );
             if (mask === 15) {
               const detail = mixWorldVisualHash(coordinateHash, 41) % 31;
-              if (detail === 0) renderGround("roof_skylight");
-              else if (detail === 1) renderGround("roof_vent");
+              if (detail === 0) renderGround("skylight");
+              else if (detail === 1) renderGround("roof_dish");
             }
           } else if (tileType === TileType.FENCE) {
-            renderGround(TileType.GRASS);
+            renderGround(this.blockedGroundKey(state, wraps, mx, my));
             const mask = worldVisualLayers?.fenceMask[tileIndex] ?? 0;
             renderDepthTile(TileType.FENCE, fenceAutotileCoordinate(mask));
           } else {
             if (tileType === TileType.TREE || state.levelKind === "outside") {
-              renderGround(TileType.GRASS);
+              renderGround(this.blockedGroundKey(state, wraps, mx, my));
             } else {
               renderGround(
                 areaGround ?? TileType.FLOOR,
@@ -2224,9 +2282,9 @@ export class Renderer {
               );
             }
             renderDepthTile(
-              tileType === TileType.RUBBLE && areaArt?.rubble
-                ? areaArt.rubble
-                : tileType,
+              tileType === TileType.RUBBLE
+                ? rubbleKey(state, coordinateHash)
+                : treeKey(coordinateHash),
             );
           }
         } else {
@@ -2234,14 +2292,14 @@ export class Renderer {
         }
 
         if (productionFixture === FixtureType.STAIRS && !isProductionWater) {
-          renderGround("prototype_stairs");
+          renderGround("steps");
         } else if (productionFixture === FixtureType.GARDEN) {
-          renderGround("prototype_garden");
+          renderDepthTile(gardenKey(coordinateHash));
         } else if (productionFixture === FixtureType.CRATE) {
-          renderDepthTile("crate");
+          renderDepthTile(CRATE_KEY);
         } else if (productionFixture === FixtureType.FLOWERS) {
           renderDepthTile(
-            areaArt?.flowers?.key ?? "prototype_flowers",
+            areaArt?.flowers?.key ?? flowerKey(coordinateHash),
             undefined,
             0,
             areaArt?.flowers?.glow,
@@ -2283,7 +2341,11 @@ export class Renderer {
           const tall =
             worldVisualLayers?.cliffMagnitude[tileIndex] ===
             ResolvedCliffMagnitude.TALL;
-          renderGround("terrace", terraceCoordinate(lowerMask, tall));
+          const coord = terraceCoordinate(lowerMask, tall);
+          // The cliff art is meadow rose. Rock areas cool it down.
+          const rock =
+            state.wallSet === "stone" || state.wallSet === "regolith";
+          placeGround(coord, rock ? 0x8fa6e8 : undefined);
         }
       }
     }
@@ -2480,37 +2542,16 @@ export class Renderer {
 
       const alpha = !isVisible && usingShadowFov ? 0.45 : 1;
       const signArt = SIGN_DEFS[sign.definitionId]?.artKey;
-      if (signArt === "crafting_bench") {
-        const frame = this.resolveFrameForKey(signArt);
-        const bench =
-          frame &&
-          this.createSpriteFromFrame(
-            frame,
-            screenX,
-            screenY + CELL_CONFIG.h / 2,
-          );
-        if (bench) {
-          bench.alpha = alpha;
-          bench.zIndex = worldY + CELL_CONFIG.h / 2;
-          this.entityContainer.addChild(bench);
-        }
-        continue;
-      }
-      const graphic = this.acquireGraphics();
-      graphic
-        .rect(screenX - 11, screenY - 24, 22, 14)
-        .fill({ color: 0xf3ca73, alpha })
-        .stroke({ color: 0x6e4838, width: 2, alpha });
-      graphic.rect(screenX - 1, screenY - 10, 2, 11).fill({
-        color: 0xc77b4f,
-        alpha,
-      });
-      graphic.rect(screenX - 6, screenY - 20, 12, 2).fill({
-        color: 0x6e4838,
-        alpha: alpha * 0.7,
-      });
-      graphic.zIndex = worldY + CELL_CONFIG.h / 2;
-      this.entityContainer.addChild(graphic);
+      const frame = this.resolveFrameForKey(
+        signArt === "crafting_bench" ? signArt : "sign",
+      );
+      const feetY = screenY + CELL_CONFIG.h / 2;
+      const sprite = frame && this.createSpriteFromFrame(frame, screenX, feetY);
+      if (!sprite) continue;
+      this.castShadow(sprite.texture, screenX, feetY, alpha);
+      sprite.alpha = alpha;
+      sprite.zIndex = worldY + CELL_CONFIG.h / 2;
+      this.entityContainer.addChild(sprite);
     }
 
     this.renderMemorials(state, buildingView, (index) => {
@@ -2526,18 +2567,10 @@ export class Renderer {
       offsetMs: number = 0,
     ): string => {
       if (dead) return "player_dead";
-      // These are distinct directional drawings rather than compatible walk
-      // poses, so select one stable frame instead of animating between them.
-      if (facing === "left") return "player_walk_side_2";
-      if (facing === "right") return "player_walk_side_1";
-      if (!moving) {
-        if (facing === "down") return "player_walk_down_1";
-        if (facing === "up") return "player_walk_up_1";
-      }
-      const frameIndex = this.getWalkFrameIndex(nowMs, 2, 160, offsetMs) + 1;
-      if (facing === "down") return `player_walk_down_${frameIndex}`;
-      if (facing === "up") return `player_walk_up_${frameIndex}`;
-      return facing === "left" ? "player_walk_side_2" : "player_walk_side_1";
+      const pose = moving
+        ? WALK_CYCLE[this.getWalkFrameIndex(nowMs, 4, 110, offsetMs)]
+        : 0;
+      return playerSpriteKey(facing, pose);
     };
 
     const renderLaserPath = (
@@ -2605,13 +2638,13 @@ export class Renderer {
           TileType.WATER_SHALLOW;
         const shadow = this.acquireSprite(this.salvageFrame(192, 0, 64, 64));
         shadow.anchor.set(0.5);
-        shadow.position.set(screenX + 1, screenY + 3);
+        shadow.position.set(screenX + 7, screenY + 8);
         shadow.rotation = angle;
-        shadow.alpha = 0.45;
+        shadow.alpha = 0.42;
         shadow.zIndex = sortY + 10;
         this.entityContainer.addChild(shadow);
         if (afloat && speed > 30 && !this.reduceMotion) {
-          const wake = this.acquireSprite(this.salvageFrame(192, 128, 64, 32));
+          const wake = this.acquireSprite(this.salvageFrame(0, 240, 64, 32));
           wake.anchor.set(0.5);
           wake.rotation = Math.atan2(entity.velocityY, entity.velocityX);
           wake.position.set(
@@ -2656,19 +2689,21 @@ export class Renderer {
           : screenY + CELL_CONFIG.h / 2;
       let frame: RenderFrame | null = null;
       let facing: FacingDirection | null = null;
-      let isTriCorne = false;
+      let mirrored = false;
+      const isTriCorne =
+        entity.kind === EntityKind.MONSTER &&
+        entity.type === MonsterType.TRI_CORNE;
 
       if (entity.kind === EntityKind.MONSTER && "type" in entity) {
-        const monsterType = entity.type;
-        isTriCorne = monsterType === MonsterType.TRI_CORNE;
-        const moving = this.isEntityMoving(entity);
-        const frames = MONSTER_WALK_FRAMES[monsterType];
-        if (moving && frames && frames.length > 1) {
-          const frameIndex = this.getWalkFrameIndex(nowMs, frames.length, 180);
-          frame = this.resolveFrame(frames[frameIndex], monsterType);
-        } else {
-          frame = this.resolveFrameForKey(monsterType);
-        }
+        const pose = this.isEntityMoving(entity)
+          ? WALK_CYCLE[this.getWalkFrameIndex(nowMs, 4, 130)]
+          : 0;
+        frame = this.resolveFrameForKey(
+          monsterSpriteKey(entity.type, pose, entity.social?.defId),
+        );
+        mirrored =
+          monsterFacesSideways(entity.type) &&
+          Math.cos(entity.facingAngle ?? 0) < -0.01;
       } else if (entity.kind === EntityKind.PLAYER) {
         const dead = forceDead || entity.hp <= 0;
         const moving = this.isEntityMoving(entity);
@@ -2721,13 +2756,6 @@ export class Renderer {
       if (!frame) return;
 
       const zIndex = sortY + frame.depthOffset;
-      this.addShadow(
-        this.entityContainer,
-        frame.shadow,
-        screenX,
-        baselineY,
-        zIndex,
-      );
       const sprite = this.createSpriteFromFrame(frame, screenX, baselineY);
       if (!sprite) return;
       sprite.zIndex = zIndex;
@@ -2742,13 +2770,20 @@ export class Renderer {
       } else if (isAsleep(entity)) {
         // Lie down: tip the standing sprite over, centred on the same cell.
         sprite.rotation = -Math.PI / 2;
-        sprite.x += frame.renderHeight / 2;
-        sprite.y -= Math.max(0, CELL_CONFIG.h - frame.renderWidth) / 2;
-        sprite.y -= frame.renderWidth / 2;
+        sprite.x += SLEEPER_HEIGHT / 2;
+        sprite.y -= CELL_CONFIG.h / 2;
       }
 
+      if (mirrored) sprite.scale.x *= -1;
+      if (frame.castsShadow && sprite.rotation === 0)
+        this.castShadow(
+          sprite.texture,
+          screenX,
+          baselineY - 1,
+          sprite.alpha,
+          sprite.scale.x,
+        );
       if (isTriCorne) {
-        if (Math.cos(entity.facingAngle ?? 0) < 0) sprite.scale.x *= -1;
         if (this.isEntityMoving(entity)) {
           const runner =
             entity.kind === EntityKind.MONSTER &&
@@ -2889,15 +2924,13 @@ export class Renderer {
         );
       } else if (effect.type === "explosion") {
         const frameIndex = Math.min(
-          EXPLOSION_FRAMES.length - 1,
+          EXPLOSION_FRAME_COUNT - 1,
           Math.floor(
-            (effect.ageTicks / effect.durationTicks) * EXPLOSION_FRAMES.length,
+            (effect.ageTicks / effect.durationTicks) * EXPLOSION_FRAME_COUNT,
           ),
         );
-        const frame = this.resolveFrame(
-          EXPLOSION_FRAMES[frameIndex],
-          `explosion_${frameIndex + 1}`,
-        );
+        const frame = this.resolveFrameForKey(`explosion_${frameIndex + 1}`);
+        if (!frame) continue;
         const sprite = this.createSpriteFromFrame(frame, screenX, screenY);
         if (sprite) {
           sprite.zIndex = sortY + frame.depthOffset;
@@ -3036,6 +3069,8 @@ export class Renderer {
       width: viewW,
       height: viewH,
     });
+
+    this.shadows.render(this.pixi, viewW, viewH, offsetX, offsetY);
 
     // The scene graph is now current for this frame — draw it. Application's
     // ticker used to do this on its own RAF; doing it here means exactly one
@@ -3229,20 +3264,8 @@ export class Renderer {
       const screenLeft = view.offsetX + entry.left + shiftX;
       const screenTop = view.offsetY + imageTop;
       const zIndex = entry.depthY + shiftY + entry.tieBreak;
-      // Compact contact shadows stay at ground level even for very tall art.
       const base = view.offsetY + entry.depthY + shiftY;
-      if (base >= 0 && base < view.height + 8) {
-        const shadow = this.acquireGraphics();
-        const radius =
-          entry.placement.blueprint === "cedar"
-            ? 22
-            : (entry.art.width - 10) / 2;
-        shadow
-          .ellipse(screenLeft + entry.art.width / 2 + 3, base - 2, radius, 6)
-          .fill({ color: 0x0f2332, alpha: 0.35 * alpha });
-        shadow.zIndex = zIndex - 0.5;
-        this.entityContainer.addChild(shadow);
-      }
+      this.castBuildingShadow(entry.art, screenLeft, base, alpha);
       if (!this.constructionSheet) {
         const placeholder = this.acquireGraphics();
         placeholder
@@ -3273,6 +3296,55 @@ export class Renderer {
         this.entityContainer.addChild(sprite);
       }
     }
+  }
+
+  /** Shade beside the lower storeys, one outline per panel. */
+  private castBuildingShadow(
+    art: BuildingArtLayout,
+    left: number,
+    base: number,
+    alpha: number,
+  ): void {
+    for (let i = art.panels.length - 1; i >= 0; i--) {
+      const panel = art.panels[i];
+      const rise = art.height - panel.top - panel.h;
+      if (rise >= BUILDING_SHADOW_HEIGHT) return;
+      const texture = this.constructionFrame(
+        panel.x,
+        panel.y,
+        panel.w,
+        panel.h,
+      );
+      if (!texture) return;
+      this.castShadow(
+        texture,
+        left + panel.w / 2 + rise * CAST_X,
+        base + rise * CAST_Y,
+        alpha,
+      );
+    }
+  }
+
+  /**
+   * Shade the ground beside a city block. Its roof is drawn with the ground, so
+   * only edges that face open cells get a strip. Mask bits are N, E, S, W.
+   */
+  private shadeBuildingEdges(
+    mask: number,
+    x: number,
+    y: number,
+    alpha: number,
+  ): void {
+    const { w, h } = CELL_CONFIG;
+    const reach = BLOCK_SHADOW;
+    const top = mask & 1 ? 0 : reach;
+    const left = mask & 8 ? 0 : reach;
+    const openEast = !(mask & 2);
+    const openSouth = !(mask & 4);
+    if (openEast) this.shadows.block(x + w, y + top, reach, h - top, alpha);
+    if (openSouth) this.shadows.block(x + left, y + h, w - left, reach, alpha);
+    if (openEast && openSouth)
+      this.shadows.block(x + w, y + h, reach, reach, alpha);
   }
 
   /**

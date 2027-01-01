@@ -21,6 +21,12 @@ import { ambientLight, lampStrength } from "./daylight";
 /** World pixels per light-texture pixel. */
 const LIGHT_CELL = 2;
 const LAMP_RADIUS = 136;
+/** Each ring's reach and strength, from the inside out. */
+const LAMP_RINGS = [
+  [0.34, 1],
+  [0.66, 0.62],
+  [1, 0.26],
+] as const;
 /** Added to the ambient color, so a lit area ends up warm cream. */
 const LAMP_TINT = 0xb8843c;
 /** Brightness of a remembered lamp, matching the dimming of explored tiles. */
@@ -109,15 +115,15 @@ export class AmbientLightLayer {
     const top = Math.floor((view.top - margin) / LIGHT_CELL) * LIGHT_CELL;
     const width = Math.ceil((view.width + margin * 2) / LIGHT_CELL) + 1;
     const height = Math.ceil((view.height + margin * 2) / LIGHT_CELL) + 1;
-    if (!this.texture) {
+    // A resized texture leaves the overlay sprite at its old size, so replace it.
+    if (this.texture?.width !== width || this.texture.height !== height) {
+      this.texture?.destroy(true);
       this.texture = RenderTexture.create({
         width,
         height,
         scaleMode: "nearest",
       });
       this.overlay.texture = this.texture;
-    } else if (this.texture.width !== width || this.texture.height !== height) {
-      this.texture.resize(width, height);
     }
 
     const brightness = lampStrength(hour);
@@ -167,7 +173,9 @@ function createLampTexture(): Texture {
       const distance = Math.hypot(x + 0.5 - radius, y + 0.5 - radius) / radius;
       const offset = (y * radius * 2 + x) * 4;
       pixels.data.fill(255, offset, offset + 3);
-      pixels.data[offset + 3] = 255 * Math.max(0, 1 - distance) ** 1.5;
+      // Flat rings with hard edges, like the rest of the art.
+      const ring = LAMP_RINGS.find(([reach]) => distance < reach);
+      pixels.data[offset + 3] = 255 * (ring?.[1] ?? 0);
     }
   }
   context.putImageData(pixels, 0, 0);

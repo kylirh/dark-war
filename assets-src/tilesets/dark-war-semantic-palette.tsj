@@ -1,10 +1,10 @@
 {
   "columns": 16,
   "image": "../../app/assets/img/sprites.png",
-  "imageheight": 3904,
+  "imageheight": 4096,
   "imagewidth": 512,
   "name": "dark-war-semantic-palette",
-  "tilecount": 1952,
+  "tilecount": 2048,
   "tileheight": 32,
   "tilewidth": 32,
   "tiles": [

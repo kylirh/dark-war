@@ -256,6 +256,7 @@ const rims = (list) => {
   return s;
 };
 sheet("path_rims", rims(terrain.PATH_RIMS));
+sheet("deep_rims", rims(terrain.DEEP_RIMS));
 sheet("shore_rims", rims(terrain.SHORE_RIMS));
 for (const [name, art] of Object.entries(terrain.PATCHES))
   sheet(`ground_${name}`, art);
@@ -264,6 +265,13 @@ sheet("hydroponics_floor_moss", terrain.checkTile("moss"));
 sheet("hydroponics_floor_drain", terrain.checkTile("drain"));
 sheet("floorboards", terrain.boards("wood"));
 sheet("boardwalk", terrain.boardwalk());
+const steps = new S(CELL, CELL);
+for (const y of range(0, 32, 8)) {
+  steps.rect(0, y, 31, y + 7, c("walk", 1));
+  steps.rect(0, y, 31, y + 1, c("walk", 0));
+  steps.rect(0, y + 6, 31, y + 7, c("plum", 0));
+}
+sheet("steps", steps);
 for (const material of Object.values(WALL_BLOCKS).map(([name]) => name))
   for (const state of ["closed", "open", "locked"]) {
     sheet(
@@ -281,6 +289,7 @@ sheet("chowder", ITEMS.chowder);
 
 /** Flat overlays and wall fittings keep their exact cell position. */
 const OVERLAYS = [
+  "weeds_few",
   "weeds",
   "weeds_dense",
   "scrub",
@@ -335,14 +344,14 @@ const SCENERY = [
   "mine_entrance",
   "cave_mouth",
   "megacorp",
-  "barrel",
-  "terminal",
   "grass_blades",
   "weeds_blades",
   "gravestone",
   "bench",
 ];
-for (const name of SCENERY) billboard(name, PROPS[name]());
+// "rock" is also an item, which owns that key.
+for (const name of SCENERY)
+  billboard(name === "rock" ? "rockpile" : name, PROPS[name]());
 for (const [name, art] of Object.entries(CREATURES)) billboard(name, art);
 
 packed.sort(

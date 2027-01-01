@@ -3,10 +3,10 @@ import type { DayPhase, WorldTime } from "../../engine/core/world-clock";
 
 type Rgb = readonly [number, number, number];
 
-const NIGHT: Rgb = [0.4, 0.47, 0.76];
+const NIGHT: Rgb = [0.44, 0.44, 0.84];
 
 /**
- * Ambient light by hour. Night is moonlit blue rather than black, so terrain
+ * Ambient light by hour. Night is moonlit indigo rather than black, so terrain
  * and actors stay readable away from lamps.
  */
 const AMBIENT_KEYS: ReadonlyArray<readonly [hour: number, color: Rgb]> = [

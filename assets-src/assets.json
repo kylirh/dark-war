@@ -22,11 +22,6 @@
       "source": "assets-src/legacy/dark-war.aseprite",
       "enabled": false,
       "note": "Legacy source retained for reference while asset families are rebuilt."
-    },
-    {
-      "source": "assets-src/production/taurus.aseprite",
-      "enabled": false,
-      "note": "Committed atlas. Export the complete sheet with Aseprite when the source changes."
     }
   ]
 }
