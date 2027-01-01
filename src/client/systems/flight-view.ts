@@ -6,7 +6,7 @@ import {
   OPEN_DOCKS,
 } from "../../engine/flight/flight-content";
 import { Container, Graphics, GraphicsContext } from "pixi.js";
-import { drawHull } from "./flight-hull-art";
+import { drawHull, drawHullShadow } from "./flight-hull-art";
 import { PRACTICE_ZONE } from "../../engine/flight/flight-ecology";
 import {
   FlightRock,
@@ -17,29 +17,32 @@ import { RandomNumberGenerator } from "../../engine/utils/rng";
 
 const STAR_TILE = 1600;
 const STAR_LAYERS = [
-  { count: 145, color: 0x52688c, depth: 0.25, size: 1 },
-  { count: 74, color: 0xa5b7cf, depth: 0.55, size: 2 },
+  { count: 145, color: 0x7a5cb0, depth: 0.25, size: 1 },
+  { count: 74, color: 0xffe9c2, depth: 0.55, size: 2 },
 ] as const;
 
 function rockArt(rock: FlightRock): Graphics {
   const radius = rock.radius;
   const body = new Graphics();
+  const points = (shape: number[], offset = 0): number[] =>
+    shape.map((value) => Math.round(value * radius) + offset);
   const shape = [
     -0.86, -0.26, -0.53, -0.91, 0.12, -0.97, 0.79, -0.58, 0.99, 0.04, 0.63,
     0.72, -0.03, 0.91, -0.72, 0.59,
   ];
-  body.poly(shape.map((value) => Math.round(value * radius))).fill(0x494b6f);
+  body.poly(points(shape, 5)).fill(0x1a1030);
+  body.poly(points(shape)).fill(0x7a52a8);
   body
     .poly(
-      [
+      points([
         -0.86, -0.26, -0.53, -0.91, 0.12, -0.97, 0.79, -0.58, 0.36, -0.43, -0.3,
         -0.44, -0.51, 0,
-      ].map((value) => Math.round(value * radius)),
+      ]),
     )
-    .fill(0x75789a);
+    .fill(0xa07acb);
   body
     .ellipse(radius * 0.27, radius * 0.18, radius * 0.19, radius * 0.12)
-    .fill(0x313653);
+    .fill(0x553a80);
   body.position.set(rock.x, rock.y);
   return body;
 }
@@ -63,7 +66,12 @@ export class FlightView {
   private target?: FlightRock;
   private readonly ships = new Map<
     string,
-    { root: Container; exhaust: Graphics; flash: Graphics }
+    {
+      root: Container;
+      shadow: Graphics;
+      exhaust: Graphics;
+      flash: Graphics;
+    }
   >();
   private readonly beacon = new Graphics();
   private width = 0;
@@ -84,13 +92,13 @@ export class FlightView {
       this.world.addChild(
         new Graphics()
           .circle(PRACTICE_ZONE.x, PRACTICE_ZONE.y, PRACTICE_ZONE.radius)
-          .stroke({ color: 0xa777cf, width: 2, alpha: 0.5 }),
+          .stroke({ color: 0xf7a3b0, width: 2, alpha: 0.5 }),
       );
       for (const id of OPEN_DOCKS) {
         const marker = FLIGHT_DOCKS[id];
         const beacon = new Graphics()
           .circle(0, 0, marker.radius)
-          .stroke({ color: 0x71d6bd, width: 1, alpha: 0.48 });
+          .stroke({ color: 0x7fd6c2, width: 1, alpha: 0.48 });
         beacon.position.set(marker.x, marker.y);
         this.world.addChild(beacon);
       }
@@ -106,9 +114,9 @@ export class FlightView {
     this.beacon
       .clear()
       .circle(0, 0, dock.radius)
-      .stroke({ color: 0x71d6bd, width: 2, alpha: 0.8 })
+      .stroke({ color: 0x7fd6c2, width: 2, alpha: 0.8 })
       .circle(0, 0, 10)
-      .stroke({ color: 0xafefe2, width: 2 });
+      .stroke({ color: 0xfff6e0, width: 2 });
     this.beacon.position.set(dock.x, dock.y);
   }
 
@@ -134,7 +142,7 @@ export class FlightView {
     if (this.width !== width || this.height !== height) {
       this.width = width;
       this.height = height;
-      this.background.clear().rect(0, 0, width, height).fill(0x121c35);
+      this.background.clear().rect(0, 0, width, height).fill(0x2a1b45);
     }
     for (const layer of this.stars) {
       const columns = Math.ceil(width / STAR_TILE) + 1;
@@ -190,7 +198,7 @@ export class FlightView {
             x + Math.cos(a - 2.45) * 10,
             y + Math.sin(a - 2.45) * 10,
           ])
-          .fill(0x83e6cc);
+          .fill(0xffc95c);
       }
     }
     const radarX = width - 72;
@@ -199,11 +207,11 @@ export class FlightView {
     if (width > 330 && height > 260) {
       this.indicators
         .circle(radarX, radarY, radarRadius)
-        .fill({ color: 0x202c48, alpha: 0.8 })
+        .fill({ color: 0x3b2255, alpha: 0.9 })
         .circle(radarX, radarY, radarRadius)
-        .stroke({ color: 0x548196, width: 1 })
+        .stroke({ color: 0xffe9c2, width: 2 })
         .circle(radarX, radarY, 3)
-        .fill(0xf6e8ca);
+        .fill(0xfff6e0);
       for (const ship of state.ships) {
         if (ship === focus || ship.vitals.armor <= 0 || ship.vitals.cloaked)
           continue;
@@ -216,7 +224,7 @@ export class FlightView {
             radarY + (dy / 1600) * radarRadius,
             2,
           )
-          .fill(ship.hostile ? 0xff987b : 0x9ff4d8);
+          .fill(ship.hostile ? 0xff6a5a : 0xa8f0d8);
       }
     }
     this.projectiles.clear();
@@ -226,9 +234,9 @@ export class FlightView {
         Math.abs(shot.y - cameraY) > height / 2 + 65
       )
         continue;
-      const color = shot.hostile ? 0xff987b : 0x9ff4d8;
+      const color = shot.hostile ? 0xff6a5a : 0xa8f0d8;
       if (shot.type === "mine") {
-        this.projectiles.circle(shot.x, shot.y, 5).fill(0xedbe71);
+        this.projectiles.circle(shot.x, shot.y, 5).fill(0xf9a826);
       } else {
         this.projectiles.moveTo(shot.x, shot.y);
         this.projectiles
@@ -244,9 +252,9 @@ export class FlightView {
         continue;
       this.projectiles
         .rect(item.x - 4, item.y - 4, 8, 8)
-        .fill(0xd9a16d)
+        .fill(0xb8693f)
         .rect(item.x - 2, item.y - 3, 2, 6)
-        .fill(0xffdf94);
+        .fill(0xffc95c);
     }
     const flashes = new Set(
       (state.projectiles ?? [])
@@ -271,16 +279,17 @@ export class FlightView {
         for (const y of [-port, port])
           exhaust
             .poly([engine - 2, y - 3, engine - 19, y, engine - 2, y + 3])
-            .fill(0x78dbd3)
+            .fill(0xff6a5a)
             .poly([engine - 2, y - 2, engine - 12, y, engine - 2, y + 2])
-            .fill(0xffe7a2);
+            .fill(0xffe9a0);
         const flash = new Graphics();
         const [nose, barrel] = FLIGHT_HARDPOINTS[ship.hull].gun;
         for (const y of barrel ? [-barrel, barrel] : [0])
-          flash.poly([nose, y - 3, nose + 9, y, nose, y + 3]).fill(0xffdf91);
+          flash.poly([nose, y - 3, nose + 9, y, nose, y + 3]).fill(0xffe9a0);
         root.addChild(exhaust, drawHull(ship.hull), flash);
-        this.world.addChild(root);
-        view = { root, exhaust, flash };
+        const shadow = drawHullShadow(ship.hull);
+        this.world.addChild(shadow, root);
+        view = { root, shadow, exhaust, flash };
         this.ships.set(ship.id, view);
       }
       const turn = ship.heading - ship.previousHeading;
@@ -291,6 +300,10 @@ export class FlightView {
       view.root.rotation =
         ship.previousHeading +
         Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
+      // The light stays at the upper left however the ship turns.
+      view.shadow.position.set(view.root.x + 5, view.root.y + 6);
+      view.shadow.rotation = view.root.rotation;
+      view.shadow.visible = !ship.vitals.cloaked;
       view.flash.visible = !this.reducedMotion.matches && flashes.has(ship.id);
       view.root.alpha = ship.vitals.cloaked ? 0.34 : 1;
       view.exhaust.visible = ship.thrusting > 0 && !ship.vitals.cloaked;
@@ -301,6 +314,7 @@ export class FlightView {
     for (const [id, view] of this.ships) {
       if (visibleIds.has(id)) continue;
       view.root.destroy({ children: true, context: true });
+      view.shadow.destroy({ context: true });
       this.ships.delete(id);
     }
   }

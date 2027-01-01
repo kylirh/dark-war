@@ -14,6 +14,7 @@ import { ConversationView } from "../../engine/types";
 import {
   SPRITE_COORDS,
   SPRITE_SIZE,
+  spriteFrame,
   SPRITE_SHEET_PATH,
 } from "../../engine/config/sprites";
 import { DIALOGUE_FREE_TEXT_MAX_LENGTH } from "../../engine/content/dialogue-defs";
@@ -24,7 +25,11 @@ export interface DialoguePanelHandlers {
   onLeave(expectedRevision: number): void;
 }
 
-const PORTRAIT_PX = 112;
+/** Head and shoulders, shown at three times their drawn size. */
+const PORTRAIT_CROP = 40;
+const PORTRAIT_PX = PORTRAIT_CROP * 3;
+/** Distance from the feet to the top of the crop. */
+const PORTRAIT_RISE = 48;
 
 export class DialoguePanel {
   private readonly root: HTMLDivElement;
@@ -283,12 +288,13 @@ export class DialoguePanel {
     context.clearRect(0, 0, PORTRAIT_PX, PORTRAIT_PX);
     const coord = SPRITE_COORDS[portraitKey];
     if (this.sheetReady && coord) {
+      const frame = spriteFrame(portraitKey);
       context.drawImage(
         this.sheet,
-        coord.x * SPRITE_SIZE,
-        coord.y * SPRITE_SIZE,
-        SPRITE_SIZE,
-        SPRITE_SIZE,
+        coord.x * SPRITE_SIZE + (frame.renderWidth - PORTRAIT_CROP) / 2,
+        coord.y * SPRITE_SIZE + frame.renderHeight - PORTRAIT_RISE,
+        PORTRAIT_CROP,
+        PORTRAIT_CROP,
         0,
         0,
         PORTRAIT_PX,

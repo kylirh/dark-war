@@ -2287,7 +2287,7 @@ class DarkWar {
     ) {
       if (!this.vehicleHint.isConnected) {
         this.vehicleHint.style.cssText =
-          "position:fixed;bottom:18%;left:50%;transform:translateX(-50%);background:#12383deb;color:#fff4d6;border:1px solid #7cccae;padding:7px 13px;border-radius:8px;font:600 14px system-ui;pointer-events:none;z-index:12";
+          "position:fixed;bottom:18%;left:50%;transform:translateX(-50%);background:#ffe9c2;color:#3b2255;box-shadow:3px 3px 0 #3b2255;padding:7px 13px;border-radius:5px;font:600 14px system-ui;pointer-events:none;z-index:12";
         document.body.append(this.vehicleHint);
       }
       this.vehicleHint.hidden = false;

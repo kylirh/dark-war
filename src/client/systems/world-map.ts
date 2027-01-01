@@ -23,28 +23,28 @@ const MAP_MAX_WINDOW_HEIGHT = 120;
 
 /** Semantic colors used by the overview map. Kept separate from atlas art. */
 const WORLD_MAP_TILE_COLORS: Partial<Record<TileType, string>> = {
-  [TileType.WALL]: "#566b7b",
-  [TileType.FLOOR]: "#a98663",
-  [TileType.DOOR_CLOSED]: "#d3a34d",
-  [TileType.DOOR_OPEN]: "#d3a34d",
-  [TileType.DOOR_LOCKED]: "#e1b85c",
-  [TileType.STAIRS_DOWN]: "#66d8cf",
-  [TileType.STAIRS_UP]: "#66d8cf",
-  [TileType.HOLE]: "#1b2638",
-  [TileType.ASPHALT]: "#465765",
-  [TileType.SIDEWALK]: "#9b9b82",
-  [TileType.GRASS]: "#438b62",
-  [TileType.WEEDS]: "#5b9d5d",
-  [TileType.PARK_PATH]: "#bf9a65",
-  [TileType.TREE]: "#286b56",
-  [TileType.BUILDING]: "#b46f61",
-  [TileType.FENCE]: "#b98855",
-  [TileType.RUBBLE]: "#7e7372",
-  [TileType.HOLOWALL]: "#6c83a4",
-  [TileType.LIGHT]: "#d4bf65",
-  [TileType.WATER_SHALLOW]: "#3faaa7",
-  [TileType.WATER_DEEP]: "#2c718d",
-  [TileType.WATER_RIVER]: "#4dc3c6",
+  [TileType.WALL]: "#4b376b",
+  [TileType.FLOOR]: "#9c8fd6",
+  [TileType.DOOR_CLOSED]: "#f9a826",
+  [TileType.DOOR_OPEN]: "#f9a826",
+  [TileType.DOOR_LOCKED]: "#ee5547",
+  [TileType.STAIRS_DOWN]: "#ffe9c2",
+  [TileType.STAIRS_UP]: "#ffe9c2",
+  [TileType.HOLE]: "#241a3d",
+  [TileType.ASPHALT]: "#5e4b7c",
+  [TileType.SIDEWALK]: "#f3d3c5",
+  [TileType.GRASS]: "#e88c8e",
+  [TileType.WEEDS]: "#dc7a86",
+  [TileType.PARK_PATH]: "#f9d9a0",
+  [TileType.TREE]: "#218f84",
+  [TileType.BUILDING]: "#1d7f86",
+  [TileType.FENCE]: "#b8693f",
+  [TileType.RUBBLE]: "#8a62b8",
+  [TileType.HOLOWALL]: "#5fb7e6",
+  [TileType.LIGHT]: "#ffd970",
+  [TileType.WATER_SHALLOW]: "#4dc6c9",
+  [TileType.WATER_DEEP]: "#2c93b4",
+  [TileType.WATER_RIVER]: "#4dc6c9",
 };
 
 /** Future-proof, data-driven marker vocabulary for map landmarks. */
@@ -67,14 +67,14 @@ const WORLD_MAP_LANDMARK_STYLES: Record<
   WorldMapLandmarkKind,
   WorldMapLandmarkStyle
 > = {
-  player: { color: "#ffdf76", shape: "triangle" },
-  "other-player": { color: "#a9f2e0", shape: "circle" },
-  portal: { color: "#f3c969", shape: "diamond" },
-  npc: { color: "#f3a071", shape: "circle" },
-  enemy: { color: "#ed7373", shape: "triangle" },
-  tombstone: { color: "#c6b8d8", shape: "headstone" },
-  "death-loot": { color: "#ff9d7a", shape: "dot" },
-  sign: { color: "#f4dd8b", shape: "square" },
+  player: { color: "#fff6e0", shape: "triangle" },
+  "other-player": { color: "#a8dfc0", shape: "circle" },
+  portal: { color: "#f9a826", shape: "diamond" },
+  npc: { color: "#ffc95c", shape: "circle" },
+  enemy: { color: "#ee5547", shape: "triangle" },
+  tombstone: { color: "#c3b6e8", shape: "headstone" },
+  "death-loot": { color: "#ff8fb1", shape: "dot" },
+  sign: { color: "#ffe9c2", shape: "square" },
 };
 
 export interface WorldMapWindow {
@@ -308,7 +308,7 @@ function entityLandmarkKind(
 }
 
 function mapTileColor(tile: TileType): string {
-  return WORLD_MAP_TILE_COLORS[tile] ?? "#354756";
+  return WORLD_MAP_TILE_COLORS[tile] ?? "#4b376b";
 }
 
 function drawLandmark(
@@ -428,7 +428,7 @@ export class WorldMap {
       mapWindow.height,
     );
     context.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    context.fillStyle = "#08151c";
+    context.fillStyle = "#2a1b45";
     context.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
     const wraps = mapWindow.wraps;
@@ -510,8 +510,8 @@ export class WorldMap {
       state.mapWidth,
       state.mapHeight,
     );
-    context.fillStyle = "rgba(93, 226, 209, 0.12)";
-    context.strokeStyle = "#e8cb90";
+    context.fillStyle = "rgba(255, 246, 224, 0.16)";
+    context.strokeStyle = "#fff6e0";
     context.lineWidth = 1.5;
     for (const viewport of viewportRects) {
       const x = mapRect.x + viewport.x * mapRect.scale;

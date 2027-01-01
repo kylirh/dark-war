@@ -1,10 +1,13 @@
-/** Six original hull silhouettes with readable cockpits, plates, and exhausts. */
+/** Six original hull silhouettes, each built from a household object. */
 import { Graphics } from "pixi.js";
 import {
   FLIGHT_HARDPOINTS,
   HULLS,
   HullId,
 } from "../../engine/flight/flight-content";
+
+const PLUM = 0x3b2255;
+const CREAM = 0xffe9c2;
 
 const OUTLINES: Readonly<Record<HullId, number[]>> = {
   retrowflex: [
@@ -44,6 +47,59 @@ const PANELS: Readonly<Record<HullId, number[]>> = {
   vyssaro: [-17, -12, -9, -12, -4, -9, 5, -11, 10, -10, 8, -7, -3, -6, -14, -8],
 };
 
+/** The household object each hull is built from, drawn over the plating. */
+function drawTrim(art: Graphics, hullId: HullId, accent: number): void {
+  switch (hullId) {
+    case "retrowflex": // A clothes iron, steam holes and all.
+      for (const x of [-7, -2, 3])
+        art.rect(x, -9, 2, 2).rect(x, 7, 2, 2).fill(PLUM);
+      break;
+    case "vezrik": // A folded umbrella.
+      art
+        .rect(-12, -11, 20, 1)
+        .rect(-12, 10, 20, 1)
+        .rect(-9, -7, 12, 1)
+        .rect(-9, 6, 12, 1)
+        .fill(accent);
+      break;
+    case "dromvok": // A strapped steamer trunk.
+      art
+        .rect(-11, -15, 3, 30)
+        .rect(5, -15, 3, 30)
+        .fill(accent)
+        .rect(-11, -8, 3, 2)
+        .rect(-11, 6, 3, 2)
+        .rect(5, -8, 3, 2)
+        .rect(5, 6, 3, 2)
+        .fill(CREAM);
+      break;
+    case "tarkoz": // A two-slot toaster with the toast up.
+      art
+        .rect(4, -11, 10, 4)
+        .rect(4, 7, 10, 4)
+        .fill(0xffc95c)
+        .rect(5, -10, 8, 2)
+        .rect(5, 8, 8, 2)
+        .fill(0xb8693f);
+      break;
+    case "avarren": // A sealed airmail envelope.
+      for (const x of [-10, -4, 2])
+        art.rect(x, -9, 3, 2).rect(x, 7, 3, 2).fill(accent);
+      break;
+    case "vyssaro": // A creased paper plane.
+      art
+        .poly([-17, -12, 10, -5, 8, -3, -17, -11])
+        .poly([-17, 12, 10, 5, 8, 3, -17, 11])
+        .fill(CREAM);
+      break;
+  }
+}
+
+/** Flat plum copy of a hull, cast on the paper sky behind the ship. */
+export function drawHullShadow(hullId: HullId): Graphics {
+  return new Graphics().poly(OUTLINES[hullId]).fill(0x1a1030);
+}
+
 export function drawHull(hullId: HullId): Graphics {
   const hull = HULLS[hullId];
   const panel = PANELS[hullId];
@@ -52,26 +108,21 @@ export function drawHull(hullId: HullId): Graphics {
     .poly(OUTLINES[hullId])
     .fill(hull.color)
     .poly(panel)
-    .fill(0xe3d6b9)
+    .fill({ color: CREAM, alpha: 0.45 })
     .poly(panel.map((value, index) => (index % 2 ? -value : value)))
-    .fill({ color: 0x283a62, alpha: 0.32 })
+    .fill({ color: PLUM, alpha: 0.3 });
+  drawTrim(art, hullId, hull.accent);
+  return art
     .poly([-12, -3, 6, -4, 14, 0, 6, 4, -12, 3])
-    .fill(hull.accent)
+    .fill(CREAM)
     .poly([-4, -2, 5, -3, 9, 0, 4, 3, -4, 2])
-    .fill(0x21475f)
-    .rect(2, -2, 4, 2)
-    .fill(0x8fdfdd)
+    .fill(PLUM)
+    .rect(1, -2, 4, 2)
+    .fill(0x8fd0e8)
     .rect(engine - 2, -port - 2, 7, 4)
     .rect(engine - 2, port - 2, 7, 4)
-    .fill(0x333f5d)
+    .fill(PLUM)
     .rect(engine - 2, -port - 1, 3, 2)
     .rect(engine - 2, port - 1, 3, 2)
-    .fill(0xffcc86);
-  if (hullId === "dromvok")
-    art.rect(-11, -7, 7, 3).rect(-11, 4, 7, 3).fill(0x414e6c);
-  if (hullId === "tarkoz")
-    art.rect(8, -10, 8, 2).rect(8, 8, 8, 2).fill(0xf4bf85);
-  if (hullId === "vezrik")
-    art.rect(-5, -12, 9, 1).rect(-5, 11, 9, 1).fill(0xcfe59d);
-  return art;
+    .fill(0xffc95c);
 }

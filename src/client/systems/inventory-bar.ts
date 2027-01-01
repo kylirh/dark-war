@@ -272,7 +272,7 @@ export class InventoryBar {
     if (slot?.type === ItemType.PISTOL) {
       const pct = Math.max(0, Math.min(1, player.ammo / 12));
       barFill.style.width = `${pct * 100}%`;
-      barFill.style.setProperty("--bar-color", "#4af");
+      barFill.style.setProperty("--bar-color", "#1d8f8f");
       barFill.parentElement!.style.display = "";
     } else if (slot?.type === ItemType.LASER_PISTOL) {
       const pct = Math.max(
@@ -280,7 +280,7 @@ export class InventoryBar {
         Math.min(1, player.laserCharge / player.laserChargeMax),
       );
       barFill.style.width = `${pct * 100}%`;
-      barFill.style.setProperty("--bar-color", "#63f4ff");
+      barFill.style.setProperty("--bar-color", "#ee5547");
       barFill.parentElement!.style.display = "";
     } else {
       barFill.style.width = "0";

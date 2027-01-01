@@ -16,6 +16,7 @@ import {
 import {
   SPRITE_COORDS,
   SPRITE_SIZE,
+  spriteFrame,
   itemSpriteKey,
   wornEquipmentLayers,
 } from "../../engine/config/sprites";
@@ -1204,7 +1205,15 @@ export class CharacterModal {
     ctx.clearRect(0, 0, this.portrait.width, this.portrait.height);
     const center = this.portrait.width / 2;
     const baseline = 49;
-    this.drawAtlasSprite(ctx, "player", center - 16, baseline - 40, 32, 40);
+    const body = spriteFrame("player");
+    this.drawAtlasSprite(
+      ctx,
+      "player",
+      center - body.renderWidth / 2,
+      baseline - body.renderHeight,
+      body.renderWidth,
+      body.renderHeight,
+    );
     for (const layer of wornEquipmentLayers(player)) {
       this.drawAtlasSprite(
         ctx,
@@ -1257,7 +1266,7 @@ export class CharacterModal {
     if (slot?.type === ItemType.PISTOL) {
       const pct = Math.max(0, Math.min(1, player.ammo / 12));
       fill.style.width = `${pct * 100}%`;
-      fill.style.setProperty("--bar-color", "#4af");
+      fill.style.setProperty("--bar-color", "#1d8f8f");
       fill.parentElement!.style.display = "";
     } else if (slot?.type === ItemType.LASER_PISTOL) {
       const pct = Math.max(
@@ -1265,7 +1274,7 @@ export class CharacterModal {
         Math.min(1, player.laserCharge / player.laserChargeMax),
       );
       fill.style.width = `${pct * 100}%`;
-      fill.style.setProperty("--bar-color", "#63f4ff");
+      fill.style.setProperty("--bar-color", "#ee5547");
       fill.parentElement!.style.display = "";
     } else {
       fill.parentElement!.style.display = "none";
@@ -1288,14 +1297,15 @@ export class CharacterModal {
     if (!this.spriteSheet) return;
     const coords = SPRITE_COORDS[key];
     if (!coords) return;
+    const frame = spriteFrame(key);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(
       this.spriteSheet,
       coords.x * SPRITE_SIZE,
       coords.y * SPRITE_SIZE,
-      SPRITE_SIZE,
-      SPRITE_SIZE,
+      frame.width * SPRITE_SIZE,
+      frame.height * SPRITE_SIZE,
       Math.round(x),
       Math.round(y),
       width,

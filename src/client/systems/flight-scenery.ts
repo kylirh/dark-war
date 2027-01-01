@@ -1,5 +1,5 @@
 import { TRAFFIC_ROUTES } from "../../engine/flight/flight-ecology";
-/** Original pixel-cluster art for the Baddlar system's navigable bodies. */
+/** Original cut-paper art for the Baddlar system's navigable bodies. */
 import { Container, Graphics } from "pixi.js";
 import {
   FLIGHT_DOCKS,
@@ -28,74 +28,88 @@ const MOON_CRATERS = [
   [-0.16, 0.54, 0.32],
   [0.14, -0.52, 0.14],
 ];
-const SEA = [0x263f68, 0x285679, 0x257888, 0x43a8a8];
-const FOREST = [0x2c4955, 0x3e6b60, 0x61966d, 0xa6b773];
-const ICE = [0x454f7e, 0x617fb0, 0x97b6ce, 0xd0e3e5];
-const DESERT = [0x794957, 0xb36559, 0xd69868, 0xf0c17f];
-const ASH = [0x543c55, 0x77505c, 0xa57770, 0xd6a18a];
-const MOON = [0x423e55, 0x68617c, 0x9790a3, 0xc8bac1];
-const FIRE = [0xdd735c, 0xf69b5d, 0xffc47c, 0xffe4a0];
+/** Cut-paper colors: shaded, base, lit. */
+const SEA = [0x1f6f96, 0x2c93b4, 0x4dc6c9];
+const MEADOW = [0xb85a78, 0xe88c8e, 0xf7a3b0];
+const SAND = [0xd69a6a, 0xf9d9a0, 0xffe9c2];
+const GROVE = [0x155f6b, 0x1d8f8f, 0x52b9a2];
+const ICE = [0x8f86d0, 0xbfe3f0, 0xfff6e0];
+const DESERT = [0xb8492f, 0xf0803c, 0xf9a826];
+const MOON = [0x5d3f8f, 0x8a62b8, 0xb391d9];
+const CRATER = [0x4b376b, 0x5d3f8f, 0x7a52a8];
+const FIRE = [0xf9a826, 0xffc95c, 0xffe9a0];
+const SKY_SHADOW = 0x1a1030;
+/** Screen pixels covered by one drawn pixel of a planet. */
+const PLANET_PIXEL = 3;
 
 function shade(body: Body, x: number, y: number): number | undefined {
   const length = x * x + y * y;
   if (length > 1) return undefined;
   const z = Math.sqrt(1 - length);
-  const noise =
-    Math.sin(x * 12 + Math.cos(y * 17)) +
-    Math.cos(y * 21 + x * 9) * 0.6 +
-    Math.sin(y * 58 + x * 32) * 0.25;
-  const light = Math.max(0, z * 0.78 - x * 0.54 - y * 0.27);
-  let terrain = SEA;
-  let texture = noise * 0.13;
+  const coast =
+    Math.sin(x * 5 + Math.cos(y * 4)) + Math.cos(y * 6 + x * 3) * 0.7;
+  const ripple = Math.sin(y * 17 + x * 6) * 0.03;
+  const light = z * 0.62 - x * 0.52 - y * 0.46 + ripple;
+  let paper = SEA;
   switch (body.kind) {
     case "star":
-      terrain = FIRE;
-      texture = noise * 0.5 + 0.4;
+      paper = FIRE;
       break;
     case "baddlar":
-      terrain = noise + Math.sin((x + y) * 5) * 0.6 > 0.05 ? FOREST : SEA;
-      if (
-        terrain === FOREST &&
-        Math.abs(y - x * 0.4 - 0.18) < 0.14 + noise * 0.06
-      )
-        terrain = ASH;
-      if (
-        Math.sin(y * 19 + x * 7 + Math.sin(x * 10) * 1.2) > 0.93 &&
-        noise > 0.25
-      )
-        terrain = ICE;
+      if (coast > 0.95) paper = GROVE;
+      else if (coast > 0.3) paper = MEADOW;
+      else if (coast > 0.14) paper = SAND;
       break;
     case "jenivice": {
-      const meridian = x + y * 0.33 + 0.13 * (1 - z) + noise * 0.065;
-      terrain = meridian < -0.16 ? DESERT : meridian > 0.16 ? ICE : FOREST;
+      const meridian = x + y * 0.33 + Math.sin(y * 9) * 0.05;
+      paper = meridian < -0.22 ? DESERT : meridian > 0.22 ? ICE : GROVE;
       break;
     }
     case "xennon":
-      terrain = MOON;
-      for (const [cx, cy, radius] of MOON_CRATERS) {
-        const distance = Math.hypot(x - cx, y - cy);
-        if (distance < radius) texture -= 0.22;
-        if (Math.abs(distance - radius) < 0.035)
-          texture += x < cx ? 0.42 : -0.25;
-      }
+      paper = MOON;
+      for (const [cx, cy, radius] of MOON_CRATERS)
+        if (Math.hypot(x - cx, y - cy) < radius) paper = CRATER;
       break;
   }
-  return terrain[Math.max(0, Math.min(3, Math.floor((light + texture) * 4)))];
+  return paper[light > 0.72 ? 2 : light > 0.12 ? 1 : 0];
 }
 
 function planet(body: Body): Graphics {
   const art = new Graphics();
-  const unit = body.radius / 28;
-  if (body.kind !== "xennon")
+  const steps = Math.round(body.radius / PLANET_PIXEL);
+  if (body.kind === "star") {
+    // Sunflower petals, in two cut layers.
+    for (const [color, reach, turn] of [
+      [0xee5547, 1.34, 0],
+      [0xf0803c, 1.22, 0.5],
+    ]) {
+      for (let index = 0; index < 18; index++) {
+        const angle = ((index + turn) / 18) * Math.PI * 2;
+        const point = (at: number, distance: number): [number, number] => [
+          Math.round(Math.cos(at) * body.radius * distance),
+          Math.round(Math.sin(at) * body.radius * distance),
+        ];
+        art.poly([
+          ...point(angle - 0.19, 0.95),
+          ...point(angle - 0.1, reach - 0.1),
+          ...point(angle, reach),
+          ...point(angle + 0.1, reach - 0.1),
+          ...point(angle + 0.19, 0.95),
+        ]);
+      }
+      art.fill(color);
+    }
+  } else {
     art
-      .circle(0, 0, body.radius + 5)
-      .fill({ color: body.kind === "star" ? 0x9a4e51 : 0x345175, alpha: 0.6 });
+      .circle(body.radius * 0.09, body.radius * 0.11, body.radius)
+      .fill(SKY_SHADOW);
+  }
   const colors = new Map<number, [number, number, number][]>();
-  for (let y = -28; y <= 28; y++) {
-    let run = -28;
+  for (let y = -steps; y <= steps; y++) {
+    let run = -steps;
     let previous: number | undefined;
-    for (let x = -28; x <= 29; x++) {
-      const color = shade(body, x / 28, y / 28);
+    for (let x = -steps; x <= steps + 1; x++) {
+      const color = shade(body, x / steps, y / steps);
       if (color === previous) continue;
       if (previous !== undefined) {
         const row = colors.get(previous) ?? [];
@@ -108,7 +122,12 @@ function planet(body: Body): Graphics {
   }
   for (const [color, rows] of colors) {
     for (const [x, y, length] of rows)
-      art.rect(x * unit, y * unit, length * unit + 0.3, unit + 0.3);
+      art.rect(
+        x * PLANET_PIXEL,
+        y * PLANET_PIXEL,
+        length * PLANET_PIXEL,
+        PLANET_PIXEL,
+      );
     art.fill(color);
   }
   art.position.set(body.x, body.y);
@@ -118,20 +137,39 @@ function planet(body: Body): Graphics {
 function station(id: FlightDockId): Graphics {
   const relay = id === "lantern";
   const dock = FLIGHT_DOCKS[id];
+  const body = relay ? 0xffc95c : 0xee5547;
   const art = new Graphics()
-    .rect(-60, -12, 120, 24)
-    .fill(0x485473)
-    .rect(-24, -44, 48, 88)
-    .fill(relay ? 0x81b7a2 : 0xb4816e)
-    .rect(-19, -38, 38, 12)
-    .fill(0xdcc48c)
-    .rect(-15, -18, 30, 36)
-    .fill(0x385a74)
-    .rect(-46, -6, 15, 4)
-    .rect(31, -6, 15, 4)
-    .fill(0xffdc91)
-    .rect(-4, -15, 8, 30)
-    .fill(0x86d9bd);
+    .rect(-52, -4, 120, 24)
+    .rect(-16, -36, 48, 88)
+    .fill(SKY_SHADOW)
+    // Solar wings: two cream shutters on a plum spar.
+    .rect(-60, -3, 120, 6)
+    .fill(0x3b2255)
+    .rect(-60, -12, 30, 24)
+    .rect(30, -12, 30, 24)
+    .fill(0x8fd0e8)
+    .rect(-51, -12, 2, 24)
+    .rect(-41, -12, 2, 24)
+    .rect(39, -12, 2, 24)
+    .rect(49, -12, 2, 24)
+    .fill(0x4a8fc0)
+    // The hull: a lantern for the relay, a mailbox for the switchyard.
+    .rect(-24, -40, 48, 80)
+    .fill(body)
+    .rect(12, -40, 12, 80)
+    .fill(relay ? 0xf0803c : 0xb8323c)
+    .rect(-18, -46, 36, 8)
+    .rect(-18, 38, 36, 8)
+    .fill(0x1d8f8f)
+    .rect(-15, -28, 30, 44)
+    .fill(0x3b2255)
+    .rect(-12, -25, 24, 38)
+    .fill(0xffe9c2)
+    .rect(-1, -25, 2, 38)
+    .rect(-12, -7, 24, 2)
+    .fill(0x3b2255)
+    .rect(-15, 22, 30, 5)
+    .fill(0xfff6e0);
   art.position.set(dock.x - 116, dock.y - 24);
   return art;
 }
@@ -156,7 +194,7 @@ export function flightScenery(): Container {
       }
     }
   }
-  lanes.fill({ color: 0x80c7c0, alpha: 0.43 });
+  lanes.fill({ color: 0xffe9c2, alpha: 0.35 });
   layer.addChild(lanes);
   for (const id of OPEN_DOCKS) {
     if (id === "lantern" || id === "switchyard") layer.addChild(station(id));

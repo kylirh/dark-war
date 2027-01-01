@@ -595,9 +595,9 @@ export class FlightSession {
       4 + (value / this.state.width) * (width - 8);
     const y = (value: number): number =>
       4 + (value / this.state.height) * (height - 8);
-    context.fillStyle = "#121c35";
+    context.fillStyle = "#2a1b45";
     context.fillRect(0, 0, width, height);
-    context.strokeStyle = "#4f8094";
+    context.strokeStyle = "#ffe9c2";
     context.beginPath();
     for (const [from, to] of [
       ["baddlar", "lantern"],
@@ -612,7 +612,7 @@ export class FlightSession {
     context.font = "10px sans-serif";
     for (const id of OPEN_DOCKS) {
       const dock = FLIGHT_DOCKS[id];
-      context.fillStyle = id === this.selectedDock ? "#ffd391" : "#9be3cc";
+      context.fillStyle = id === this.selectedDock ? "#ffc95c" : "#7fd6c2";
       context.fillRect(x(dock.x) - 2, y(dock.y) - 2, 4, 4);
       context.fillText(dock.name, x(dock.x) + 3, y(dock.y) - 4);
     }

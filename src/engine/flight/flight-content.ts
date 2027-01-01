@@ -37,8 +37,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 60,
     armor: 65,
     cargo: 10,
-    color: 0xadc2d1,
-    accent: 0xea6857,
+    color: 0xf9a826,
+    accent: 0x1d8f8f,
   },
   vezrik: {
     name: "Vezrik",
@@ -51,8 +51,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 51,
     armor: 58,
     cargo: 6,
-    color: 0x61956a,
-    accent: 0xd0d580,
+    color: 0x1d8f8f,
+    accent: 0xf7a3b0,
   },
   dromvok: {
     name: "Dromvok",
@@ -65,8 +65,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 51,
     armor: 76,
     cargo: 18,
-    color: 0x7a8caf,
-    accent: 0xffb063,
+    color: 0xb8693f,
+    accent: 0xffc95c,
   },
   tarkoz: {
     name: "Tarkoz",
@@ -79,8 +79,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 70,
     armor: 80,
     cargo: 8,
-    color: 0xc16b57,
-    accent: 0xf6db9d,
+    color: 0xee5547,
+    accent: 0x8fd0e8,
   },
   avarren: {
     name: "Avarren",
@@ -93,8 +93,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 59,
     armor: 65,
     cargo: 12,
-    color: 0xaabac9,
-    accent: 0x5fd2c8,
+    color: 0xa8dfc0,
+    accent: 0xee5547,
   },
   vyssaro: {
     name: "Vyssaro",
@@ -107,8 +107,8 @@ export const HULLS: Readonly<Record<HullId, HullDefinition>> = {
     shield: 57,
     armor: 67,
     cargo: 7,
-    color: 0x7186ac,
-    accent: 0xffb453,
+    color: 0x8b6fd0,
+    accent: 0xffc95c,
   },
 };
 

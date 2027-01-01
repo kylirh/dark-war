@@ -113,7 +113,7 @@ function createTextDisplay(
       fontFamily: "Chicago_12, Chicago, monospace",
       fontSize: 12,
       fontWeight: "bold",
-      fill: callout.kind === "thought" ? 0x4d3e73 : 0x3b365d,
+      fill: callout.kind === "thought" ? 0x3b2255 : 0x3b2255,
       align: "center",
       lineHeight: 15,
       wordWrap: true,
@@ -147,7 +147,7 @@ function drawSpeechBubble(
 ): void {
   graphics
     .roundRect(2, 3, width, height, 7)
-    .fill({ color: 0x4d3e73, alpha: 0.45 });
+    .fill({ color: 0x3b2255, alpha: 0.45 });
   graphics
     .poly([
       width * 0.48 + 2,
@@ -157,8 +157,8 @@ function drawSpeechBubble(
       width * 0.55 + 2,
       height + 10,
     ])
-    .fill({ color: 0x4d3e73, alpha: 0.45 });
-  graphics.roundRect(0, 0, width, height, 7).fill({ color: 0xfff0bd });
+    .fill({ color: 0x3b2255, alpha: 0.45 });
+  graphics.roundRect(0, 0, width, height, 7).fill({ color: 0xffe9c2 });
   graphics
     .poly([
       width * 0.48,
@@ -168,7 +168,7 @@ function drawSpeechBubble(
       width * 0.55,
       height + 8,
     ])
-    .fill({ color: 0xfff0bd });
+    .fill({ color: 0xffe9c2 });
 }
 
 function drawThoughtBubble(
@@ -178,10 +178,10 @@ function drawThoughtBubble(
 ): void {
   graphics
     .roundRect(2, 3, width, height, 12)
-    .fill({ color: 0x4d3e73, alpha: 0.4 });
-  graphics.roundRect(0, 0, width, height, 12).fill({ color: 0xeee4ff });
-  graphics.circle(width * 0.58 + 2, height + 6, 4).fill({ color: 0xeee4ff });
-  graphics.circle(width * 0.64 + 2, height + 13, 2.5).fill({ color: 0xeee4ff });
+    .fill({ color: 0x3b2255, alpha: 0.4 });
+  graphics.roundRect(0, 0, width, height, 12).fill({ color: 0xe6d8ff });
+  graphics.circle(width * 0.58 + 2, height + 6, 4).fill({ color: 0xe6d8ff });
+  graphics.circle(width * 0.64 + 2, height + 13, 2.5).fill({ color: 0xe6d8ff });
 }
 
 function createReactionDisplay(
@@ -206,7 +206,7 @@ function createReactionDisplay(
     .poly(
       starburstPoints(width / 2 + 2, height / 2 + 3, width / 2, height / 2, 10),
     )
-    .fill({ color: 0x4d3e73, alpha: 0.45 });
+    .fill({ color: 0x3b2255, alpha: 0.45 });
   burst
     .poly(starburstPoints(width / 2, height / 2, width / 2, height / 2, 10))
     .fill({ color: treatment.backgroundColor });
@@ -254,7 +254,7 @@ function reactionTreatment(reactionId: string): {
     default:
       return {
         text: "?!",
-        textColor: 0x4d3e73,
+        textColor: 0x3b2255,
         backgroundColor: 0x9ff0dc,
         fontSize: 19,
         rotation: 0.05,
