@@ -87,6 +87,7 @@ export class InventoryBar {
       this.trash.hidden = !active;
       if (active) this.hideTooltip();
     },
+    (item) => this.onSlotClick?.(item.index),
   );
   private skipClick = false;
 
@@ -166,6 +167,11 @@ export class InventoryBar {
 
     slot.addEventListener("mouseenter", () => this.showTooltip(slot, index));
     slot.addEventListener("mouseleave", () => this.hideTooltip());
+    // An empty slot has nothing to drag, so it answers a finger by itself.
+    slot.addEventListener("pointerup", (e) => {
+      if (e.pointerType !== "mouse" && !this.drag.active)
+        this.onSlotClick?.(index);
+    });
     slot.addEventListener("pointerdown", (e) => {
       this.skipClick = false;
       const item = this._lastPlayer?.inventorySlots[index];

@@ -14,7 +14,12 @@ import { pinchStep } from "./touch-steering";
 /** What a finger landed on, in the order the host checks for it. */
 export type TouchTarget =
   /** Repeats while held: shooting an enemy, digging at a wall. */
-  | { kind: "repeat"; act: () => void; release?: () => void }
+  | {
+      kind: "repeat";
+      act: () => void;
+      /** Whether to carry on once it is no longer under a resting finger. */
+      persists?: () => boolean;
+    }
   /** Acts on a tap. Holding walks instead. */
   | { kind: "tap"; act: () => void }
   /** Open ground. Walking starts at once; a quick tap calls `act`. */
@@ -124,8 +129,7 @@ export class TouchControls {
       if (finger.target.kind === "repeat") {
         if (now >= finger.nextRepeatAt) {
           finger.nextRepeatAt = now + REPEAT_MS;
-          finger.target = this.refreshRepeat(finger);
-          if (finger.target.kind === "repeat") finger.target.act();
+          this.repeat(finger);
         }
         continue;
       }
@@ -147,12 +151,20 @@ export class TouchControls {
   }
 
   /**
-   * Follow what is under the finger now, so a moving enemy stays targeted. An
-   * attack that loses its target just ends; it never turns into walking.
+   * Act on what is under the finger now, or carry on with a target that moved
+   * away by itself. An attack that loses its target pauses; it never turns into
+   * walking.
    */
-  private refreshRepeat(finger: Finger): TouchTarget {
+  private repeat(finger: Finger): void {
     const next = this.host.targetAt(finger.x, finger.y);
-    return next.kind === "repeat" ? next : { ...finger.target };
+    if (next.kind === "repeat") finger.target = next;
+    else if (
+      finger.target.kind !== "repeat" ||
+      this.hasMoved(finger) ||
+      !finger.target.persists?.()
+    )
+      return;
+    finger.target.act();
   }
 
   private hasMoved(finger: Finger): boolean {
@@ -237,7 +249,6 @@ export class TouchControls {
     const finger = this.fingers.get(pointerId);
     if (!finger) return;
     this.fingers.delete(pointerId);
-    if (finger.target.kind === "repeat") finger.target.release?.();
     if (this.pinch?.a !== pointerId && this.pinch?.b !== pointerId) return;
     // The finger left over from a pinch must not set off walking.
     this.pinch = undefined;
@@ -304,6 +315,11 @@ export class TouchControls {
     root.append(icon, label);
     const view: ButtonView = { root, label, icon, spec, nextRepeatAt: 0 };
     this.views.set(spec.id, view);
+    // No pretend mouse click afterwards: it would land on whatever the button
+    // has just opened.
+    root.addEventListener("touchstart", (event) => event.preventDefault(), {
+      passive: false,
+    });
     root.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       if (view.heldBy !== undefined) return;

@@ -152,9 +152,22 @@ body.title-screen-active,
   display: none;
 }
 
-.inventory-trash {
-  grid-column: 1 / -1;
+/* The bar sits at the bottom, so the trash opens above it, in place of the
+   buttons. */
+.inventory-bar > .inventory-trash {
+  top: auto;
+  right: 0;
+  bottom: 100%;
+  left: 0;
   justify-content: center;
+  min-height: 48px;
+  margin: 0 0 8px;
+  box-sizing: border-box;
+}
+
+.game-area:has(.inventory-bar > .inventory-trash:not([hidden]))
+  .touch-controls {
+  visibility: hidden;
 }
 
 .touch-controls {
@@ -343,6 +356,11 @@ body.title-screen-active,
 
 .imb-dialog:not(.imb-main-menu-dialog, .char-modal-window) .imb-dialog-body {
   max-height: calc(100dvh - 76px - var(--safe-top) - var(--safe-bottom));
+}
+
+.imb-pause-dialog.imb-main-menu-dialog:not(.imb-main-menu-subdialog) {
+  height: 100vh;
+  height: 100dvh;
 }
 
 .imb-main-menu-dialog .imb-dialog-body {

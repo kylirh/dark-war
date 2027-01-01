@@ -55,7 +55,11 @@ export class TitleScreen {
   private setupDismiss(): void {
     this.dismissHandler = () => this.dismiss();
     document.addEventListener("keydown", this.dismissHandler, { once: true });
-    document.addEventListener("click", this.dismissHandler, { once: true });
+    // Safari on iPhone sends no click to the document for a tap on a picture,
+    // only to an element that listens itself. The overlay covers everything.
+    this.overlay.addEventListener("click", this.dismissHandler, {
+      once: true,
+    });
   }
 
   public dismiss(): void {
@@ -63,7 +67,7 @@ export class TitleScreen {
     this.dismissed = true;
     if (this.dismissHandler) {
       document.removeEventListener("keydown", this.dismissHandler);
-      document.removeEventListener("click", this.dismissHandler);
+      this.overlay.removeEventListener("click", this.dismissHandler);
       this.dismissHandler = undefined;
     }
 

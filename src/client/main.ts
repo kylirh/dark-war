@@ -1784,7 +1784,8 @@ class DarkWar {
         (this.flight !== null || !this.isDialogueActive()) &&
         !this.isLocalPlayerDead() &&
         !this.characterModal.isOpen() &&
-        !document.body.classList.contains("imb-modal-open"),
+        !document.body.classList.contains("imb-modal-open") &&
+        !document.body.classList.contains("world-callout-composing"),
       targetAt: (x, y) => this.touchTargetAt(x, y),
       steer: (point) => this.touchSteer(point),
       zoom: (step) => {
@@ -1819,7 +1820,14 @@ class DarkWar {
 
     const enemy = this.touchEnemyNear(world.x, world.y, 26);
     if (enemy && this.selectAttackItem())
-      return { kind: "repeat", act: () => this.attackByTouch(enemy.id) };
+      return {
+        kind: "repeat",
+        act: () => this.attackByTouch(enemy.id),
+        persists: () => {
+          const target = this.game.getState().entityManager.getById(enemy.id);
+          return !!target && this.isTouchEnemy(target);
+        },
+      };
 
     const index = idxFor(tileX, tileY, state.mapWidth);
     const known = !state.options.fov || state.explored.has(index);
@@ -1962,6 +1970,20 @@ class DarkWar {
     return { x, y, distance: Math.hypot(x, y) };
   }
 
+  /** Whether an entity is a living enemy the player can see. */
+  private isTouchEnemy(entity: GameState["entities"][number]): boolean {
+    const state = this.game.getState();
+    return (
+      entity.kind === EntityKind.MONSTER &&
+      entity.hp > 0 &&
+      !entity.friendly &&
+      !entity.peaceful &&
+      !canTalkTo(entity) &&
+      (!state.options.fov ||
+        state.visible.has(idxFor(entity.gridX, entity.gridY, state.mapWidth)))
+    );
+  }
+
   /** The closest visible enemy within `radius` world pixels of a point. */
   private touchEnemyNear(
     worldX: number,
@@ -1969,25 +1991,14 @@ class DarkWar {
     radius: number,
   ): { id: string; worldX: number; worldY: number } | undefined {
     const state = this.game.getState();
-    let closest: GameEntity | undefined;
+    let closest: GameState["entities"][number] | undefined;
     let best = radius;
     for (const entity of state.entities) {
-      if (
-        entity.kind !== EntityKind.MONSTER ||
-        entity.hp <= 0 ||
-        entity.friendly ||
-        entity.peaceful ||
-        canTalkTo(entity) ||
-        (state.options.fov &&
-          !state.visible.has(
-            idxFor(entity.gridX, entity.gridY, state.mapWidth),
-          ))
-      )
-        continue;
+      if (!this.isTouchEnemy(entity)) continue;
       const { distance } = this.touchOffset(worldX, worldY, entity);
       if (distance > best) continue;
       best = distance;
-      closest = entity as unknown as GameEntity;
+      closest = entity;
     }
     return closest;
   }
@@ -2104,7 +2115,10 @@ class DarkWar {
 
     add("bag", "Bag", () => this.handleOpenInventory("inventory"));
     if (this.isOnlineMode())
-      add("say", "Say", () => this.openCalloutComposer("speech"));
+      // An iPhone opens its keyboard only when a finger lifts.
+      add("say", "Say", () => {}, {
+        release: () => this.openCalloutComposer("speech"),
+      });
     const car = taurus(state);
     const aboard = car?.seats.includes(player.id) ?? false;
     if (aboard) {
