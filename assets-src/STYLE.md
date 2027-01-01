@@ -1,61 +1,28 @@
-# Dark War pixel-production guide
+# Dark War sprite checklist
 
-Read [`docs/ART-DIRECTION.md`](../docs/ART-DIRECTION.md) first. That document is
-the canonical visual and emotional direction; this file is the compact Aseprite
-production checklist.
+[`docs/ART-DIRECTION.md`](../docs/ART-DIRECTION.md) is the canonical direction.
+This is the short version to keep open while drawing.
 
-## Document setup
+## Setup
 
-- Gameplay cell: 32×32 pixels.
-- Character footprint: usually 32×32; visible sprite may extend to 32×40–48.
-- Color mode: indexed or RGB with the approved palette visible.
-- Pixel-perfect tools only; nearest-neighbor scaling; no resampling blur.
-- Neutral production light: warm upper left, cool lower-right ambient shadow.
+- Gameplay cell: 32×32 pixels. People are drawn on a 64×64 frame, feet at the
+  bottom center, and stand about 40 pixels tall.
+- Code lives in `tools/art/`; colors are the ramps in `R` in `kit.mjs`.
+- Draw at game size. Never shrink a larger picture.
+- Light from the upper left. Shadows are added by the game, not the sprite.
 
-Recommended source layers:
+## Order
 
-```text
-guides          non-exported grid, masks, pivots, footprint
-contact-shadow  compact colored grounding shadow
-base            silhouette and large local-color clusters
-material        secondary planes and texture clusters
-light           warm directional highlights and local glow
-accent          rare flowers, eyes, sparks, and focal pixels
-```
+1. Choose the household object it is made from.
+2. Draw the silhouette. Check it at 1× before going on.
+3. Shade each shape in three flat tones from one ramp.
+4. Add one or two details that sell the object: a plug, a label, a handle.
+5. Run `npm run gen:visual-assets` and look at it in the game, day and night.
 
-Use tags for animation and slices for footprints, pivots, collision hints, and
-export metadata. Keep one asset family per source file as the monolithic legacy
-source is retired.
+## Done when
 
-## Drawing order
-
-1. Draw a clean silhouette without a black perimeter.
-2. Establish two or three large value masses.
-3. Add a compact deep-teal/plum contact or underside cluster.
-4. Add material-defining clusters; avoid evenly distributed noise.
-5. Add warm top-left light and no more than a few focal highlights.
-6. Test at 1× on real neighboring terrain and under FOV dimming.
-
-## Terrain families
-
-- Soft ground: calm base, organic cluster edges, sparse authored accents.
-- Water: turquoise body, cool depth, warm/cream glints, readable shoreline.
-- Cliffs: authored tops, faces, concave/convex corners, stairs, interruptions,
-  vegetation breaks, and bounded colored shadows.
-- Structures: warm repaired materials, painted patches, plants, personal detail.
-- Ruins: pair every strong decay cue with growth, reuse, repair, or habitation.
-
-## Promotion checklist
-
-- silhouette reads at 1×;
-- no universal black outline;
-- palette uses a small role-based subset;
-- clusters describe form rather than noise;
-- footprint and pivot are unambiguous;
-- seams and every required mask pass validation;
-- animation does not shimmer from uncontrolled single pixels;
-- asset feels cheerful, cultivated, playful, or charmingly strange;
-- `.aseprite` source and generated runtime output are both committed.
-
-AI-generated images remain references until reconstructed on the grid and pass
-this checklist. Preserve generation provenance beside retained concepts.
+- the object reads from the silhouette;
+- there are no outlines, gradients, soft edges or stray pixels;
+- it stands out from the ground it will be on;
+- the footprint and feet position are unambiguous;
+- seams and every required mask pass validation.

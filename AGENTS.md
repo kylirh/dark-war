@@ -21,8 +21,8 @@ formats and code paths over compatibility shims. Each branch must still finish i
 a playable, type-safe, tested state.
 
 The product is a cheerful, outline-free, modern pixel-art rebuilding adventure,
-not a grimdark combat showcase. Preserve the hopeful tone, painterly clusters,
-limited vibrant palette, colored atmospheric light, and building/community
+not a grimdark combat showcase. Preserve the hopeful tone, cut-paper shapes,
+limited vibrant palette, long plum shadows, and building/community
 focus defined in `docs/ART-DIRECTION.md`.
 
 ---

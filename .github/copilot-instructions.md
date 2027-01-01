@@ -18,8 +18,8 @@ playable chunks that preserve type-checks, tests, and the current build variants
 Dark War is centered on cheerful reconstruction after the apocalypse.
 Exploration, repair, gardening, building, friendship, and community should
 occupy more of the player's emotional life than fighting and destruction. The
-visual target is outline-free modern pixel art with painterly clusters, a
-limited vibrant palette, deep colored contrast, and atmospheric lighting—not a
+visual target is outline-free cut-paper pixel art in which everything is made
+out of something else, with rose meadows and long plum shadows—not a
 grim, heavy military aesthetic. `docs/ART-DIRECTION.md` is authoritative for all
 art, UI, effects, animation, and visual content decisions.
 

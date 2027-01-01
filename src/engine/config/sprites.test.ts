@@ -8,7 +8,7 @@ import {
   basinCurbCoordinate,
   doorAutotileCoordinate,
   holeAutotileCoordinate,
-  PLAYER_IDLE_FRAMES,
+  playerSpriteKey,
   SPRITE_COORDS,
   wallAutotileCoordinate,
 } from "./sprites";
@@ -43,7 +43,7 @@ describe("autotile sprite coordinates", () => {
     });
     expect(
       doorAutotileCoordinate(TileType.DOOR_LOCKED, "greenhouse", 10),
-    ).toEqual({ x: 10, y: 119 });
+    ).toEqual(SPRITE_COORDS.door_greenhouse_across_locked);
     // North, east, south and west blob bits pack into the four mask columns.
     expect(basinCurbCoordinate(1 | 4 | 16 | 64)).toEqual({ x: 15, y: 121 });
   });
@@ -53,9 +53,11 @@ describe("autotile sprite coordinates", () => {
     expect(holeAutotileCoordinate(15)).toEqual({ x: 15, y: 42 });
   });
 
-  it("maps each horizontal direction to its stable directional drawing", () => {
-    expect(PLAYER_IDLE_FRAMES.left).toEqual(SPRITE_COORDS.player_walk_side_2);
-    expect(PLAYER_IDLE_FRAMES.right).toEqual(SPRITE_COORDS.player_walk_side_1);
+  it("gives both walking strides their own frame", () => {
+    for (const direction of ["down", "up", "left", "right"] as const)
+      expect(SPRITE_COORDS[playerSpriteKey(direction, 1)]).not.toEqual(
+        SPRITE_COORDS[playerSpriteKey(direction, 2)],
+      );
   });
 
   it("provides an atlas frame for the pickaxe", () => {

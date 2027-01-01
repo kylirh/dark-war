@@ -109,28 +109,6 @@ test("compiles readable sign markers without leaking editor tile ids", () => {
   );
 });
 
-test("keeps production sprite boards aligned and transparent", () => {
-  for (const filename of [
-    "environment-board.png",
-    "characters-board.png",
-    "supplemental-board.png",
-  ]) {
-    const image = decodePNG(
-      readFileSync(join(root, "assets-src", "production", filename)),
-    );
-    assert.equal(image.width, 1536);
-    assert.equal(image.height, 1024);
-    let transparentPixels = 0;
-    let visiblePixels = 0;
-    for (let index = 3; index < image.data.length; index += 4) {
-      if (image.data[index] <= 24) transparentPixels += 1;
-      else visiblePixels += 1;
-    }
-    assert.ok(transparentPixels > image.width * image.height * 0.25);
-    assert.ok(visiblePixels > image.width * image.height * 0.05);
-  }
-});
-
 test("wall caps and fascias meet across intact and damaged neighbors", () => {
   const atlas = decodePNG(
     readFileSync(join(root, "app/assets/img/sprites.png")),
@@ -174,15 +152,26 @@ test("door art leaves a passage when open and retains the wall edges", () => {
   const atlas = decodePNG(
     readFileSync(join(root, "app/assets/img/sprites.png")),
   );
-  const alpha = (row, mask, x, y) =>
-    atlas.data[((row * 32 + y) * atlas.width + mask * 32 + x) * 4 + 3];
-  for (const closed of [45, 51, 91]) {
-    assert.equal(alpha(closed, 10, 15, 54), 255);
-    assert.equal(alpha(closed + 2, 10, 15, 54), 0);
-    assert.equal(alpha(closed + 2, 10, 0, 54), 255);
-    assert.equal(alpha(closed + 2, 10, 31, 54), 255);
-    assert.equal(alpha(closed, 5, 15, 23), 255);
-    assert.equal(alpha(closed + 2, 5, 15, 23), 0);
+  const frames = JSON.parse(
+    readFileSync(join(root, "src/generated/sprite-frames.json"), "utf8"),
+  );
+  const alpha = (door, x, y) => {
+    const [column, row] = frames[door];
+    return atlas.data[((row * 32 + y) * atlas.width + column * 32 + x) * 4 + 3];
+  };
+  const materials = Object.keys(frames)
+    .map((key) => /^door_(.+)_across_closed$/.exec(key)?.[1])
+    .filter(Boolean);
+  assert.ok(materials.length >= 4);
+  for (const material of materials) {
+    const across = `door_${material}_across`;
+    const along = `door_${material}_along`;
+    assert.equal(alpha(`${across}_closed`, 15, 54), 255);
+    assert.equal(alpha(`${across}_open`, 15, 54), 0);
+    assert.equal(alpha(`${across}_open`, 0, 54), 255);
+    assert.equal(alpha(`${across}_open`, 31, 54), 255);
+    assert.equal(alpha(`${along}_closed`, 15, 23), 255);
+    assert.equal(alpha(`${along}_open`, 15, 23), 0);
   }
 });
 

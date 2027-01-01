@@ -237,29 +237,24 @@ extra toolchain and debugging cost.
 
 ## Authoring pipeline
 
-- **Aseprite** is the source of truth for pixel tiles, sprites, palettes,
-  animation tags, layers, slices, and pivots. Commit reviewed `.aseprite` files.
+- **`tools/art/`** is the source of truth for tiles, sprites and the palette.
+  The drawings are code, placed on the pixel grid at game size.
 - **Tiled `.tsj`** files author tile metadata and Wang/terrain relationships.
 - **Tiled `.tmj`** files author rooms, interiors, landmarks, and prefab stamps.
-- **Photoshop** is useful for concepts, paintovers, large illustrations, and
-  source textures, but final grid-aligned pixel work belongs in Aseprite.
-- **AI** may create concepts, controlled variants, and deterministic drawing or
-  validation code. Generated images become reviewed source material; AI does not
-  generate runtime terrain on demand.
+- **AI** may write drawing or validation code. Generated images never become
+  sprites, and nothing is generated at runtime.
 
-The operational rules, provenance fields, rejection criteria, and validation
-loop are in `assets-src/AI-WORKFLOW.md`. The Tiled schema is documented in
+The working loop and rejection criteria are in `assets-src/AI-WORKFLOW.md`. The Tiled schema is documented in
 `assets-src/PREFABS.md`.
 
-Art uses an outline-free, cluster-based pixel language with limited vibrant
-palettes, colored shadows, and atmospheric light. Aseprite production work must
-follow `assets-src/STYLE.md`; retained AI concepts preserve prompt provenance
-and are reconstructed on the gameplay grid before export.
+Art uses an outline-free cut-paper pixel language: three flat tones per
+material, one long plum shadow, and stepped light. Follow
+`assets-src/STYLE.md`.
 
 The target build flow is:
 
 ```text
-assets-src/**/*.aseprite
+tools/art/*.mjs
 assets-src/**/*.tsj
 assets-src/**/*.tmj
           ↓

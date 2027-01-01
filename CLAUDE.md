@@ -10,7 +10,8 @@ Its current product direction is a cheerful post-apocalyptic rebuilding
 adventure: exploration, repair, gardening, construction, and community are the
 emotional center, with combat as contrast. Before visual or content work, read
 `docs/ART-DIRECTION.md`; do not default to grimdark, black-outlined, militarized
-art.
+art. Everything is made out of something else and drawn in code under
+`tools/art/`.
 
 ## Commands
 
@@ -130,9 +131,10 @@ planes with `idxFor(x, y, width)`.
   `compile-assets.mjs` runs configured atlas generators, exports enabled
   Aseprite families when the CLI is available, validates Tiled `.tsj` Wang
   metadata, and writes `app/assets/data/visual-manifest.json` alongside the
-  generated atlas. `gen-sounds.mjs` synthesizes the older sound effects; newer
-  audio goes through `tools/audio/` (see `docs/AUDIO.md`). Hand-cleaned
-  binary source art is intentional; editor IDs and atlas positions never become
+  generated atlas. `tools/gen-spritesheet.mjs` draws the sprites from
+  `tools/art/` and records packed sizes in `src/generated/sprite-frames.json`.
+  `gen-sounds.mjs` synthesizes the older sound effects; newer
+  audio goes through `tools/audio/` (see `docs/AUDIO.md`). Editor IDs and atlas positions never become
   gameplay identity.
 
 ### Build Variants

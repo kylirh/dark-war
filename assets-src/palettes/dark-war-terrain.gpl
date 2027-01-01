@@ -1,46 +1,118 @@
 GIMP Palette
-Name: Dark War Rebuilding
-Columns: 8
-# Working role palette; use a focused subset per asset or scene.
- 13  32  49 Deep Teal
- 22  50  67 Night Teal
- 39  66  88 Blue Shadow
- 69  61  91 Plum Shadow
- 91  73 112 Lavender Shadow
-246 239 194 Warm Cream
-255 249 225 Sun Cream
- 27  78  67 Forest Deep
- 39 113  76 Forest
- 65 151  83 Leaf
-112 190  91 Spring Green
-171 220 105 Lime Light
-202 239 151 Mint Light
- 15  94 110 Water Deep
- 22 137 150 Turquoise Shadow
- 31 184 180 Turquoise
- 80 215 204 Aqua
-134 231 223 Water Light
- 61 132 191 Sky Blue
-111 185 229 Sky Light
-104  61  53 Earth Deep
-154  83  58 Clay Shadow
-205 113  69 Terracotta
-237 155  84 Peach Clay
-247 193 108 Sand Light
-112  72  42 Wood Deep
-163 102  52 Wood
-211 145  70 Wood Light
-105  91  96 Stone Deep
-133 130 132 Stone Shadow
-173 172 155 Stone
-215 209 174 Stone Light
-171  61  69 Coral Deep
-229  78  77 Coral
-247 126 100 Coral Light
-184 121  39 Gold Deep
-240 177  47 Sunny Gold
-255 220  91 Gold Light
- 91  55 132 Violet Deep
-140  87 181 Violet
-193 132 218 Lavender
-238 154 195 Blossom Pink
+Name: Dark War
+Columns: 3
+# The ramps in tools/art/kit.mjs, as light, middle and dark.
+ 91  58 110 Ink light
+ 43  26  61 Ink
+ 28  16  48 Ink dark
+138  90 148 Plum light
+ 90  53 112 Plum
+ 59  34  85 Plum dark
+255 215 102 Gold light
+247 168  35 Gold
+204 106  34 Gold dark
+255 147 119 Coral light
+238  85  71 Coral
+169  47  76 Coral dark
+255 250 230 Cream light
+255 233 194 Cream
+220 174 148 Cream dark
+255 201 198 Pink light
+247 143 160 Pink
+187  84 136 Pink dark
+ 82 201 178 Teal light
+ 29 143 143 Teal
+ 21  92 116 Teal dark
+226 251 221 Mint light
+169 223 192 Mint
+ 98 168 162 Mint dark
+168 232 236 Sky light
+ 85 184 220 Sky
+ 58 115 180 Sky dark
+183 154 240 Violet light
+124  92 196 Violet
+ 75  55 140 Violet dark
+223 227 238 Steel light
+154 163 198 Steel
+ 95  95 148 Steel dark
+255 207 122 Brass light
+207 140  58 Brass
+139  74  51 Brass dark
+232 160 106 Wood light
+184 100  63 Wood
+122  58  60 Wood dark
+226 154 104 SkinA light
+181 104  63 SkinA
+127  63  56 SkinA dark
+255 208 160 SkinB light
+240 162 115 SkinB
+187 101  88 SkinB dark
+168 104  78 SkinC light
+119  66  58 SkinC
+ 78  42  56 SkinC dark
+230 240 106 Lime light
+168 201  58 Lime
+ 92 140  66 Lime dark
+255 255 255 Paper light
+255 244 220 Paper
+226 192 168 Paper dark
+124 120 164 Iron light
+ 74  70 117 Iron
+ 46  40  80 Iron dark
+ 95 208 174 Leaf light
+ 33 140 132 Leaf
+ 23  86 108 Leaf dark
+255 192 106 Leaf2 light
+240 128  63 Leaf2
+176  64  90 Leaf2 dark
+238 154 150 Meadow light
+232 141 143 Meadow
+221 125 136 Meadow dark
+252 226 176 Sand light
+249 217 164 Sand
+244 207 154 Sand dark
+102  82 134 Road light
+ 93  74 122 Road
+ 83  65 112 Road dark
+249 226 207 Walk light
+242 211 196 Walk
+230 191 184 Walk dark
+ 88 204 204 Shallow light
+ 76 196 200 Shallow
+ 69 186 194 Shallow dark
+ 56 168 192 Deep light
+ 47 159 186 Deep
+ 43 148 178 Deep dark
+255 251 208 Lamp light
+255 230 128 Lamp
+247 184  74 Lamp dark
+255 243 176 Window light
+255 223 122 Window
+242 166  60 Window dark
+214 246 242 Glass light
+124 207 224 Glass
+ 72 151 192 Glass dark
+ 58 122 152 Cave light
+ 50 108 140 Cave
+ 43  95 128 Cave dark
+ 95 192 164 Moss light
+ 70 168 148 Moss
+ 53 144 138 Moss dark
+160 136 180 Mine light
+145 121 168 Mine
+130 106 155 Mine dark
+255 207 152 Waste light
+251 189 130 Waste
+242 169 115 Waste dark
+238 246 220 Tiles light
+217 236 208 Tiles
+195 223 200 Tiles dark
+255 162 124 Bluff light
+238 111  85 Bluff
+184  67  90 Bluff dark
+205 187 224 Lilac light
+168 147 200 Lilac
+111  90 154 Lilac dark
+255 246 168 Flame light
+255 176  46 Flame
+240  96  60 Flame dark

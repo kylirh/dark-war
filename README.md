@@ -250,8 +250,8 @@ Single-player saves retain farm plots and growth. Multiplayer hosts checkpoint
 farmed rooms and resume them under the same room name. Headless hosts can set
 `DARK_WAR_ROOM_SAVES` to select the checkpoint directory (default
 `.dark-war-room-saves` in the working directory). LAN hosts use the app's user
-data directory. To regenerate only the cultivation sprites, run
-`node tools/gen-spritesheet.mjs --farming-only`.
+data directory. Crop sprites are drawn in `tools/art/items.mjs`; run
+`npm run gen:visual-assets` after changing them.
 
 ## Building with the Matter Manipulator
 
