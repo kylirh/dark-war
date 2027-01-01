@@ -186,9 +186,9 @@ describe("buildingOccludesActor", () => {
 });
 
 describe("legacyTileWindowPadding", () => {
-  it("derives the extra rows needed by 96px trees and workshops", () => {
+  it("derives the extra rows needed by 160px trees and workshops", () => {
     const padding = legacyTileWindowPadding(Object.values(SPRITE_FRAMES));
-    expect(padding.bottom).toBe(2);
+    expect(padding.bottom).toBe(4);
     expect(padding.left).toBeGreaterThanOrEqual(1);
     expect(padding.right).toBeGreaterThanOrEqual(1);
     expect(padding.top).toBe(1);

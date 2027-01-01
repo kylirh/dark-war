@@ -38,6 +38,8 @@ interface Harness {
   buildingFade: Map<string, number>;
   lastBuildingFadeMs?: number;
   reduceMotion: boolean;
+  outlines: Map<Texture, Texture>;
+  shadowSheets: Map<TextureSource, Texture>;
   renderPlacedBuildings(
     state: GameState,
     view: View,
@@ -65,6 +67,8 @@ function harness(reduceMotion = true): Harness {
   r.buildingInstances = [];
   r.buildingFade = new Map();
   r.reduceMotion = reduceMotion;
+  r.outlines = new Map();
+  r.shadowSheets = new Map();
   return r;
 }
 

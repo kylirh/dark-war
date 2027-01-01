@@ -130,9 +130,16 @@ test("wall caps and fascias meet across intact and damaged neighbors", () => {
         [7, 13],
       ]) {
         for (let y = 0; y < 64; y++) {
+          // Caps are plain, so they match across the join. Faces carry a
+          // repeating pattern, so damage must leave its edge columns alone.
+          const neighbor = y < 43 ? [east, 31] : [west, 0];
+          assert.deepEqual(
+            pixel(intact, neighbor[0], neighbor[1], y),
+            pixel(damaged, west, 0, y),
+          );
           assert.deepEqual(
             pixel(intact, east, 31, y),
-            pixel(damaged, west, 0, y),
+            pixel(damaged, east, 31, y),
           );
         }
       }
@@ -170,8 +177,8 @@ test("door art leaves a passage when open and retains the wall edges", () => {
     assert.equal(alpha(`${across}_open`, 15, 54), 0);
     assert.equal(alpha(`${across}_open`, 0, 54), 255);
     assert.equal(alpha(`${across}_open`, 31, 54), 255);
-    assert.equal(alpha(`${along}_closed`, 15, 23), 255);
-    assert.equal(alpha(`${along}_open`, 15, 23), 0);
+    assert.equal(alpha(`${along}_closed`, 15, 42), 255);
+    assert.equal(alpha(`${along}_open`, 15, 42), 0);
   }
 });
 
