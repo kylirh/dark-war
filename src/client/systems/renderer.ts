@@ -206,6 +206,24 @@ export interface MatterManipulatorOverlay {
   dismantling?: boolean;
 }
 
+/** Opt-in sprite/graphics pool counters for one Renderer. */
+export interface RendererPoolDiagnostics {
+  readonly enabled: boolean;
+  readonly spriteAcquisitions: number;
+  readonly spriteMisses: number;
+  readonly graphicsAcquisitions: number;
+  readonly graphicsMisses: number;
+  readonly childDestroys: number;
+  readonly spritesReturned: number;
+  readonly graphicsReturned: number;
+}
+
+/** Enable, disable, or zero this Renderer's pool diagnostics. */
+export interface RendererPoolDiagnosticsControl {
+  enabled?: boolean;
+  reset?: boolean;
+}
+
 /**
  * Handles rendering the game using Pixi.js
  */
@@ -308,6 +326,14 @@ export class Renderer {
   private glowTextureCache: Map<string, Texture> = new Map();
   private spritePool: Sprite[] = [];
   private graphicsPool: Graphics[] = [];
+  private poolDiagnosticsEnabled = false;
+  private poolSpriteAcquisitions = 0;
+  private poolSpriteMisses = 0;
+  private poolGraphicsAcquisitions = 0;
+  private poolGraphicsMisses = 0;
+  private poolChildDestroys = 0;
+  private poolSpritesReturned = 0;
+  private poolGraphicsReturned = 0;
   private ready: boolean = false;
   private pendingRender?: {
     state: GameState;
@@ -483,6 +509,55 @@ export class Renderer {
     overlay: MatterManipulatorOverlay | null,
   ): void {
     this.mmOverlay = overlay;
+  }
+
+  /**
+   * Enable, disable, or reset opt-in pool diagnostics for this Renderer.
+   * Counting is off by default and adds no per-frame allocations or logs.
+   *
+   * Measurement example:
+   * ```ts
+   * renderer.setPoolDiagnostics({ enabled: true, reset: true });
+   * renderer.render(state, false);
+   * const sample = renderer.snapshotPoolDiagnostics();
+   * // sample.spriteMisses is cold-pool Sprite construction since the reset.
+   * ```
+   */
+  public setPoolDiagnostics(control: RendererPoolDiagnosticsControl): void {
+    const wasEnabled = this.poolDiagnosticsEnabled === true;
+    if (control.reset === true || (control.enabled === true && !wasEnabled)) {
+      this.resetPoolDiagnosticCounters();
+    }
+    if (control.enabled !== undefined) {
+      this.poolDiagnosticsEnabled = control.enabled;
+    }
+  }
+
+  /**
+   * Copy the current pool counters. The returned object is frozen and is not
+   * updated by later acquire or release traffic.
+   */
+  public snapshotPoolDiagnostics(): RendererPoolDiagnostics {
+    return Object.freeze({
+      enabled: this.poolDiagnosticsEnabled === true,
+      spriteAcquisitions: this.poolSpriteAcquisitions ?? 0,
+      spriteMisses: this.poolSpriteMisses ?? 0,
+      graphicsAcquisitions: this.poolGraphicsAcquisitions ?? 0,
+      graphicsMisses: this.poolGraphicsMisses ?? 0,
+      childDestroys: this.poolChildDestroys ?? 0,
+      spritesReturned: this.poolSpritesReturned ?? 0,
+      graphicsReturned: this.poolGraphicsReturned ?? 0,
+    });
+  }
+
+  private resetPoolDiagnosticCounters(): void {
+    this.poolSpriteAcquisitions = 0;
+    this.poolSpriteMisses = 0;
+    this.poolGraphicsAcquisitions = 0;
+    this.poolGraphicsMisses = 0;
+    this.poolChildDestroys = 0;
+    this.poolSpritesReturned = 0;
+    this.poolGraphicsReturned = 0;
   }
 
   /**
@@ -1293,6 +1368,10 @@ export class Renderer {
    */
   private acquireSprite(texture: Texture): Sprite {
     const sprite = this.spritePool.pop();
+    if (this.poolDiagnosticsEnabled) {
+      this.poolSpriteAcquisitions += 1;
+      if (!sprite) this.poolSpriteMisses += 1;
+    }
     if (!sprite) return new Sprite(texture);
 
     sprite.texture = texture;
@@ -1366,6 +1445,10 @@ export class Renderer {
    */
   private acquireGraphics(): Graphics {
     const g = this.graphicsPool.pop();
+    if (this.poolDiagnosticsEnabled) {
+      this.poolGraphicsAcquisitions += 1;
+      if (!g) this.poolGraphicsMisses += 1;
+    }
     if (!g) return new Graphics();
 
     g.clear();
@@ -3466,12 +3549,15 @@ export class Renderer {
         child.tint = 0xffffff;
         child.zIndex = 0;
         this.spritePool.push(child);
+        if (this.poolDiagnosticsEnabled) this.poolSpritesReturned += 1;
       } else if (child instanceof Graphics) {
         child.alpha = 1;
         child.zIndex = 0;
         this.graphicsPool.push(child);
+        if (this.poolDiagnosticsEnabled) this.poolGraphicsReturned += 1;
       } else {
         child.destroy({ children: true, context: true });
+        if (this.poolDiagnosticsEnabled) this.poolChildDestroys += 1;
       }
     }
   }
