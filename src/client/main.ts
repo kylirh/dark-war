@@ -2116,8 +2116,10 @@ class DarkWar {
     add("bag", "Bag", () => this.handleOpenInventory("inventory"));
     if (this.isOnlineMode())
       // An iPhone opens its keyboard only when a finger lifts.
-      add("say", "Say", () => {}, {
-        release: () => this.openCalloutComposer("speech"),
+      buttons.push({
+        id: "say",
+        label: "Say",
+        tap: () => this.openCalloutComposer("speech"),
       });
     const car = taurus(state);
     const aboard = car?.seats.includes(player.id) ?? false;

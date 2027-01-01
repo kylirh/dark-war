@@ -112,7 +112,11 @@ export class CalloutComposer {
 
   /** A phone has no Escape key, so touching anything else closes it. */
   private readonly onTouchOutside = (event: PointerEvent): void => {
-    if (!event.composedPath().includes(this.element)) this.close();
+    if (event.composedPath().includes(this.element)) return;
+    // The touch that closes it must not also walk or attack.
+    event.preventDefault();
+    event.stopPropagation();
+    this.close();
   };
 
   /** Closes the composer and restores keyboard control to the game. */

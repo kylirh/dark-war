@@ -35,8 +35,11 @@ export interface TouchButton {
   repeat?: boolean;
   /** Shows the button as switched on. */
   on?: boolean;
-  press: () => void;
+  press?: () => void;
+  /** The button is no longer held, for whatever reason. */
   release?: () => void;
+  /** The finger lifted on the button. Never follows an interrupted touch. */
+  tap?: () => void;
 }
 
 export interface TouchHost {
@@ -146,7 +149,7 @@ export class TouchControls {
       if (view.heldBy === undefined || !view.spec.repeat) continue;
       if (now < view.nextRepeatAt) continue;
       view.nextRepeatAt = now + REPEAT_MS;
-      view.spec.press();
+      view.spec.press?.();
     }
   }
 
@@ -223,7 +226,13 @@ export class TouchControls {
   private readonly onUp = (event: PointerEvent): void => {
     const finger = this.fingers.get(event.pointerId);
     if (!finger) {
+      const view = [...this.views.values()].find(
+        (candidate) => candidate.heldBy === event.pointerId,
+      );
       this.releaseButton(event.pointerId);
+      const lifted = document.elementFromPoint(event.clientX, event.clientY);
+      if (view?.root.contains(lifted) && this.host.isActive())
+        view.spec.tap?.();
       return;
     }
     const pinching = this.pinch !== undefined;
@@ -326,13 +335,14 @@ export class TouchControls {
       view.heldBy = event.pointerId;
       view.nextRepeatAt = performance.now() + REPEAT_MS;
       root.classList.add("held");
-      view.spec.press();
+      view.spec.press?.();
     });
     // A keyboard or a screen reader clicks without a pointer.
     root.addEventListener("click", (event) => {
       if (event.detail !== 0) return;
-      view.spec.press();
+      view.spec.press?.();
       view.spec.release?.();
+      view.spec.tap?.();
     });
     (spec.big ? this.large : this.small).append(root);
     return view;
