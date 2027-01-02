@@ -22,6 +22,7 @@ import {
   resolveServerAddress,
 } from "../../net/server-address";
 import { escapeHtml } from "./html-escape";
+import { buildFirstPlayHints, FirstPlayHintBindings } from "./first-play-hints";
 import {
   SERVER_LIST_ERROR,
   SERVER_LIST_UNRENDERED,
@@ -288,6 +289,14 @@ export class GameMenu {
             <button class="imb-btn imb-back-btn" data-keybindings-back type="button">Back</button>
             <h3>Keyboard Bindings</h3>
           </div>
+          <details data-controls-guide>
+            <summary class="imb-btn" data-controls-guide-summary>Controls Guide</summary>
+            <ol
+              class="imb-keybinding-list"
+              data-controls-guide-list
+              style="margin-top: 8px; padding-left: 20px; font-size: 13px; line-height: 1.35;"
+            ></ol>
+          </details>
           <div class="imb-keybinding-list">
             ${KEY_BINDING_DEFINITIONS.map(
               (definition) => `
@@ -1262,6 +1271,17 @@ export class GameMenu {
             : keyCodeToLabel(this.preferences.keyBindings[action]);
         button.classList.toggle("listening", this.listeningForKey === action);
       });
+
+    const guideList = document.querySelector<HTMLElement>(
+      "[data-controls-guide-list]",
+    );
+    if (guideList) {
+      renderControlsGuideHints<HTMLLIElement>(
+        guideList,
+        this.preferences.keyBindings,
+        document,
+      );
+    }
   }
 
   // ── Preferences ────────────────────────────────────────────────────────────────
@@ -1505,6 +1525,40 @@ export class GameMenu {
 }
 
 // ─── Utilities ────────────────────────────────────────────────────────────────────
+
+export interface ControlsGuideItemLike {
+  textContent: string | null;
+  setAttribute(name: string, value: string): void;
+}
+
+export interface ControlsGuideListLike<TItem extends ControlsGuideItemLike> {
+  replaceChildren(...nodes: TItem[]): void;
+}
+
+export interface ControlsGuideDocumentLike<
+  TItem extends ControlsGuideItemLike,
+> {
+  createElement(tagName: "li"): TItem;
+}
+
+/**
+ * Render or refresh the ordered first-play controls guide list from the active
+ * keybindings without duplicating items or shifting focus.
+ */
+export function renderControlsGuideHints<TItem extends ControlsGuideItemLike>(
+  list: ControlsGuideListLike<TItem>,
+  keyBindings: FirstPlayHintBindings,
+  doc: ControlsGuideDocumentLike<TItem>,
+): void {
+  const hints = buildFirstPlayHints(keyBindings);
+  const items = hints.map((hint) => {
+    const item = doc.createElement("li");
+    item.setAttribute("data-controls-guide-hint", hint.id);
+    item.textContent = hint.text;
+    return item;
+  });
+  list.replaceChildren(...items);
+}
 
 function sanitizeName(name: string): string {
   return name.trim().slice(0, 24);

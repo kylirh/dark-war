@@ -32,6 +32,9 @@ const LAMP_TINT = 0xb8843c;
 /** Brightness of a remembered lamp, matching the dimming of explored tiles. */
 const REMEMBERED_LAMP = 0.45;
 
+/** Most lamps drawn in one frame; the nearest to the view center win. */
+export const MAX_VISIBLE_LAMPS = 32;
+
 export interface LampView {
   left: number;
   top: number;
@@ -54,6 +57,7 @@ export function collectLamps(state: GameState, view: LampView): LampLight[] {
   const { fixture, structure } = worldPlane.layers;
   const { w, h } = CELL_CONFIG;
   const lamps: LampLight[] = [];
+  if (view.width <= 0 || view.height <= 0) return lamps;
   // Lamp heads sit above their tile, so the lower edge needs one more row.
   const lastRow = Math.floor((view.top + view.height + LAMP_RADIUS) / h) + 1;
   const lastColumn = Math.floor((view.left + view.width + LAMP_RADIUS) / w);
@@ -77,7 +81,14 @@ export function collectLamps(state: GameState, view: LampView): LampLight[] {
       });
     }
   }
-  return lamps;
+  if (lamps.length <= MAX_VISIBLE_LAMPS) return lamps;
+  const centerX = view.left + view.width / 2;
+  const centerY = view.top + view.height / 2;
+  const distance = (lamp: LampLight) =>
+    Math.hypot(lamp.worldX - centerX, lamp.worldY - centerY);
+  return lamps
+    .sort((a, b) => distance(a) - distance(b))
+    .slice(0, MAX_VISIBLE_LAMPS);
 }
 
 export class AmbientLightLayer {
