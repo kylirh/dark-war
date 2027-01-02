@@ -2,6 +2,12 @@ import {
   findInteractionRoute,
   type ClickInteraction,
 } from "./systems/click-interaction";
+import {
+  computeTargetPreview,
+  TargetConstructionContext,
+  TargetPreview,
+} from "./systems/target-preview";
+import { TargetReticle } from "./systems/target-reticle";
 import { validFlightSave } from "../engine/flight/flight-save";
 import {
   loadFlightHull,
@@ -260,9 +266,6 @@ const PREDICTION_HARD_SNAP_PX = 48;
 
 // Matter Manipulator: how long a lightning "zap" lingers on a mined tile (ms).
 const MM_ZAP_DURATION_MS = 260;
-// Custom cyan-reticle cursor shown over the canvas while the manipulator is on.
-const MM_CURSOR_CSS =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%2300e7ee' stroke-width='2'%3E%3Ccircle cx='16' cy='16' r='9'/%3E%3Cline x1='16' y1='1' x2='16' y2='6'/%3E%3Cline x1='16' y1='26' x2='16' y2='31'/%3E%3Cline x1='1' y1='16' x2='6' y2='16'/%3E%3Cline x1='26' y1='16' x2='31' y2='16'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2' fill='%2300e7ee'/%3E%3C/svg%3E\") 16 16, crosshair";
 
 // CTDM time dilation constants
 const CTDM_IDLE_SCALE = 0.35; // Timescale when CTDM is active but no threat detected
@@ -508,7 +511,14 @@ class DarkWar {
   private mmSnapshotSerial = 0;
   private mmMouseDown = false;
   private mmLastMinedIdx: number | null = null;
-  private mmCursorApplied = false;
+  private targetReticle: TargetReticle | null = null;
+  private pointerOverCanvas = false;
+  private pointerClient: { x: number; y: number } | null = null;
+  private windowFocused = true;
+  private shiftKeyDown = false;
+  private lastTargetWorldKey: string | null = null;
+  private lastEmptyHandKey = "";
+  private lastEmptyHandPreview: TargetPreview | null = null;
   private restRenderFrame = 0;
   private mmZaps: { tileX: number; tileY: number; untilMs: number }[] = [];
   private newGameButton: HTMLElement | null = null;
@@ -556,6 +566,10 @@ class DarkWar {
     this.handleMouseFire();
   };
   private readonly onCanvasMouseDown = (event: MouseEvent): void => {
+    this.windowFocused = true;
+    this.pointerOverCanvas = true;
+    this.pointerClient = { x: event.clientX, y: event.clientY };
+    this.shiftKeyDown = event.shiftKey;
     if (this.isDialogueActive()) {
       event.preventDefault();
       return;
@@ -585,6 +599,51 @@ class DarkWar {
     if (event.button !== 0) return;
     this.mmMouseDown = false;
     this.mmLastMinedIdx = null;
+  };
+  private readonly onCanvasMouseMove = (event: MouseEvent): void => {
+    this.pointerOverCanvas = true;
+    this.pointerClient = { x: event.clientX, y: event.clientY };
+    this.shiftKeyDown = event.shiftKey;
+  };
+  private readonly onCanvasMouseEnter = (event: MouseEvent): void => {
+    this.pointerOverCanvas = true;
+    this.pointerClient = { x: event.clientX, y: event.clientY };
+    this.shiftKeyDown = event.shiftKey;
+  };
+  private readonly onCanvasMouseLeave = (): void => {
+    this.pointerOverCanvas = false;
+    this.pointerClient = null;
+    this.clearTargetingPreview();
+  };
+  private readonly onWindowBlur = (): void => {
+    this.windowFocused = false;
+    this.pointerOverCanvas = false;
+    this.pointerClient = null;
+    this.shiftKeyDown = false;
+    this.mmMouseDown = false;
+    this.mmLastMinedIdx = null;
+    this.clearTargetingPreview();
+  };
+  private readonly onWindowFocus = (): void => {
+    this.windowFocused = true;
+  };
+  private readonly onDocumentVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.pointerOverCanvas = false;
+      this.pointerClient = null;
+      this.shiftKeyDown = false;
+      this.mmMouseDown = false;
+      this.mmLastMinedIdx = null;
+      this.clearTargetingPreview();
+    }
+  };
+  private readonly onWindowKeyModifier = (event: KeyboardEvent): void => {
+    if (event.key !== "Shift") return;
+    const next = event.type === "keydown";
+    if (next !== this.shiftKeyDown) {
+      this.shiftKeyDown = next;
+      this.invalidateTargetingPreview();
+    }
   };
   private readonly onCanvasContextMenu = (event: MouseEvent): void => {
     event.preventDefault();
@@ -619,6 +678,7 @@ class DarkWar {
         this.constructionTool.mode === "build"
       ) {
         this.constructionTool.cycleBlueprint(direction);
+        this.invalidateTargetingPreview();
       } else {
         this.handleCycleSlot(direction);
       }
@@ -705,10 +765,13 @@ class DarkWar {
         if (!this.isMatterManipulatorActive()) return;
         this.constructionTool.setMode(mode);
         this.mmMouseDown = false;
+        this.invalidateTargetingPreview();
       },
       onSelectBlueprint: (key) => {
-        if (this.isMatterManipulatorActive())
+        if (this.isMatterManipulatorActive()) {
           this.constructionTool.selectBlueprint(key);
+          this.invalidateTargetingPreview();
+        }
       },
     });
     this.hudLayout = new HudLayout();
@@ -1046,6 +1109,7 @@ class DarkWar {
         throw new Error("Could not save the shared world.");
 
       this.cancelAutoMove();
+      this.clearTargetingPreview();
       this.inputHandler.resetKeys();
       this.mmOnlineActive = state.player.matterManipulatorActive;
       this.game = online;
@@ -1139,6 +1203,10 @@ class DarkWar {
   }
 
   private handleModalStateChange(hasOpenModal: boolean): void {
+    const parentMenuIsOpen = this.characterModal.isOpen();
+    if (hasOpenModal || parentMenuIsOpen) {
+      this.clearTargetingPreview();
+    }
     if (this.isOnlineMode()) {
       return;
     }
@@ -1147,7 +1215,6 @@ class DarkWar {
     // When the secondary dialog closes, keep the parent menu modal and the
     // pause state alive so the next Escape backs out of the parent menu rather
     // than resuming gameplay immediately.
-    const parentMenuIsOpen = this.characterModal.isOpen();
     if (hasOpenModal || parentMenuIsOpen) {
       if (parentMenuIsOpen) document.body.classList.add("imb-modal-open");
       this.cancelAutoMove();
@@ -1202,6 +1269,7 @@ class DarkWar {
     client.onFlight((mode, frame, visible) => {
       if (this.flight?.epoch !== mode.epoch) {
         this.disposeFlight();
+        this.clearTargetingPreview();
         this.signReader.update(undefined, this.signReaderHandlers);
         if (!visible.some((ship) => ship.id === mode.actorId)) return;
         const world: FlightState = {
@@ -1236,6 +1304,7 @@ class DarkWar {
 
     client.onDisconnected(() => {
       this.disposeFlight();
+      this.clearTargetingPreview();
       this.onlineConnected = false;
       this.hasOnlineSnapshot = false;
       this.ui.showAlert("Disconnected from multiplayer server.");
@@ -1761,18 +1830,29 @@ class DarkWar {
     }
 
     this.gameCanvas = canvas;
-    canvas.style.cursor = "pointer";
     if (isTouchDevice()) {
       this.renderer.setCameraUnclamped(true);
       this.touch = new TouchControls(canvas, this.createTouchHost());
     }
+    this.targetReticle = new TargetReticle(canvas);
 
     canvas.addEventListener("click", this.onCanvasClick);
     canvas.addEventListener("contextmenu", this.onCanvasContextMenu);
     canvas.addEventListener("wheel", this.onCanvasWheel, { passive: false });
     canvas.addEventListener("mousedown", this.onCanvasMouseDown);
+    canvas.addEventListener("mousemove", this.onCanvasMouseMove);
+    canvas.addEventListener("mouseenter", this.onCanvasMouseEnter);
+    canvas.addEventListener("mouseleave", this.onCanvasMouseLeave);
     // Listen on window for mouseup so releasing off-canvas still ends mining.
     window.addEventListener("mouseup", this.onWindowMouseUp);
+    window.addEventListener("blur", this.onWindowBlur);
+    window.addEventListener("focus", this.onWindowFocus);
+    window.addEventListener("keydown", this.onWindowKeyModifier);
+    window.addEventListener("keyup", this.onWindowKeyModifier);
+    document.addEventListener(
+      "visibilitychange",
+      this.onDocumentVisibilityChange,
+    );
   }
 
   /** What touches and on-screen buttons do in each situation. */
@@ -2496,14 +2576,7 @@ class DarkWar {
 
     // Keep the mouse tracker in sync with the renderer's windowed camera so
     // canvas→world conversion (used for aiming) stays accurate as it follows.
-    this.mouseTracker.setScale(this.renderer.getScale());
-    const camTopLeft = this.renderer.getCameraTopLeft();
-    this.mouseTracker.setCameraTopLeft(camTopLeft.x, camTopLeft.y);
-    this.mouseTracker.setWorldWrap(
-      state.levelKind === "outside",
-      state.mapWidth * CELL_CONFIG.w,
-      state.mapHeight * CELL_CONFIG.h,
-    );
+    this.syncMouseTrackerForState(state);
 
     if (this.isOnlineMode()) {
       if (!this.onlineConnected) {
@@ -2734,6 +2807,7 @@ class DarkWar {
     this.touch?.update(performance.now());
     this.vehicleHint.hidden = true;
     if (this.flight) {
+      this.clearTargetingPreview();
       Sound.hoverMotor();
       Sound.shipEngine(
         this.gameLoop.isRunning() ? this.flight.getThrust() : undefined,
@@ -2816,6 +2890,7 @@ class DarkWar {
     const isDead = this.isLocalPlayerDead();
 
     if (state.player.resting && !isDead) {
+      this.clearTargetingPreview();
       this.restRenderFrame = (this.restRenderFrame + 1) % 4;
       if (this.restRenderFrame !== 0) return;
     } else {
@@ -2824,31 +2899,9 @@ class DarkWar {
 
     this.syncDialoguePanel();
     this.syncSignReader();
+    this.syncMouseTrackerForState(state);
     this.updateMatterManipulator();
-    const { player } = this.game.getState();
-    if (this.gameCanvas && !this.mmCursorApplied) {
-      let cursor = "pointer";
-      if (
-        player.inventorySlots[player.selectedBarSlot]?.type ===
-        ItemType.WATERING_CAN
-      ) {
-        const world = this.mouseTracker.getWorldPosition();
-        const tile = this.cursorTileFromWorld(world.x, world.y);
-        const target = tile
-          ? getWaterTarget(this.game.getState(), player, tile.tileX, tile.tileY)
-          : "blocked";
-        cursor =
-          target === "refill"
-            ? "copy"
-            : target === "pour"
-              ? "crosshair"
-              : target === "empty"
-                ? "no-drop"
-                : "not-allowed";
-      }
-      if (this.gameCanvas.style.cursor !== cursor)
-        this.gameCanvas.style.cursor = cursor;
-    }
+    this.updateTargetingPreview(state);
     this.worldCalloutManager.setWorld(state.worldSpaceId, state.worldPlaneId);
     this.motion.setBlend(
       alpha,
@@ -2901,6 +2954,7 @@ class DarkWar {
     if (isOpen && !this.dialogueWasOpen) {
       const state = this.game.getState();
       this.stopAutoMove(state);
+      this.clearTargetingPreview();
       this.mmMouseDown = false;
       this.mmLastMinedIdx = null;
       this.inputHandler?.resetKeys();
@@ -2928,6 +2982,7 @@ class DarkWar {
     if (isOpen && !this.signReaderWasOpen) {
       const state = this.game.getState();
       this.stopAutoMove(state);
+      this.clearTargetingPreview();
       this.mmMouseDown = false;
       this.mmLastMinedIdx = null;
       this.inputHandler?.resetKeys();
@@ -2943,6 +2998,7 @@ class DarkWar {
   private openCalloutComposer(kind: PlayerCalloutKind): void {
     if (this.isLocalPlayerDead() || this.characterModal.isOpen()) return;
     this.cancelAutoMove();
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     if (this.isOnlineMode()) this.setOnlineMoveIntent(0, 0);
     this.calloutComposer.open(kind);
@@ -3329,6 +3385,7 @@ class DarkWar {
     }
 
     player.weapon = weapon;
+    this.invalidateTargetingPreview();
     this.ui.showAlert(`Weapon set: ${weapon}.`);
   }
 
@@ -3359,6 +3416,7 @@ class DarkWar {
     player.weapon = getWeaponForSlot(
       player.inventorySlots[player.selectedBarSlot],
     );
+    this.invalidateTargetingPreview();
     if (this.isOnlineMode())
       this.getReadyOnlineClient()?.swapInventory(from, to);
     this.inventoryBar.update(player);
@@ -3400,6 +3458,7 @@ class DarkWar {
     });
     this.inventoryBar.update(state.player);
     this.characterModal.renderInventory(state.player);
+    this.invalidateTargetingPreview();
   };
 
   private handleSelectInventorySlot(slotIndex: number): void {
@@ -3412,6 +3471,7 @@ class DarkWar {
     // selectedBarSlot/weapon and confirms (or corrects) on the next snapshot.
     player.selectedBarSlot = slotIndex;
     player.weapon = getWeaponForSlot(player.inventorySlots[slotIndex]);
+    this.invalidateTargetingPreview();
 
     if (this.isOnlineMode()) {
       this.selectOnlineWeapon(slotIndex);
@@ -3444,6 +3504,7 @@ class DarkWar {
     if (!this.isOnlineMode()) {
       this.gameLoop.pause();
     }
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     this.vehicleHint.hidden = true;
     Sound.hoverMotor();
@@ -3793,6 +3854,7 @@ class DarkWar {
   }
 
   private openOfflineFlight(world: FlightState, actorId: string): void {
+    this.clearTargetingPreview();
     this.flight = new FlightSession(
       world,
       actorId,
@@ -3826,6 +3888,7 @@ class DarkWar {
         (ship) => ship.id !== actorId,
       );
     this.disposeFlight();
+    this.clearTargetingPreview();
     this.reinitializePhysicsForCurrentState();
     this.renderer.centerOnPlayer(player, false);
     this.ui.showAlert(
@@ -3838,6 +3901,7 @@ class DarkWar {
   private openCommandPrompt(): void {
     if (this.characterModal.isOpen()) return;
     this.cancelAutoMove();
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     this.mmMouseDown = false;
     this.mmLastMinedIdx = null;
@@ -4069,6 +4133,7 @@ class DarkWar {
       ? this.mmOnlineActive
       : !player.matterManipulatorActive;
     if (!player.matterManipulatorActive) this.resetConstruction();
+    this.invalidateTargetingPreview();
     const keys = this.preferences.keyBindings;
     this.ui.showAlert(
       player.matterManipulatorActive && this.touch
@@ -4088,11 +4153,13 @@ class DarkWar {
       tool.cycleMode();
       this.mmMouseDown = false;
       this.mmLastMinedIdx = null;
+      this.invalidateTargetingPreview();
       return true;
     }
     if (tool.mode !== "build") return false;
     if (action === "buildRotate") tool.rotate();
     else tool.cycleBlueprint(action === "buildNext" ? 1 : -1);
+    this.invalidateTargetingPreview();
     return true;
   }
 
@@ -4100,6 +4167,7 @@ class DarkWar {
   private cancelConstructionMode(): boolean {
     if (!this.constructionTool.cancel()) return false;
     this.mmTarget = { kind: "none" };
+    this.invalidateTargetingPreview();
     return true;
   }
 
@@ -4110,6 +4178,7 @@ class DarkWar {
     this.mmPreviewKey = "";
     this.mmMouseDown = false;
     this.mmLastMinedIdx = null;
+    this.invalidateTargetingPreview();
   }
 
   /** Validate what a build/dismantle click would do on `tile`. */
@@ -4349,8 +4418,8 @@ class DarkWar {
   }
 
   /**
-   * Per-frame Matter Manipulator upkeep: swap the cursor, continue press-drag
-   * mining, and hand the renderer the highlight + lightning overlay.
+   * Per-frame Matter Manipulator upkeep: continue press-drag mining and hand
+   * the renderer the highlight + lightning overlay.
    */
   private updateMatterManipulator(): void {
     const state = this.game.getState();
@@ -4368,13 +4437,6 @@ class DarkWar {
       if (this.constructionTool.isConstructing) this.resetConstruction();
     }
     const active = this.isMatterManipulatorActive();
-
-    // Custom cursor over the canvas while active; normal cursor otherwise (and
-    // the DOM HUD panels keep their own cursor since they sit above the canvas).
-    if (this.gameCanvas && active !== this.mmCursorApplied) {
-      this.gameCanvas.style.cursor = active ? MM_CURSOR_CSS : "pointer";
-      this.mmCursorApplied = active;
-    }
 
     if (!active) {
       this.mmMouseDown = false;
@@ -4459,6 +4521,146 @@ class DarkWar {
     if (key === this.mmPreviewKey) return;
     this.mmPreviewKey = key;
     this.mmTarget = this.computeConstructionTarget(tile);
+  }
+
+  private syncMouseTrackerForState(state: GameState): void {
+    this.mouseTracker.setScale(this.renderer.getScale());
+    const camTopLeft = this.renderer.getCameraTopLeft();
+    this.mouseTracker.setCameraTopLeft(camTopLeft.x, camTopLeft.y);
+    this.mouseTracker.setWorldWrap(
+      state.levelKind === "outside",
+      state.mapWidth * CELL_CONFIG.w,
+      state.mapHeight * CELL_CONFIG.h,
+    );
+  }
+
+  private invalidateTargetingPreview(): void {
+    this.lastEmptyHandKey = "";
+    this.lastEmptyHandPreview = null;
+  }
+
+  private clearTargetingPreview(): void {
+    this.invalidateTargetingPreview();
+    this.targetReticle?.clear();
+  }
+
+  private isTargetingPreviewEnabled(state: GameState): boolean {
+    return (
+      this.pointerOverCanvas &&
+      this.pointerClient !== null &&
+      this.windowFocused &&
+      !document.hidden &&
+      this.flight === null &&
+      this.introStory === null &&
+      !this.characterModal.isOpen() &&
+      !this.isDialogueActive() &&
+      !document.body.classList.contains("imb-modal-open") &&
+      !document.body.classList.contains("world-callout-composing") &&
+      this.gameLoop.isRunning() &&
+      !this.isLocalPlayerDead() &&
+      !state.player.resting &&
+      !(state.player.fallDistance ?? 0) &&
+      !seated(state, state.player.id) &&
+      (!this.isOnlineMode() || (this.onlineConnected && this.hasOnlineSnapshot))
+    );
+  }
+
+  private buildTargetConstructionContext(): TargetConstructionContext {
+    const tool = this.constructionTool;
+    const blueprint = tool.blueprint;
+    return {
+      mode: tool.mode,
+      blueprintKey: blueprint?.key,
+      blueprintName: blueprint?.name,
+      rotation: tool.rotation,
+      buildPreview:
+        this.mmTarget.kind === "build" ? this.mmTarget.preview : undefined,
+      dismantlePreview:
+        this.mmTarget.kind === "dismantle" ? this.mmTarget.preview : undefined,
+      dismantlePlacement:
+        this.mmTarget.kind === "dismantle"
+          ? this.mmTarget.placement
+          : undefined,
+      dismantleTile:
+        this.mmTarget.kind === "dismantle"
+          ? { x: this.mmTarget.tileX, y: this.mmTarget.tileY }
+          : undefined,
+    };
+  }
+
+  private updateTargetingPreview(state: GameState): void {
+    if (!this.targetReticle) return;
+
+    const worldKey = networkWorldKey(state);
+    if (worldKey !== this.lastTargetWorldKey) {
+      this.lastTargetWorldKey = worldKey;
+      this.clearTargetingPreview();
+    }
+
+    if (!this.isTargetingPreviewEnabled(state) || !this.pointerClient) {
+      this.clearTargetingPreview();
+      return;
+    }
+
+    const pointerWorld = this.mouseTracker.worldFromClientPoint(
+      this.pointerClient.x,
+      this.pointerClient.y,
+    );
+    const mmActive = this.isMatterManipulatorActive();
+    const player = state.player;
+    const selectedItem =
+      player.inventorySlots[player.selectedBarSlot]?.type ?? null;
+    const tile = this.cursorTileFromWorld(pointerWorld.x, pointerWorld.y);
+
+    let preview: TargetPreview | null;
+    if (!mmActive && selectedItem === null && tile) {
+      const cacheKey = [
+        worldKey,
+        tile.tileX,
+        tile.tileY,
+        player.gridX,
+        player.gridY,
+        Math.round(player.worldX / 4),
+        Math.round(player.worldY / 4),
+        player.keys,
+        player.itemCounts[ItemType.COIN] ?? 0,
+        state.worldPlane.semanticRevision,
+        state.explored.size,
+        state.visible.size,
+        state.sim.nowTick,
+        this.mmSnapshotSerial,
+        state.entities.length,
+        state.signs.length,
+        state.memorials.length,
+      ].join("|");
+      if (cacheKey === this.lastEmptyHandKey) {
+        preview = this.lastEmptyHandPreview;
+      } else {
+        preview = computeTargetPreview({
+          state,
+          pointerWorld,
+          enabled: true,
+          matterManipulatorActive: false,
+          shiftKey: this.shiftKeyDown,
+        });
+        this.lastEmptyHandKey = cacheKey;
+        this.lastEmptyHandPreview = preview;
+      }
+    } else {
+      this.invalidateTargetingPreview();
+      preview = computeTargetPreview({
+        state,
+        pointerWorld,
+        enabled: true,
+        matterManipulatorActive: mmActive,
+        construction: mmActive
+          ? this.buildTargetConstructionContext()
+          : undefined,
+        shiftKey: this.shiftKeyDown,
+      });
+    }
+
+    this.targetReticle.update(preview, this.pointerClient);
   }
 
   /**
@@ -4547,6 +4749,7 @@ class DarkWar {
   private showIntroBeforeNewGame(): void {
     if (this.introStory) return;
     this.cancelAutoMove();
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     this.gameLoop.pause();
     this.introStory = new IntroStory(() => {
@@ -4558,6 +4761,7 @@ class DarkWar {
 
   private startNewSinglePlayerGame(): void {
     this.worldCalloutManager.clear();
+    this.clearTargetingPreview();
     this.disposeFlight();
     this.offlineFlightWorld = undefined;
     this.game.reset(0);
@@ -4584,6 +4788,7 @@ class DarkWar {
     }
 
     this.cancelAutoMove();
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     this.gameMenu.closePauseMenu(true);
     this.saveSlotDialog.open("save").catch(() => {
@@ -4604,6 +4809,7 @@ class DarkWar {
     }
 
     this.cancelAutoMove();
+    this.clearTargetingPreview();
     this.inputHandler.resetKeys();
     this.gameMenu.closePauseMenu(true);
     this.saveSlotDialog.open("load").catch(() => {
@@ -4677,6 +4883,7 @@ class DarkWar {
       )
         throw new Error("Invalid flight save");
       this.worldCalloutManager.clear();
+      this.clearTargetingPreview();
       this.disposeFlight();
       this.game = loaded;
       this.offlineFlightWorld = record.state.offlineFlight?.world;
@@ -4742,6 +4949,8 @@ class DarkWar {
     const state = this.game.getState();
     this.renderer.render(state, this.isLocalPlayerDead());
     this.renderer.centerOnPlayer(state.player, false);
+    this.syncMouseTrackerForState(state);
+    this.invalidateTargetingPreview();
   }
 
   public dispose(): void {
@@ -4775,7 +4984,26 @@ class DarkWar {
       );
       this.gameCanvas.removeEventListener("wheel", this.onCanvasWheel);
       this.gameCanvas.removeEventListener("mousedown", this.onCanvasMouseDown);
+      this.gameCanvas.removeEventListener("mousemove", this.onCanvasMouseMove);
+      this.gameCanvas.removeEventListener(
+        "mouseenter",
+        this.onCanvasMouseEnter,
+      );
+      this.gameCanvas.removeEventListener(
+        "mouseleave",
+        this.onCanvasMouseLeave,
+      );
       window.removeEventListener("mouseup", this.onWindowMouseUp);
+      window.removeEventListener("blur", this.onWindowBlur);
+      window.removeEventListener("focus", this.onWindowFocus);
+      window.removeEventListener("keydown", this.onWindowKeyModifier);
+      window.removeEventListener("keyup", this.onWindowKeyModifier);
+      document.removeEventListener(
+        "visibilitychange",
+        this.onDocumentVisibilityChange,
+      );
+      this.targetReticle?.dispose();
+      this.targetReticle = null;
       this.gameCanvas = null;
     }
 

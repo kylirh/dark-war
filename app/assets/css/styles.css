@@ -3647,3 +3647,201 @@ body {
 .sign-reader[data-mode="shipyard"] li[hidden] {
   display: none;
 }
+
+/* ============================================================
+   Live ground targeting reticle and CSS cursor fallback
+   ============================================================ */
+
+#game.target-cursor-managed {
+  cursor: var(--target-cursor, default);
+}
+
+#game.target-reticle-active {
+  cursor: none;
+}
+
+.target-reticle {
+  --reticle-ink: #f4ebd4;
+  --reticle-accent: #8fe3a8;
+  --reticle-core: #fff6db;
+  --reticle-bg: rgba(16, 36, 45, 0.92);
+  --reticle-border: #6ea89c;
+  --reticle-shadow: rgba(16, 36, 45, 0.85);
+  --reticle-mark: #ff8f7a;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 45;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+.target-reticle *,
+.target-reticle *::before,
+.target-reticle *::after {
+  pointer-events: none;
+  user-select: none;
+}
+
+.target-reticle[hidden] {
+  display: none;
+}
+
+.target-reticle-glyph {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  width: 24px;
+  height: 24px;
+  display: block;
+  filter: drop-shadow(1px 1px 0 var(--reticle-shadow));
+}
+
+.target-reticle-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--reticle-accent);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.target-reticle-core {
+  fill: var(--reticle-core);
+}
+
+.target-reticle-mark {
+  fill: var(--reticle-mark);
+}
+
+.target-reticle-void {
+  fill: var(--reticle-bg);
+}
+
+.target-reticle-badge {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: var(--reticle-bg);
+  border: 1px solid var(--reticle-border);
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 var(--reticle-shadow);
+  color: var(--reticle-ink);
+  font-family: "Chicago_12", monospace;
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.target-reticle.flip-left .target-reticle-badge {
+  left: auto;
+  right: 14px;
+}
+
+.target-reticle.flip-up .target-reticle-badge {
+  top: auto;
+  bottom: 12px;
+}
+
+.target-reticle-symbol {
+  color: var(--reticle-accent);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.target-reticle[data-intent="pistol"] {
+  --reticle-accent: #f3ca84;
+  --reticle-border: #d9a85b;
+}
+
+.target-reticle[data-intent="watering"] {
+  --reticle-accent: #5cd6d2;
+  --reticle-border: #4aa8b2;
+}
+
+.target-reticle[data-intent="mm-mine"],
+.target-reticle[data-intent="mm-build"] {
+  --reticle-accent: #68e5d8;
+  --reticle-border: #59b9b0;
+}
+
+.target-reticle[data-intent="mm-dismantle"] {
+  --reticle-accent: #f4ba6a;
+  --reticle-border: #cc8b45;
+}
+
+.target-reticle[data-status="valid"] {
+  --reticle-accent: #8fe3a8;
+  --reticle-border: #68b88a;
+}
+
+.target-reticle[data-intent="pistol"][data-status="valid"] {
+  --reticle-accent: #ffd573;
+  --reticle-border: #d9a85b;
+}
+
+.target-reticle[data-intent="watering"][data-status="valid"] {
+  --reticle-accent: #6ae4dc;
+  --reticle-border: #4aa8b2;
+}
+
+.target-reticle[data-status="blocked"] {
+  --reticle-accent: #ff8f7a;
+  --reticle-border: #d46555;
+  --reticle-mark: #fff1dc;
+}
+
+.target-reticle[data-status="empty"] {
+  --reticle-accent: #d8c8f0;
+  --reticle-border: #9a8bc0;
+}
+
+.target-reticle[data-status="out-of-range"] {
+  --reticle-accent: #f3ca84;
+  --reticle-border: #b8965c;
+  --reticle-mark: #ffe9ad;
+}
+
+:root[data-theme="light"] .target-reticle {
+  --reticle-ink: #111111;
+  --reticle-bg: rgba(238, 232, 220, 0.95);
+  --reticle-shadow: rgba(40, 36, 30, 0.45);
+}
+
+:root[data-theme="light"] .target-reticle[data-status="valid"] {
+  --reticle-accent: #1d7a3e;
+  --reticle-border: #1d7a3e;
+}
+
+:root[data-theme="light"] .target-reticle[data-status="blocked"] {
+  --reticle-accent: #b3401a;
+  --reticle-border: #b3401a;
+}
+
+:root[data-theme="light"] .target-reticle[data-status="empty"] {
+  --reticle-accent: #5e4b8a;
+  --reticle-border: #5e4b8a;
+}
+
+:root[data-theme="light"] .target-reticle[data-status="out-of-range"] {
+  --reticle-accent: #8a5d14;
+  --reticle-border: #8a5d14;
+}
+
+@media (forced-colors: active), (pointer: coarse) {
+  #game.target-reticle-active {
+    cursor: var(--target-cursor, default);
+  }
+
+  .target-reticle {
+    display: none;
+  }
+}
