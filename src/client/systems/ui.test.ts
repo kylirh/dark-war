@@ -82,6 +82,47 @@ describe("critical health warning", () => {
   );
 });
 
+describe("HUD stat writes", () => {
+  function update(hp: number, hpMax: number, resting = false, score = 0) {
+    ui.updateStats({ hp, hpMax, score, resting } as Player);
+  }
+  const widths = () =>
+    element("hpbar").style.setProperty.mock.calls.map((call) => call[1]);
+
+  it("writes initial values once and skips unchanged frames", () => {
+    update(50, 100);
+    update(50, 100);
+    expect(element("hp").writes).toEqual(["50/100"]);
+    expect(element("resting-status").writes).toEqual([""]);
+    expect(element("game-over-score").writes).toEqual(["Score: 0"]);
+    expect(widths()).toEqual(["50%"]);
+  });
+
+  it("updates text and width independently", () => {
+    update(50, 100);
+    update(25, 50);
+    expect(element("hp").writes).toEqual(["50/100", "25/50"]);
+    expect(widths()).toEqual(["50%"]);
+    update(25, 50, true);
+    expect(element("resting-status").writes).toEqual(["", "RESTING"]);
+    expect(element("hp").writes).toHaveLength(2);
+    update(25, 50, true, 7);
+    expect(element("game-over-score").writes).toEqual(["Score: 0", "Score: 7"]);
+    update(10, 50, true, 7);
+    expect(widths()).toEqual(["50%", "20%"]);
+  });
+
+  it("clamps and handles zero maximum health", () => {
+    update(5, 0);
+    update(6, 0);
+    expect(element("hp").writes).toEqual(["5/0", "6/0"]);
+    expect(widths()).toEqual(["0%"]);
+    update(200, 100);
+    update(-5, 100);
+    expect(widths()).toEqual(["0%", "100%", "0%"]);
+  });
+});
+
 describe("world clock display", () => {
   function show(clock: WorldClock): string[] {
     ui.updateClock({ clock } as GameState);
