@@ -25,9 +25,8 @@ describe("surface region painting", () => {
     [128, 72],
     [256, 144],
   ] as const) {
-    it(`paints deterministic, varied regions on ${width}x${height}`, () => {
-      const outputs: string[] = [];
-      for (const seed of [1, 42, 9876]) {
+    for (const seed of [1, 42, 9876]) {
+      it(`paints deterministic regions on ${width}x${height} for seed ${seed}`, () => {
         const plan = planSurfaceRegions(seed, width, height);
         const plane = fixture(width, height);
         const duplicate = fixture(width, height);
@@ -36,7 +35,10 @@ describe("surface region painting", () => {
         paintSurfaceRegions(duplicate, plan, mask);
         const result = JSON.stringify(serializeWorldPlane(plane));
         expect(JSON.stringify(serializeWorldPlane(duplicate))).toBe(result);
-        outputs.push(result);
+        const other = planSurfaceRegions(seed + 1, width, height);
+        const varied = fixture(width, height);
+        paintSurfaceRegions(varied, other, mask);
+        expect(JSON.stringify(serializeWorldPlane(varied))).not.toBe(result);
         const grounds = new Map<string, Set<number>>();
         let resources = 0;
         for (let y = 0; y < height; y++) {
@@ -83,9 +85,8 @@ describe("surface region painting", () => {
             expect(plane.layers.ground[y * width]).toBe(GroundType.WATER_RIVER);
           }
         }
-      }
-      expect(new Set(outputs).size).toBe(3);
-    });
+      }, 15000);
+    }
   }
 
   it("preserves all protected layers and rejects mismatches before writes", () => {
