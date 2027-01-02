@@ -62,6 +62,7 @@ function viewById(
 
 function stubMatchMedia(matches: boolean): {
   calls: () => number;
+  setMatches: (value: boolean) => void;
   restore: () => void;
 } {
   const previous = globalThis.matchMedia;
@@ -69,7 +70,9 @@ function stubMatchMedia(matches: boolean): {
   globalThis.matchMedia = ((query: string) => {
     calls += 1;
     return {
-      matches: query === "(prefers-reduced-motion: reduce)" ? matches : false,
+      get matches() {
+        return query === "(prefers-reduced-motion: reduce)" ? matches : false;
+      },
       media: query,
       onchange: null,
       addListener: () => undefined,
@@ -81,6 +84,9 @@ function stubMatchMedia(matches: boolean): {
   }) as typeof matchMedia;
   return {
     calls: () => calls,
+    setMatches: (value: boolean) => {
+      matches = value;
+    },
     restore: () => {
       globalThis.matchMedia = previous;
     },
@@ -297,6 +303,44 @@ describe("WorldCalloutManager", () => {
     expect(media.calls()).toBe(1);
     manager.getActive(80);
     manager.getActive(160);
+    expect(media.calls()).toBe(1);
+  });
+
+  it("respects preference changes during active and queued entrances", () => {
+    const media = stubMatchMedia(false);
+    restorers.push(media.restore);
+    const manager = new WorldCalloutManager();
+    manager.ingest(
+      [
+        speech("one", "speaker", "First"),
+        speech("two", "speaker", "Second"),
+        speech("three", "speaker", "Third"),
+      ],
+      0,
+    );
+
+    const active = viewById(manager, 40, "one");
+    expect(active.scale).toBeLessThan(1);
+    media.setMatches(true);
+    expect(viewById(manager, 40, "one")).toEqual({ ...active, scale: 1 });
+    media.setMatches(false);
+    expect(viewById(manager, 40, "one")).toEqual(active);
+    expect(viewById(manager, 1_890, "one").opacity).toBe(0.5);
+
+    media.setMatches(true);
+    const queued = viewById(manager, 2_000, "two");
+    expect(queued.ageMs).toBe(0);
+    expect(queued.scale).toBe(1);
+    media.setMatches(false);
+    const animated = viewById(manager, 2_040, "two");
+    expect(animated.scale).toBeCloseTo(active.scale);
+    expect(animated.opacity).toBe(active.opacity);
+    media.setMatches(true);
+    expect(viewById(manager, 2_040, "two")).toEqual({
+      ...animated,
+      scale: 1,
+    });
+    expect(viewById(manager, 4_000, "three").ageMs).toBe(0);
     expect(media.calls()).toBe(1);
   });
 

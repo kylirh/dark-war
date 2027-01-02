@@ -34,9 +34,10 @@ export class WorldCalloutManager {
   private readonly queuedByAnchor = new Map<string, WorldCallout[]>();
   private readonly seenAtMs = new Map<string, number>();
   private worldKey?: string;
-  private readonly reduceMotion =
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private readonly motionQuery =
+    typeof matchMedia === "function"
+      ? matchMedia("(prefers-reduced-motion: reduce)")
+      : undefined;
 
   /** Clears stale callouts when the local view changes world planes. */
   public setWorld(worldSpaceId: string, worldPlaneId: string): void {
@@ -108,7 +109,11 @@ export class WorldCalloutManager {
         ageMs,
         durationMs: active.durationMs,
         opacity: Math.min(fadeIn, fadeOut),
-        scale: calloutScale(active.callout.kind, ageMs, this.reduceMotion),
+        scale: calloutScale(
+          active.callout.kind,
+          ageMs,
+          this.motionQuery?.matches ?? false,
+        ),
       };
     });
   }
