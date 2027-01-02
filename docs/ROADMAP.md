@@ -323,6 +323,8 @@ files without coordination. Before starting:
 
 | Milestones  | Branch/owner   | Scope                                                                                            | Status      | Notes                                                            |
 | ----------- | -------------- | ------------------------------------------------------------------------------------------------ | ----------- | ---------------------------------------------------------------- |
+| Integration | `main`         | Cut-paper art, touch controls, targeting, guide, callouts, lights and pool counters              | done        | Shared vehicle frames and atlas checks adapted from Roadside     |
+| World plans | `main`         | Seeded region planner and [inactive-plane audit](INACTIVE-PLANES.md)                             | reviewed    | Runtime wiring and occupancy changes remain separate             |
 | M0–M8       | `main`         | Complete terrain/world foundation program                                                        | done        | Tests, docs, and authoring sources                               |
 | Product     | `main`         | Speech, living-world, browser, and gameplay work                                                 | done        | Integrated and reviewed through 2026-09-30                       |
 | Maintenance | `main`         | November repository audit and branch cleanup                                                     | done        | See dated repository audit                                       |

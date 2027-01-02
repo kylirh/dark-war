@@ -1,4 +1,5 @@
 /** Vite-only practice loop at /tools/vehicle-practice.html. */
+import { taurusFrameX } from "../src/client/systems/taurus-frame";
 import { FlatTileSource } from "../src/engine/core/tile-source";
 import { TileType } from "../src/engine/types";
 import { driveCar } from "../src/engine/systems/vehicle-motion";
@@ -76,10 +77,20 @@ function draw(now: number): void {
   ctx.translate(400, 240);
   ctx.rotate(pose.facingAngle);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(car, 64, 0, 64, 64, -32, -32, 64, 64);
+  const velocity = Math.hypot(pose.velocityX, pose.velocityY);
+  ctx.drawImage(
+    car,
+    taurusFrameX(true, keys.has("ShiftLeft"), velocity),
+    0,
+    64,
+    64,
+    -32,
+    -32,
+    64,
+    64,
+  );
   ctx.restore();
-  speed.textContent =
-    Math.round(Math.hypot(pose.velocityX, pose.velocityY)) + " px/s";
+  speed.textContent = Math.round(velocity) + " px/s";
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);

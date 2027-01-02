@@ -320,3 +320,44 @@ test("compiles an asymmetric footprint to stable pivot-relative offsets", () => 
   assert.deepEqual(second, first);
   assert.deepEqual(map, snapshot);
 });
+
+test("packed actors have distinct artwork and transparent margins", () => {
+  const atlas = decodePNG(
+    readFileSync(join(root, "app/assets/img/sprites.png")),
+  );
+  const frames = JSON.parse(
+    readFileSync(join(root, "src/generated/sprite-frames.json"), "utf8"),
+  );
+  const signatures = new Set();
+  for (const name of [
+    "player_down_0",
+    "player_left_0",
+    "player_right_0",
+    "player_up_0",
+    "marda",
+    "bram",
+    "moppet",
+    "copier",
+    "cybercop",
+    "mutant",
+    "rat",
+    "zyth",
+  ]) {
+    const [col, row, w, h] = frames[name];
+    const bytes = [];
+    let opaque = 0;
+    for (let y = 0; y < h * 32; y++) {
+      const start = ((row * 32 + y) * atlas.width + col * 32) * 4;
+      const line = atlas.data.subarray(start, start + w * 32 * 4);
+      bytes.push(...line);
+      for (let i = 3; i < line.length; i += 4) if (line[i]) opaque++;
+    }
+    assert.ok(
+      opaque > 45 && opaque < w * h * 32 * 32,
+      "invalid coverage for " + name,
+    );
+    const signature = Buffer.from(bytes).toString("base64");
+    assert.ok(!signatures.has(signature), "duplicate art for " + name);
+    signatures.add(signature);
+  }
+});

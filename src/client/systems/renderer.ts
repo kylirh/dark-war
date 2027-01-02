@@ -13,6 +13,7 @@ import {
   wallFittingFor,
 } from "./area-art";
 import { WRECKS } from "../../engine/core/salvage-yard";
+import { taurusFrameX } from "./taurus-frame";
 import { taurus } from "../../engine/entities/vehicle-entity";
 import { FlightSession } from "./flight-session";
 import { SIGN_DEFS } from "../../engine/content/sign-defs";
@@ -2771,10 +2772,9 @@ export class Renderer {
           wake.zIndex = sortY + 9;
           this.entityContainer.addChild(wake);
         }
-        const braking = entity.braking && speed > 1;
         const body = this.acquireSprite(
           this.salvageFrame(
-            !entity.condition ? 0 : braking ? 128 : 64,
+            taurusFrameX(!!entity.condition, entity.braking, speed),
             0,
             64,
             64,
