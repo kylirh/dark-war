@@ -68,9 +68,9 @@ export class AlertQueue {
     return this.messages.splice(0, this.messages.length);
   }
 
-  /** Snapshot the current oldest-to-newest order. */
+  /** Snapshot independent copies of the current oldest-to-newest order. */
   public getMessages(): readonly AlertMessage[] {
-    return [...this.messages];
+    return this.messages.map((message) => ({ ...message }));
   }
 }
 

@@ -49,4 +49,32 @@ describe("AlertQueue", () => {
     expect(repeated?.added.durationMs).toBe(1_000);
     expect(queue.getMessages()).toHaveLength(1);
   });
+
+  it("keeps an earlier snapshot's timestamps when an identical alert refreshes", () => {
+    const queue = new AlertQueue();
+    queue.enqueue("same message", 100, 500);
+    const snapshot = queue.getMessages();
+
+    queue.enqueue("same message", 200, 1_000);
+
+    expect(snapshot[0]?.startedAtMs).toBe(100);
+    expect(snapshot[0]?.durationMs).toBe(500);
+    expect(queue.getMessages()[0]?.startedAtMs).toBe(200);
+    expect(queue.getMessages()[0]?.durationMs).toBe(1_000);
+  });
+
+  it("does not let callers mutate the queue through a returned record", () => {
+    const queue = new AlertQueue();
+    queue.enqueue("alert", 100, 500);
+
+    const snapshot = queue.getMessages();
+    snapshot[0]!.text = "mutated";
+    snapshot[0]!.startedAtMs = 999;
+    snapshot[0]!.durationMs = 1;
+
+    const current = queue.getMessages();
+    expect(current[0]?.text).toBe("alert");
+    expect(current[0]?.startedAtMs).toBe(100);
+    expect(current[0]?.durationMs).toBe(500);
+  });
 });
