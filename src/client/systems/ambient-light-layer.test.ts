@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { Game } from "../../engine/core/game";
 import { TileType } from "../../engine/types";
 import { setStateTile } from "../../engine/utils/state-tiles";
-import { collectLamps, MAX_VISIBLE_LAMPS } from "./ambient-light-layer";
+import {
+  effectLights,
+  collectLamps,
+  MAX_VISIBLE_LAMPS,
+} from "./ambient-light-layer";
 
 const view = (x: number, y: number) => ({
   left: x * 32,
@@ -66,4 +70,54 @@ describe("collectLamps", () => {
       collectLamps(state, { left: 32, top: 32, width: 0, height: 0 }),
     ).toEqual([]);
   });
+});
+
+it("fades visible sparks and explosions across seams without leaking remembered events", () => {
+  const state = surface([1, 1]);
+  const camera = view(state.mapWidth - 1, 0);
+  const spark = {
+    type: "spark" as const,
+    id: "a",
+    worldX: 4,
+    worldY: 4,
+    ageTicks: 0,
+    durationTicks: 10,
+  };
+  state.effects = [
+    spark,
+    spark,
+    { ...spark, id: "b", type: "explosion", ageTicks: 5 },
+  ];
+  state.explored.add(0);
+  const lights = () => effectLights(state, camera, 1, false);
+  expect(lights()).toEqual([]);
+  state.visible.add(0);
+  expect(effectLights(state, camera, 0, false)).toEqual([]);
+  expect(effectLights(state, camera, 1, true)).toEqual([]);
+  expect(lights()).toEqual([
+    {
+      worldX: state.mapWidth * 32 + 4,
+      worldY: 4,
+      tint: 0x4cc4c8,
+      strength: 0.4,
+    },
+    {
+      worldX: state.mapWidth * 32 + 4,
+      worldY: 4,
+      tint: 0xf7a823,
+      strength: 0.425,
+    },
+  ]);
+  state.effects = [
+    { ...spark, ageTicks: 10 },
+    { ...spark, worldX: NaN },
+    { ...spark, durationTicks: Infinity },
+  ];
+  expect(lights()).toEqual([]);
+  state.effects = Array.from({ length: 40 }, (_, i) => ({
+    ...spark,
+    id: String(i),
+  }));
+  expect(lights()).toHaveLength(8);
+  expect(effectLights(state, view(12, 12), 1, false)).toEqual([]);
 });

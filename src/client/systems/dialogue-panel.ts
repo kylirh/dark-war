@@ -1,8 +1,3 @@
-import {
-  matchesBinding,
-  KeyBindingAction,
-  slotBindingLabel,
-} from "./preferences";
 /**
  * Accessible conversation panel for server-authoritative dialogue views.
  *
@@ -18,6 +13,12 @@ import {
   SPRITE_SHEET_PATH,
 } from "../../engine/config/sprites";
 import { DIALOGUE_FREE_TEXT_MAX_LENGTH } from "../../engine/content/dialogue-defs";
+import {
+  matchesBinding,
+  KeyBindingAction,
+  slotBindingLabel,
+} from "./preferences";
+import { TabletopPanel } from "./tabletop-panel";
 
 export interface DialoguePanelHandlers {
   onChoice(choiceId: string, expectedRevision: number): void;
@@ -33,6 +34,10 @@ const PORTRAIT_RISE = 48;
 
 export class DialoguePanel {
   private readonly root: HTMLDivElement;
+  private readonly body = document.createElement("div");
+  private readonly invitation = document.createElement("div");
+  private readonly playButton = document.createElement("button");
+  private tabletop?: TabletopPanel;
   private readonly portrait: HTMLCanvasElement;
   private readonly nameEl: HTMLDivElement;
   private readonly textEl: HTMLDivElement;
@@ -48,6 +53,7 @@ export class DialoguePanel {
   private selectedChoiceIndex = -1;
   private renderedRevision = -1;
   private renderedSpeaker = "";
+  private renderedPortrait = "";
   private renderedAllowsFreeText = false;
   private renderedCanContinue = false;
   private handlers?: DialoguePanelHandlers;
@@ -56,7 +62,7 @@ export class DialoguePanel {
     this.sheet = new Image();
     this.sheet.onload = () => {
       this.sheetReady = true;
-      this.renderedRevision = -1;
+      if (this.renderedPortrait) this.drawPortrait(this.renderedPortrait);
     };
     this.sheet.src = SPRITE_SHEET_PATH;
 
@@ -75,8 +81,7 @@ export class DialoguePanel {
     this.portrait.className = "dialogue-portrait";
     this.portrait.setAttribute("aria-hidden", "true");
 
-    const body = document.createElement("div");
-    body.className = "dialogue-body";
+    this.body.className = "dialogue-body";
 
     this.nameEl = document.createElement("div");
     this.nameEl.id = "dialogue-speaker";
@@ -116,12 +121,17 @@ export class DialoguePanel {
       }
     });
 
-    body.appendChild(this.nameEl);
-    body.appendChild(this.textEl);
-    body.appendChild(this.choicesEl);
-    body.appendChild(this.inputRow);
-    this.root.appendChild(this.portrait);
-    this.root.appendChild(body);
+    this.invitation.className = "tabletop-invitation";
+    this.playButton.type = "button";
+    this.playButton.className = "dialogue-input-submit";
+    this.playButton.textContent = "Play";
+    this.playButton.addEventListener("click", () => this.openTabletop());
+    this.invitation.append(
+      "“Jace made Button Trails from my spare buttons. Fancy a round?”",
+      this.playButton,
+    );
+    this.body.append(this.nameEl, this.textEl, this.choicesEl, this.inputRow);
+    this.root.append(this.portrait, this.body);
     document.body.appendChild(this.root);
 
     // Capture before the global game input listener so dialogue owns every key
@@ -149,13 +159,16 @@ export class DialoguePanel {
     this.root.hidden = false;
     if (
       view.revision === this.renderedRevision &&
-      view.speakerId === this.renderedSpeaker
+      view.speakerId === this.renderedSpeaker &&
+      view.portraitKey === this.renderedPortrait
     ) {
       return;
     }
 
+    this.closeTabletop();
     this.renderedRevision = view.revision;
     this.renderedSpeaker = view.speakerId;
+    this.renderedPortrait = view.portraitKey;
     this.renderedAllowsFreeText = view.allowFreeText;
     this.renderedCanContinue = view.canContinue;
     this.selectedChoiceIndex = -1;
@@ -163,6 +176,9 @@ export class DialoguePanel {
     this.nameEl.textContent = view.speakerName;
     this.textEl.textContent = view.text;
     this.drawPortrait(view.portraitKey);
+    if (view.portraitKey === "workshop-builder")
+      this.body.append(this.invitation);
+    else this.invitation.remove();
 
     this.choiceButtons = view.choices.map((choice, index) => {
       const button = document.createElement("button");
@@ -197,16 +213,43 @@ export class DialoguePanel {
 
   /** Remove global listeners and the panel DOM. */
   dispose(): void {
+    this.hide();
+    this.sheet.onload = null;
     window.removeEventListener("keydown", this.onWindowKeyDown, true);
     this.root.remove();
+  }
+
+  private openTabletop(): void {
+    if (this.tabletop || this.root.hidden || !this.invitation.isConnected)
+      return;
+    this.tabletop = new TabletopPanel(this.renderedRevision, () => {
+      this.closeTabletop();
+      this.playButton.focus();
+    });
+    // Keep the original controls, including any unsent reply, intact.
+    this.root.replaceChildren(this.tabletop.root);
+    this.root.setAttribute("aria-labelledby", "tabletop-title");
+    this.root.setAttribute("aria-describedby", "tabletop-rules");
+    this.root.scrollTop = 0;
+    this.tabletop.focus();
+  }
+
+  private closeTabletop(): void {
+    if (!this.tabletop) return;
+    this.tabletop = undefined;
+    this.root.replaceChildren(this.portrait, this.body);
+    this.root.setAttribute("aria-labelledby", "dialogue-speaker");
+    this.root.setAttribute("aria-describedby", "dialogue-text");
   }
 
   private hide(): void {
     if (this.root.hidden) return;
     const ownedFocus = this.root.contains(document.activeElement);
     this.root.hidden = true;
+    this.closeTabletop();
     this.renderedRevision = -1;
     this.renderedSpeaker = "";
+    this.renderedPortrait = "";
     this.renderedAllowsFreeText = false;
     this.renderedCanContinue = false;
     this.choiceButtons = [];
@@ -220,9 +263,13 @@ export class DialoguePanel {
     if (this.root.hidden) return;
 
     event.stopImmediatePropagation();
+    if (this.tabletop) {
+      this.tabletop.handleKeyDown(event);
+      return;
+    }
     if (matchesBinding(event, "gameMenu")) {
       event.preventDefault();
-      this.handlers?.onLeave(this.renderedRevision);
+      if (!event.repeat) this.handlers?.onLeave(this.renderedRevision);
       return;
     }
 
@@ -265,7 +312,7 @@ export class DialoguePanel {
       const active = document.activeElement;
       if (active instanceof HTMLButtonElement && this.root.contains(active)) {
         event.preventDefault();
-        active.click();
+        if (active !== this.playButton || !event.repeat) active.click();
       } else if (this.choiceButtons.length > 0) {
         event.preventDefault();
         this.choiceButtons[Math.max(0, this.selectedChoiceIndex)].click();

@@ -413,6 +413,12 @@ export class Renderer {
   private readonly shadowContainer = new Container();
   private entityContainer: Container;
   private ambientLight?: AmbientLightLayer;
+
+  /** Release the offscreen light pass when leaving play. */
+  public disposeLighting(): void {
+    this.ambientLight?.dispose();
+    this.ambientLight = undefined;
+  }
   private worldCalloutContainer: Container;
   private worldCalloutLayer: WorldCalloutLayer;
   private mmOverlay: MatterManipulatorOverlay | null = null;

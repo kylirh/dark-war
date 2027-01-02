@@ -138,6 +138,7 @@ import {
 import { UI } from "./systems/ui";
 import { InventoryBar } from "./systems/inventory-bar";
 import { HudLayout } from "./systems/hud-layout";
+import { FirstPlayTour } from "./systems/first-play-tour";
 import { CharacterModal, ModalTab } from "./systems/character-modal";
 import {
   CELL_CONFIG,
@@ -449,6 +450,7 @@ class DarkWar {
   };
   private inventoryBar: InventoryBar;
   private hudLayout: HudLayout;
+  private firstPlayTour: FirstPlayTour;
   private characterModal: CharacterModal;
   private gameMenu: GameMenu;
   private saveSlotDialog: SaveSlotDialog;
@@ -775,6 +777,9 @@ class DarkWar {
       },
     });
     this.hudLayout = new HudLayout();
+    this.firstPlayTour = new FirstPlayTour({
+      keyBindings: this.preferences.keyBindings,
+    });
     this.inventoryBar.onSlotClick = (idx) => {
       if (!this.isDialogueActive()) this.handleSelectInventorySlot(idx);
     };
@@ -1190,6 +1195,7 @@ class DarkWar {
     this.characterModal.setPreferences(this.preferences);
     this.inventoryBar.setPreferences(this.preferences);
     this.gameMenu.setPreferences(this.preferences);
+    this.syncFirstPlayTour();
   }
 
   private applyPreferences(applyScale: boolean = true): void {
@@ -1208,6 +1214,7 @@ class DarkWar {
       this.clearTargetingPreview();
     }
     if (this.isOnlineMode()) {
+      this.syncFirstPlayTour();
       return;
     }
 
@@ -1220,11 +1227,13 @@ class DarkWar {
       this.cancelAutoMove();
       this.inputHandler?.resetKeys();
       this.gameLoop.pause();
+      this.syncFirstPlayTour();
       return;
     }
 
     this.inputHandler?.resetKeys();
     this.gameLoop.resume();
+    this.syncFirstPlayTour();
   }
 
   private isLocalPlayerDead(): boolean {
@@ -1307,6 +1316,7 @@ class DarkWar {
       this.clearTargetingPreview();
       this.onlineConnected = false;
       this.hasOnlineSnapshot = false;
+      this.syncDialoguePanel();
       this.ui.showAlert("Disconnected from multiplayer server.");
       this.render();
     });
@@ -1608,6 +1618,7 @@ class DarkWar {
         document.getElementById("game")?.focus();
       }
     }
+    this.syncFirstPlayTour();
   }
 
   private syncOfflineDeathState(state: ReturnType<Game["getState"]>): void {
@@ -2808,6 +2819,7 @@ class DarkWar {
     this.vehicleHint.hidden = true;
     if (this.flight) {
       this.clearTargetingPreview();
+      this.syncFirstPlayTour();
       Sound.hoverMotor();
       Sound.shipEngine(
         this.gameLoop.isRunning() ? this.flight.getThrust() : undefined,
@@ -2899,6 +2911,7 @@ class DarkWar {
 
     this.syncDialoguePanel();
     this.syncSignReader();
+    this.syncFirstPlayTour();
     this.syncMouseTrackerForState(state);
     this.updateMatterManipulator();
     this.updateTargetingPreview(state);
@@ -2945,9 +2958,37 @@ class DarkWar {
     );
   }
 
+  private isFirstPlayTourEligible(): boolean {
+    return (
+      this.hasStartedGameLoop &&
+      !this.isOnlineMode() &&
+      this.flight === null &&
+      this.introStory === null &&
+      !this.isLocalPlayerDead() &&
+      !this.isDialogueActive() &&
+      !this.characterModal.isOpen() &&
+      !document.body.classList.contains("imb-modal-open") &&
+      !document.body.classList.contains("title-screen-active") &&
+      !document.body.classList.contains("main-menu-active") &&
+      !document.body.classList.contains("intro-story-active") &&
+      !document.body.classList.contains("startup-loading") &&
+      !document.body.classList.contains("world-callout-composing")
+    );
+  }
+
+  private syncFirstPlayTour(): void {
+    this.firstPlayTour.sync({
+      visible: this.isFirstPlayTourEligible(),
+      keyBindings: this.preferences.keyBindings,
+    });
+  }
+
   /** Keep presentation, focus, movement, and input ownership in lockstep. */
   private syncDialoguePanel(): void {
-    const view = this.game.getConversationView();
+    const view =
+      this.isOnlineMode() && (!this.onlineConnected || !this.hasOnlineSnapshot)
+        ? undefined
+        : this.game.getConversationView();
     this.dialoguePanel.update(view, this.dialogueHandlers);
     const isOpen = view !== undefined;
 
@@ -3511,6 +3552,7 @@ class DarkWar {
     Sound.play(SoundEffect.UI_OPEN);
     this.inventoryBar.setVisible(false);
     this.characterModal.open(tab, state.player);
+    this.syncFirstPlayTour();
   }
 
   private handleCharacterModalClose(): void {
@@ -3518,6 +3560,7 @@ class DarkWar {
     if (!this.isOnlineMode()) {
       this.gameLoop.resume();
     }
+    this.syncFirstPlayTour();
   }
 
   /**
@@ -3866,6 +3909,7 @@ class DarkWar {
       () => this.gameMenu.openPauseMenu(),
     );
     this.inputHandler.resetKeys();
+    this.syncFirstPlayTour();
   }
 
   private landOfflineFlight(
@@ -4757,6 +4801,7 @@ class DarkWar {
       this.startNewSinglePlayerGame();
       this.gameLoop.resume();
     });
+    this.syncFirstPlayTour();
   }
 
   private startNewSinglePlayerGame(): void {
@@ -4969,6 +5014,8 @@ class DarkWar {
     this.dialoguePanel.dispose();
     this.signReader.dispose();
     this.commandPrompt.dispose();
+    this.firstPlayTour.dispose();
+    this.renderer.disposeLighting();
     this.inputHandler.dispose();
     this.mouseTracker.destroy();
     this.worldMap.dispose();

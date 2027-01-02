@@ -1,0 +1,251 @@
+/* ============================================================
+   In-game First-Play Controls Tour
+   Cut-paper HUD card using shared tokens from styles.css.
+   Positioned under the top-right clock on desktop and in the
+   upper-left HUD lane on coarse-pointer touch screens so the
+   playfield, inventory bar, and touch controls stay usable.
+   ============================================================ */
+
+.first-play-tour {
+  position: absolute;
+  top: 68px;
+  right: 12px;
+  z-index: 52;
+  max-width: min(304px, calc(100% - 24px));
+  pointer-events: none;
+  font-family: "Chicago_12", sans-serif;
+}
+
+.first-play-tour[hidden] {
+  display: none;
+}
+
+/* Stay clear of the top-right clock when narrow windows wrap the top HUD row. */
+@media (max-width: 860px) {
+  .first-play-tour {
+    top: 126px;
+  }
+}
+
+/* When HudLayout moves the top widgets to the bottom, tuck into the top corner. */
+.game-area:has(.world-clock.hud-bottom) .first-play-tour {
+  top: 12px;
+}
+
+/* Belt-and-suspenders guard so spaceflight never displays the ground tour. */
+.game-area:has(.flight-hud) .first-play-tour {
+  display: none;
+}
+
+.first-play-tour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--plum);
+  box-shadow: 3px 3px 0 var(--plum);
+  pointer-events: auto;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.first-play-tour-card[hidden] {
+  display: none;
+}
+
+.first-play-tour-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.first-play-tour-title {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #b8303f;
+  letter-spacing: 0.3px;
+}
+
+.first-play-tour-step {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--card-dim);
+  white-space: nowrap;
+}
+
+.first-play-tour-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--plum);
+  overflow-wrap: break-word;
+}
+
+.first-play-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 2px solid var(--card-shade);
+}
+
+.first-play-tour-button {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: #fff6e0;
+  color: var(--plum);
+  box-shadow: 0 2px 0 var(--card-shade);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.first-play-tour-button:hover:not(:disabled) {
+  background: #ffd58c;
+}
+
+.first-play-tour-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.first-play-tour-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.first-play-tour-button-primary {
+  background: var(--tray-shade);
+  color: var(--card);
+  box-shadow: 0 2px 0 var(--plum);
+}
+
+.first-play-tour-button-primary:hover:not(:disabled) {
+  background: var(--plum);
+  color: var(--card);
+}
+
+.first-play-tour-button-dismiss {
+  margin-left: auto;
+  background: transparent;
+  color: var(--card-dim);
+  box-shadow: none;
+}
+
+.first-play-tour-button-dismiss:hover:not(:disabled) {
+  background: #fff6e0;
+  color: var(--plum);
+}
+
+.first-play-tour-replay {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--plum);
+  box-shadow: 2px 2px 0 var(--plum);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  opacity: 0.88;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.first-play-tour-replay[hidden] {
+  display: none;
+}
+
+.first-play-tour-replay:hover {
+  opacity: 1;
+  background: #ffd58c;
+}
+
+.first-play-tour-replay:active {
+  transform: translateY(1px);
+}
+
+.first-play-tour-button:focus-visible,
+.first-play-tour-replay:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 2px;
+}
+
+/* Touch layout: sit in the top-left HUD lane below HP and left of the map,
+   well clear of the bottom inventory bar and thumb touch controls. */
+@media (hover: none) and (pointer: coarse) {
+  .first-play-tour,
+  .game-area:has(.world-clock.hud-bottom) .first-play-tour {
+    top: calc(42px + var(--safe-top, 0px));
+    right: auto;
+    left: calc(8px + var(--safe-left, 0px));
+    max-width: min(
+      300px,
+      calc(100% - 128px - var(--safe-left, 0px) - var(--safe-right, 0px))
+    );
+  }
+
+  .first-play-tour-card {
+    padding: 8px 9px;
+    gap: 6px;
+  }
+
+  .first-play-tour-button,
+  .first-play-tour-replay {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) and (max-height: 480px) {
+  .first-play-tour,
+  .game-area:has(.world-clock.hud-bottom) .first-play-tour {
+    top: calc(38px + var(--safe-top, 0px));
+  }
+
+  .first-play-tour-card {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .first-play-tour-text {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .first-play-tour-button,
+  .first-play-tour-replay {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .first-play-tour-button:active:not(:disabled),
+  .first-play-tour-replay:active {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .first-play-tour-card,
+  .first-play-tour-button,
+  .first-play-tour-replay {
+    border: 1px solid ButtonText;
+  }
+}

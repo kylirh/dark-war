@@ -15,7 +15,7 @@ import {
 import { FixtureType, StructureType } from "../../engine/core/world-semantics";
 import { getWorldTime } from "../../engine/core/world-clock";
 import { CELL_CONFIG, GameState } from "../../engine/types";
-import { wrapValue } from "../../engine/utils/wrap";
+import { nearestWrappedImage, wrapValue } from "../../engine/utils/wrap";
 import { ambientLight, lampStrength } from "./daylight";
 
 /** World pixels per light-texture pixel. */
@@ -46,6 +46,7 @@ export interface LampLight {
   worldX: number;
   worldY: number;
   strength: number;
+  tint?: number;
 }
 
 /**
@@ -91,7 +92,71 @@ export function collectLamps(state: GameState, view: LampView): LampLight[] {
     .slice(0, MAX_VISIBLE_LAMPS);
 }
 
+/** Collect brief lights only from visible events on the wrapped surface. */
+export function effectLights(
+  state: GameState,
+  view: LampView,
+  brightness: number,
+  reduced: boolean,
+): LampLight[] {
+  const result: LampLight[] = [];
+  if (reduced || !(brightness > 0) || view.width <= 0 || view.height <= 0)
+    return result;
+  const ids = new Set<string>();
+  const { w, h } = CELL_CONFIG;
+  const width = state.mapWidth * w,
+    height = state.mapHeight * h;
+  for (const effect of state.effects) {
+    const { type, id, worldX, worldY, ageTicks, durationTicks } = effect;
+    if (
+      (type !== "explosion" && type !== "spark") ||
+      !id ||
+      ids.has(id) ||
+      !Number.isFinite(worldX) ||
+      !Number.isFinite(worldY) ||
+      !Number.isFinite(durationTicks) ||
+      !(ageTicks >= 0 && ageTicks < durationTicks)
+    )
+      continue;
+    const index =
+      Math.floor(wrapValue(worldY, height) / h) * state.mapWidth +
+      Math.floor(wrapValue(worldX, width) / w);
+    if (state.options.fov && !state.visible.has(index)) continue;
+    const x = nearestWrappedImage(worldX, view.left + view.width / 2, width);
+    const y = nearestWrappedImage(worldY, view.top + view.height / 2, height);
+    if (
+      x < view.left - LAMP_RADIUS ||
+      x > view.left + view.width + LAMP_RADIUS ||
+      y < view.top - LAMP_RADIUS ||
+      y > view.top + view.height + LAMP_RADIUS
+    )
+      continue;
+    ids.add(id);
+    const warm = type === "explosion";
+    result.push({
+      worldX: x,
+      worldY: y,
+      tint: warm ? 0xf7a823 : 0x4cc4c8,
+      strength: (warm ? 0.85 : 0.4) * (1 - ageTicks / durationTicks),
+    });
+    if (result.length === 8) break;
+  }
+  return result;
+}
+
 export class AmbientLightLayer {
+  private readonly reduced = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  );
+
+  /** Retire owned offscreen resources when the game closes. */
+  public dispose(): void {
+    this.lights.destroy({ children: true });
+    this.pool.length = 0;
+    this.overlay.destroy();
+    this.texture?.destroy(true);
+    this.lampTexture?.destroy(true);
+  }
   private readonly lights = new Container();
   private readonly pool: Sprite[] = [];
   private readonly overlay = new Sprite();
@@ -117,7 +182,10 @@ export class AmbientLightLayer {
     const { hour } = getWorldTime(state);
     const ambient = ambientLight(hour);
     this.overlay.visible = outdoors && ambient.some((channel) => channel < 1);
-    if (!this.overlay.visible) return;
+    if (!this.overlay.visible) {
+      for (const light of this.pool) light.visible = false;
+      return;
+    }
 
     // Anchor light cells to the world so pools do not shimmer as the camera
     // moves. The spare cells cover that offset and screen shake.
@@ -139,8 +207,10 @@ export class AmbientLightLayer {
 
     const brightness = lampStrength(hour);
     const lamps = brightness > 0 ? collectLamps(state, view) : [];
+    lamps.push(...effectLights(state, view, brightness, this.reduced.matches));
     lamps.forEach((lamp, index) => {
       const light = this.lightAt(index);
+      light.tint = lamp.tint ?? LAMP_TINT;
       light.visible = true;
       light.x = Math.round((lamp.worldX - left) / LIGHT_CELL);
       light.y = Math.round((lamp.worldY - top) / LIGHT_CELL);
