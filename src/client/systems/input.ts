@@ -85,6 +85,7 @@ export class InputHandler {
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
     window.addEventListener("focusin", this.onFocusIn);
+    document.addEventListener?.("visibilitychange", this.onVisibilityChange);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -205,7 +206,18 @@ export class InputHandler {
     string,
     keyof typeof this.keysPressed
   >();
-  private readonly onBlur = (): void => this.resetKeys();
+  private readonly onBlur = (): void => {
+    if (this.hasHeldControls()) this.resetKeys();
+  };
+
+  /** Release held input when the tab is hidden; do nothing on idle or return. */
+  private readonly onVisibilityChange = (): void => {
+    if (
+      (document.hidden || document.visibilityState === "hidden") &&
+      this.hasHeldControls()
+    )
+      this.resetKeys();
+  };
 
   private hasHeldControls(): boolean {
     return (
@@ -299,6 +311,7 @@ export class InputHandler {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
     window.removeEventListener("focusin", this.onFocusIn);
+    document.removeEventListener?.("visibilitychange", this.onVisibilityChange);
     if (this.hasHeldControls()) this.resetKeys();
   }
 }
