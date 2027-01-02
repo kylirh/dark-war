@@ -39,6 +39,10 @@ function key(
 
 describe("keyboard routing", () => {
   let surface: EventTarget;
+  let doc: EventTarget & {
+    body: { classList: { contains: () => boolean } };
+    hidden: boolean;
+  };
   let preferences: UserPreferences;
   let callbacks: InputCallbacks;
   let input: InputHandler;
@@ -52,11 +56,13 @@ describe("keyboard routing", () => {
     };
     modal = false;
     blocked = false;
+    doc = Object.assign(new EventTarget(), {
+      body: { classList: { contains: (): boolean => modal } },
+      hidden: false,
+    });
     vi.stubGlobal("window", surface);
     vi.stubGlobal("HTMLElement", FakeElement);
-    vi.stubGlobal("document", {
-      body: { classList: { contains: (): boolean => modal } },
-    });
+    vi.stubGlobal("document", doc);
     callbacks = {
       onUpdateVelocity: vi.fn(),
       onFire: vi.fn(),
@@ -314,6 +320,94 @@ describe("keyboard routing", () => {
       steer: 0,
       brake: false,
     });
+  });
+
+  function setHidden(hidden: boolean): void {
+    doc.hidden = hidden;
+    doc.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  it("keeps held movement and brake when visibility changes while visible", () => {
+    surface.dispatchEvent(key("KeyW"));
+    surface.dispatchEvent(key("KeyD"));
+    surface.dispatchEvent(key("Space"));
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+
+    setHidden(false);
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+    expect(input.driveControls()).toEqual({
+      throttle: 1,
+      steer: 1,
+      brake: true,
+    });
+  });
+
+  it("releases held diagonal movement and brake once on hidden without extra stops or return input", () => {
+    surface.dispatchEvent(key("KeyW"));
+    surface.dispatchEvent(key("KeyD"));
+    surface.dispatchEvent(key("Space"));
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+
+    setHidden(true);
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(3);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+
+    setHidden(true);
+    surface.dispatchEvent(new Event("blur"));
+    setHidden(false);
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(3);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: 0,
+      brake: false,
+    });
+
+    surface.dispatchEvent(key("KeyA"));
+    surface.dispatchEvent(key("Space"));
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(4);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(-225, 0);
+    expect(input.driveControls()).toEqual({
+      throttle: 0,
+      steer: -1,
+      brake: true,
+    });
+  });
+
+  it("does nothing on visibilitychange to hidden when idle", () => {
+    setHidden(true);
+    expect(callbacks.onUpdateVelocity).not.toHaveBeenCalled();
+  });
+
+  it("stops listening for visibilitychange after disposal", () => {
+    const removeSpy = vi.spyOn(doc, "removeEventListener");
+    input.dispose();
+    expect(removeSpy).toHaveBeenCalledWith(
+      "visibilitychange",
+      expect.any(Function),
+    );
+    setHidden(true);
+    expect(callbacks.onUpdateVelocity).not.toHaveBeenCalled();
+  });
+
+  it("works with a headless document double lacking event listener methods", () => {
+    input.dispose();
+    vi.stubGlobal("document", {
+      body: { classList: { contains: (): boolean => modal } },
+    });
+    input = new InputHandler(
+      callbacks,
+      () => preferences,
+      () => blocked,
+    );
+    surface.dispatchEvent(key("KeyW"));
+    input.dispose();
+    expect(callbacks.onUpdateVelocity).toHaveBeenCalledTimes(2);
+    expect(callbacks.onUpdateVelocity).toHaveBeenLastCalledWith(0, 0);
   });
 
   it("ignores world shortcuts while typing or while another surface owns input", () => {
