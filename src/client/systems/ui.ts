@@ -15,6 +15,10 @@ export class UI {
   private readonly clockTimeElement: HTMLElement;
   private readonly clockDateElement: HTMLElement;
   private clockKey?: string;
+  private hpText?: string;
+  private restingText?: string;
+  private scoreText?: string;
+  private hpWidth?: string;
   private readonly criticalHealthElement: HTMLElement;
   private readonly alertManager: AlertManager;
 
@@ -53,14 +57,30 @@ export class UI {
 
   /** Refresh health, rest and score, announcing only changes in critical status. */
   public updateStats(player: Player): void {
-    this.hpElement.textContent = `${player.hp}/${player.hpMax}`;
-    this.restingStatusElement.textContent = player.resting ? "RESTING" : "";
-    this.gameOverScoreElement.textContent = `Score: ${player.score}`;
+    const hpText = `${player.hp}/${player.hpMax}`;
+    if (this.hpText !== hpText) {
+      this.hpText = hpText;
+      this.hpElement.textContent = hpText;
+    }
+    const restingText = player.resting ? "RESTING" : "";
+    if (this.restingText !== restingText) {
+      this.restingText = restingText;
+      this.restingStatusElement.textContent = restingText;
+    }
+    const scoreText = `Score: ${player.score}`;
+    if (this.scoreText !== scoreText) {
+      this.scoreText = scoreText;
+      this.gameOverScoreElement.textContent = scoreText;
+    }
 
     const hpPercent =
       player.hpMax > 0 ? Math.max(0, Math.min(1, player.hp / player.hpMax)) : 0;
     this.showCriticalHealth(isCriticalHealth(player.hp, player.hpMax));
-    this.hpBarElement.style.setProperty("--hp-width", `${hpPercent * 100}%`);
+    const hpWidth = `${hpPercent * 100}%`;
+    if (this.hpWidth !== hpWidth) {
+      this.hpWidth = hpWidth;
+      this.hpBarElement.style.setProperty("--hp-width", hpWidth);
+    }
   }
 
   /** Show the shared date and time. The DOM changes every ten game minutes. */
